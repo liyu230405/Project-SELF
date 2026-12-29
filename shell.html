@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:; object-src blob:; frame-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>SELF · 回声群岛</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='5' fill='%2319334c'/%3E%3Cpath fill='%23ed7740' d='M3 22h26l-5 6H8zM15 4 4 19h11z'/%3E%3Cpath fill='%23ffedc2' d='M18 7v12h10z'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main id="play">
+<canvas id="room" hidden aria-label="岛屿场景，可用方向键走动、F 互动、Tab 查看附近"></canvas>
+<div id="hud" hidden>
+ <div id="worldClock"></div>
+ <div id="corner"></div><div id="noticeBar"></div>
+ <div id="sceneLabels"></div>
+ <div id="cursorHint" hidden></div><div id="joystick"><i></i></div>
+ <div id="barLeft"></div>
+ <div id="dock"></div>
+ <div id="placing" hidden></div>
+</div>
+<div id="wheel" hidden></div>
+<section id="title" aria-label="回声群岛"></section>
+</main>
+<dialog id="sheet" aria-labelledby="sheetTitle"><header id="sheetHeader"></header><div id="sheetBody"></div><footer id="sheetFoot"></footer></dialog>
+<div id="toast" role="status" aria-live="polite" popover="manual" hidden></div>
+<input id="load-save" type="file" accept=".json,.isle" aria-label="从文件读入存档" hidden>
+<input id="load-text" type="file" accept=".txt,.md,.log,.csv,.jsonl,text/plain" aria-label="从文件读入文稿" hidden>
+<input id="load-pdf" type="file" accept="application/pdf,.pdf" aria-label="选择 PDF" hidden>
+<audio id="score" src="__BGM__" preload="none" loop></audio>
+<noscript>回声群岛需要启用 JavaScript。游戏可以离线运行。</noscript>
+<script>/*SCRIPT*/</script>
+</body></html>
