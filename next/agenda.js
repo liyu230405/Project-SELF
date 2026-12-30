@@ -216,9 +216,10 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
     notify(result.message)
   }
 
-  function printVisit(group) {
+  function printVisit(group, live = false) {
     if (!group) return ''
     const frame =
+      (live ? group.frames.at(-1) : null) ??
       group.frames.find((f) => f.kind === 'conversation' && f.actor !== -1) ??
       group.frames.find((f) => ['take', 'decline'].includes(f.meetingPose)) ??
       group.frames.find((f) => f.meetingPose === 'offer') ??
@@ -249,15 +250,16 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
          btn('declineReturn', '道谢，不收下', '', 'secondary', giftKey)
        }
        </div>
-       <small>也可以先不答。分开后，东西仍归对方。</small>
+       <small>谢绝后，对方会记住，不再主动递这件。也可以先不答，分开后东西仍归对方。</small>
       </section>`
-        : `<p>${offer.result === 'taken' ? '我收下了《' + e(offer.name) + '》。' : '我谢过了这份心意。'}</p>`
+        : `<p role="status" class="gift-receipt">${offer.result === 'taken' ? '我收下了《' + e(offer.name) + '》。' : '我道过谢，请' + e(target) + '留着《' + e(offer.name) + '》。'}</p>`
     return `<article class="appointment date-slip current-paper" data-visit="${key}">
       <header>${ic('sun', 18)}<b>见到了${e(target)}</b></header>
       <small>${route(visit)}　·　可以留到 ${day(visit.until).time}</small>
-      ${printVisit(page)}
+      ${printVisit(page, true)}
+      ${pending ? '' : gift}
       ${topic(visit)}
-      <p>${e(heard?.detail ?? target + '朝我点了点头。')}</p>${talk.entrance(id)}${gift}
+      <p>${e(heard?.detail ?? target + '朝我点了点头。')}</p>${pending ? gift : ''}${talk.entrance(id)}
       <div class="inline">
         ${link('myMeetingFilm', '看这一面', 'play', visit.id)}
         ${link('goodbye', pending ? '挥手道别，留下礼物' : '挥手道别', 'right', key)}
@@ -293,7 +295,6 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
       return notify(result.message)
     }
     person(target)
-    notify(result.message)
   }
 
   const past = () => meetingPages(visibleEvents(w))

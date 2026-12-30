@@ -12,7 +12,22 @@ export const GLIMPSE = 'isles-glimpse-14'
 export const BREAD = 'isles-bread-15'
 export const OFFERS = 'isles-offers-16'
 export const CHEST = 'isles-chest-17'
-const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, GLIMPSE, BREAD, OFFERS, CHEST]
+export const KEPT = 'isles-kept-18'
+const editions = [
+  ENCOUNTERS,
+  SILL,
+  FAIR,
+  BREAK,
+  DISTANCE,
+  MEETING,
+  NOTES,
+  TALK,
+  GLIMPSE,
+  BREAD,
+  OFFERS,
+  CHEST,
+  KEPT,
+]
 export const currentEdition = editions.at(-1)
 export const supportsEdition = (name) => editions.includes(name)
 export const hasRule = (edition, feature) =>

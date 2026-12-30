@@ -47,6 +47,20 @@
   .current-paper .meet-art {
     display: none;
   }
+  .current-paper .meet-art:is([data-pose='take'], [data-pose='decline']) {
+    display: block;
+    max-width: min(240px, 34dvh);
+    margin-block: 8px;
+  }
+  .current-paper .meet-art[data-pose='offer'] {
+    display: block;
+    float: right;
+    width: min(43%, 121px);
+    margin: 10px 0 6px 10px;
+  }
+  .current-paper .return-gift {
+    clear: both;
+  }
   .prior-contact.who {
     display: none;
   }
@@ -74,6 +88,11 @@
 .current-paper {
   background: #e6f1ea;
   border-color: #b1cfbd;
+}
+.gift-receipt {
+  color: var(--sea);
+  text-align: center;
+  font-weight: 600;
 }
 .overlap-note {
   margin-block: 8px;

@@ -1,6 +1,8 @@
 import { coPresent, keepAppointment, record } from './events.js'
 import { transfer } from './life.js'
 import { tagReceipt } from './item-trail.js'
+import { KEPT, since } from './editions.js'
+import { presentForMe, rememberRefusal } from './gift-memory.js'
 import { cancelCard } from './schedule.js'
 import { affect, respond, reject } from './social.js'
 
@@ -74,8 +76,17 @@ export function currentVisit(w, id) {
 
 export function offerReturn(w, p, gift) {
   const visit = atVisit(w, p)
-  if (!visit || gift.maker !== p.id || gift.owner !== p.id || gift.kind !== 'work' || !p.bag.includes(gift))
+  if (
+    !visit ||
+    visit.offer ||
+    !gift ||
+    gift.maker !== p.id ||
+    gift.owner !== p.id ||
+    gift.kind !== 'work' ||
+    !p.bag.includes(gift)
+  )
     return
+  if (since(w, KEPT) && presentForMe(w, p) !== gift) return
   // Only the visible object and offer cross the table. No claim about
   // where the wood came from, and no transfer before an answer.
   const e = record(
@@ -103,7 +114,7 @@ function returnGift(w, p, visit, a) {
   if (take) {
     transfer(p, w.me, gift)
     tagReceipt(w, gift)
-  }
+  } else if (since(w, KEPT)) rememberRefusal(w, p, -1, gift.id)
   offered.result = take ? 'taken' : 'declined'
   const detail = take
     ? '我收下了' + p.name + '做的《' + gift.name + '》。'

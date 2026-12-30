@@ -11,12 +11,15 @@ import { FAIR_ACTIONS, validFairAction } from './fair.js'
 import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
 import { BREAD_ACTIONS, validBreadAction } from './bread.js'
 import { validChestAction } from './chest.js'
+import { carryOverReplies } from './gift-memory.js'
 import {
   BREAD,
   checkChapters,
   currentEdition,
   GLIMPSE,
+  KEPT,
   hasRule,
+  since,
   supportsEdition,
   useEdition,
 } from './editions.js'
@@ -506,6 +509,12 @@ export async function restore(record, now = Date.now(), yieldFrame = async () =>
   return replay(record, now, yieldFrame)
 }
 
+function changeEdition(w, rules, entries, count) {
+  const carry = !since(w, KEPT) && hasRule(rules, KEPT)
+  useEdition(w, rules)
+  if (carry) carryOverReplies(w, entries, count)
+}
+
 async function replay(record, now, yieldFrame) {
   const w = initialWorld(record)
   if (record.markers) beginFilmMarks(w, record.markers, record.min)
@@ -531,7 +540,7 @@ async function replay(record, now, yieldFrame) {
     while (chapters[part]?.count === i) {
       await runUntil(chapters[part].min)
       part++
-      useEdition(w, chapters[part]?.rules ?? record.rules)
+      changeEdition(w, chapters[part]?.rules ?? record.rules, record.log, i)
     }
     const entry = record.log[i]
     if (!entry || w.min !== entry.min) await runUntil(entry ? entry.min : target)
@@ -568,7 +577,7 @@ export async function continueRecord(text, now = Date.now(), yieldFrame = async 
     min: w.min,
     last: Math.max(source.last, now),
   }
-  useEdition(w, RULES)
+  changeEdition(w, RULES, source.log, source.log.length)
   pack(next, w, now)
   return { record: lockOrigin(next), world: w, passed: w.min - source.min }
 }

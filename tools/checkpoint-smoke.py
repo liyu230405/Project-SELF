@@ -2149,9 +2149,9 @@ def meeting_again(game, expired=False):
           "Quote, page, or target changed after viewing the meeting")
 
 
-def exchange_gift(game):
-    p, click = game.page, game.click
-    blank_fixture(game, 1, startMinute=600, interests=[], overrides={"social": 85, "empathy": 65, "autonomy": 15})
+def give_bookmark(game, seed):
+    click = game.click
+    blank_fixture(game, seed, startMinute=600, interests=[], overrides={"social": 85, "empathy": 65, "autonomy": 15})
     click("cross")
     click("sail", 1)
     click("here")
@@ -2163,6 +2163,76 @@ def exchange_gift(game):
     click("give", "0:1")
     click("cross")
     click("sail", 0)
+
+
+def baker_visit(game):
+    click, paper = game.click, game.modal
+    give_bookmark(game, 19)
+    return_later(game, 48)
+    click("contacts")
+    expect(paper.locator(".date-slip").first).to_contain_text("海盐小卷")
+    click("accept")
+    click("contacts")
+    click("toDate")
+    expect(paper).to_contain_text("面包店", timeout=20000)
+    if not paper.locator('[data-a="collect"]').count():
+        click("close")
+        click("here")
+    click("collect")
+    return_later(game, 4365 / 60)
+    click("contacts")
+    click("seeVisit")
+    expect(paper.locator(".return-gift")).to_contain_text("海盐小卷")
+    expect(paper.locator(".return-gift")).to_contain_text("不再主动递这件")
+    expect(paper.locator('[data-a="declineReturn"]')).to_have_attribute("data-v", "0:155:5")
+
+
+def flour_after_no(game, give=True):
+    click, paper = game.click, game.modal
+    click("declineReturn")
+    expect(paper.locator('.meet-art[data-pose="decline"]')).to_be_visible()
+    expect(paper).to_contain_text("请阿澜留着《海盐小卷》")
+    if give:
+        click("bag")
+        expect(paper.locator('[data-a="item"][data-v="5"]')).to_have_count(0)
+        click("item", 4)
+        expect(paper).to_contain_text("一小罐面粉")
+        click("give", "0:4")
+        click("contacts")
+        click("seeVisit")
+    click("goodbye")
+
+
+def second_bakery_visit(game):
+    click, paper = game.click, game.modal
+    baker_visit(game)
+    flour_after_no(game)
+    return_later(game, 7110 / 60)
+    click("contacts")
+    expect(paper.locator(".date-slip").first).to_contain_text("冷了也松软的餐包")
+    click("accept")
+    click("here")
+    click("collect")
+    return_later(game, 7810 / 60)
+    click("contacts")
+    click("seeVisit")
+    expect(paper.locator(".current-paper")).to_contain_text("冷了也松软的餐包")
+    expect(paper.locator(".current-paper")).not_to_contain_text("海盐小卷")
+    expect(paper.locator(".return-gift")).to_have_count(0)
+    expect(paper).to_contain_text("你带来的一小罐面粉，我用在《冷了也松软的餐包》上了")
+    expect(paper).not_to_contain_text("外皮太硬")
+    click("goodbye")
+    click("diary")
+    click("meetings")
+    expect(paper.locator("[data-memory]")).to_have_count(2)
+    expect(paper.locator('[data-memory="155"]')).to_contain_text("请对方留着《海盐小卷》")
+    answered = [e for e in game.records()[0]["log"] if e["action"]["type"] == "declineReturn"]
+    check(len(answered) == 1 and answered[0]["action"]["item"] == 5, "Old answer changed")
+
+
+def exchange_gift(game):
+    p, click = game.page, game.click
+    give_bookmark(game, 1)
     click("gameMenu")
     click("leave")
     p.clock.set_fixed_time(EPOCH + 4620 * 60)
@@ -2275,6 +2345,9 @@ def run():
                     with isolated(browser, 375, 735) as game:
                         exchange_gift(game)
                         print("✓ same invitation, real gift taken, declined or left unanswered, four actual gestures")
+                    with isolated(browser, 320, 568) as game:
+                        second_bakery_visit(game)
+                        print("✓ refusal remembered, flour used in a new work, a real letter and a second meeting")
                     with isolated(browser, 320, 680) as game:
                         address_limits(game)
                         print("✓ letter preview, address controls, private mail and invitations resume separately")

@@ -4,6 +4,8 @@ import { transfer } from './life.js'
 import { considerGift } from './gifts.js'
 import { offerVerbs } from './offer-frame.js'
 import { availableToMeet } from './table-talk.js'
+import { KEPT, since } from './editions.js'
+import { rememberRefusal } from './gift-memory.js'
 
 // The maker remembers the piece this particular person returned. They
 // don't inspect the other person's shelf or decide how that person feels.
@@ -57,10 +59,12 @@ export function offerWork(w, maker, recipient, item) {
   receiving.meetings++
   receiving.lastGift = w.min
   if (!reply.accepted) {
-    // Work can only be offered by its maker from the eight places in the
-    // bag. Drop old entries as those pieces leave the bag for good.
-    const carried = new Set(maker.bag.map((i) => i.id))
-    giving.keptWorks = [...(giving.keptWorks ?? []).filter((id) => carried.has(id)), item.id]
+    if (since(w, KEPT)) rememberRefusal(w, maker, recipient.id, item.id)
+    else {
+      // The earlier rule forgot an answer when a work moved to the shelf.
+      const carried = new Set(maker.bag.map((i) => i.id))
+      giving.keptWorks = [...(giving.keptWorks ?? []).filter((id) => carried.has(id)), item.id]
+    }
     return e
   }
   transfer(maker, recipient, item)

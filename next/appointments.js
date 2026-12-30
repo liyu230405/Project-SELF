@@ -22,6 +22,7 @@ import {
 } from './schedule.js'
 import { beginVisit, currentVisit, offerReturn, validMeeting } from './reunion.js'
 import { tagReceipt } from './item-trail.js'
+import { presentForMe } from './gift-memory.js'
 
 export const appointment = (w, p) => w.me.appointments.find((a) => a.target === p.id)
 
@@ -261,7 +262,7 @@ export function attend(w, date, chosen = false) {
   p.nextAt = live ? Math.min(w.min + visitLength, date.until) : w.min + 25
   if (live) beginVisit(w, p, date, e)
   closeAppointment(w, date)
-  const gift = p.bag.find((i) => i.kind === 'work' && i.maker === p.id)
+  const gift = presentForMe(w, p)
   if (
     gift &&
     b.receivedGift &&
