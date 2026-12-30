@@ -1,7 +1,8 @@
 import { $, e, btn, link, row, ic, dialog, notify } from './ui.js'
 import { inkArt, mountInk, mountCompare, turnInk } from './ink.js'
 import { localPrint, myAlbum } from './postcards.js'
-import { holdPencil } from './vault.js'
+import { fitsActions, holdPencil } from './vault.js'
+import { myCords } from './knot-table.js'
 
 const name = (item) => (item.title ? '《' + item.title + '》' : '未题名的画')
 const sheet = (ink, label = '明信片') =>
@@ -57,7 +58,12 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     )
   }
 
-  function desk(message = '') {
+  function trial(item) {
+    return here() && item && myCords(w).length
+      ? row('knotPrint', '用这张画试船', item.island + ' · ' + name(item), 'boat', item.edition)
+      : ''
+  }
+  function desk(message = '', taken = false) {
     const c = myAlbum(w)
     const next = home()
       ? c.board?.version === c.version || !c.ink.length
@@ -80,6 +86,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
       '装明信片的纸袋',
       `
       ${message ? `<p class="paper-success" role="status">${e(message)}</p>` : ''}
+      ${taken ? trial(c.prints[0]) : ''}
       <div class="spread paper-meta"><b>${label(c)}</b><small>${c.version ? stamp(c.at) : e(w.checkpoint.date)}</small></div>
       ${sheet(c.ink)}
       <p class="quiet">${hints}</p>
@@ -107,7 +114,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     show(
       name(item),
       `<p>${e(item.island)} · ${stamp(item.at)} 夹上</p>
-      ${sheet(item.ink)}<p class="quiet">${stamp(item.takenAt)}，我带回了这一张。以后那边换了画，这里也还会留着它。</p>`,
+      ${sheet(item.ink)}<p class="quiet">${stamp(item.takenAt)}，我带回了这一张。以后那边换了画，这里也还会留着它。</p>${trial(item)}`,
       returnLink() + btn('cardCompare', '对光', 'sun', 'primary', i),
     )
   }
@@ -216,6 +223,16 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     proof = { type: 'drawCard', version: c.version, turn, strokes }
     const image = (turn ? turnInk(c.ink) : c.ink).concat(strokes)
     const left = c.left - strokes.length
+    // Committing replaces the saved sketch. Count it exactly once, just
+    // as intervene does. A full diary still permits undo and export.
+    if (!fitsActions({ ...record, pencil: undefined }, w.min, proof)) {
+      return show(
+        '先留在铅笔草稿里',
+        `${sheet(image)}
+        <p>行动记录放不下这次落笔，原件还没变。你可以回去改草稿，或从菜单导出备份。</p>`,
+        link('cardRevise', '再改改', 'pen') + btn('cardDesk', '回到纸袋', 'left', 'primary'),
+      )
+    }
     show(
       '把新画收进纸袋？',
       `${sheet(image)}
@@ -325,7 +342,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
         execute({ type: 'pullCard', edition: n }, desk)
         break
       case 'cardTake':
-        execute({ type: 'copyCard', edition: n }, desk)
+        execute({ type: 'copyCard', edition: n }, (message) => desk(message, true))
         break
       default:
         return false
@@ -334,6 +351,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
   }
   return {
     desk,
+    editor,
     pier,
     bagLink,
     boardLink,

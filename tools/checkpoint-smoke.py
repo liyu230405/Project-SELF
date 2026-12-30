@@ -529,6 +529,270 @@ def drawing(game):
     check(game.records()[0]["log"][-1]["action"]["type"] == "copyCard", "Held impression lost")
 
 
+def make_rope(game):
+    click = game.click
+    click("here")
+    click("collect")
+    click("bag")
+    game.modal.locator('[data-a="item"]').filter(has_text="缆绳").click()
+    click("make")
+    expect(game.page.locator('#first-steps [data-a="knotStart"]')).to_be_visible()
+    check([x["action"]["type"] for x in game.records()[0]["log"]] == ["collect", "make"],
+          "A rope should only cost its material")
+
+
+def paper_boat(game):
+    p, click, d = game.page, game.click, game.modal
+    click("sample")
+    click("confirm")
+    make_rope(game)
+    before = game.records()[0]["log"]
+    click("knotStart")
+    canvas = d.locator(".knot-canvas")
+    expect(canvas).to_have_accessible_name("纸上从左往右。左桩 135，右桩 135，锚点 240，2 处墨迹，1 座桥。碰到 2 处墨，缺 1 座桥。")
+    click("knotHelp")
+    expect(d).to_contain_text("旧缆绳")
+    click("knotBack")
+
+    def drag(start, finish):
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+
+        def xy(pos):
+            return box["x"] + box["width"] * pos[0] / 480, box["y"] + box["height"] * pos[1] / 300
+        p.mouse.move(*xy(start))
+        p.mouse.down()
+        p.mouse.move(*xy(finish), steps=5)
+        p.mouse.up()
+
+    def nail(name):
+        return d.locator(f'[data-peg="{name}"]')
+
+    def charm():
+        return canvas.locator("[data-knot-anchor]").evaluate("n => [+n.dataset.x, +n.dataset.y]")
+
+    # A displaced eye must follow a horizontal drag. Its hidden attachment
+    # must not steal a vertical pull on the painted peg.
+    drag(charm(), (160, 139))
+    check(abs(charm()[0] - 160) < 3 and abs(charm()[1] - 135) > 25, "Eye still on peg")
+    drag((160, 135), (160, 208))
+    check(abs(int(nail("left").input_value()) - 208) < 3, "Could not pull the peg")
+    drag(charm(), (240, 160))
+    check(abs(charm()[0] - 240) < 3, "Could not pull the charm")
+    nail("anchor").press("End")
+    d.locator("#knot-hook").uncheck()
+    click("knotReset")
+    d.locator("#knot-hook").check()
+    expect(nail("anchor")).to_have_value("415")
+    nail("anchor").fill("240")
+    nail("left").press("Home")
+    nail("right").press("End")
+    expect(d.locator('[data-a="knotRun"]')).to_be_disabled()
+    expect(d.locator(".knot-status")).to_contain_text("绳短了")
+    click("knotReset")
+    click("knotRun")
+    expect(d.locator(".knot-status")).to_contain_text("第 2 处")
+    expect(canvas.locator("[data-knot-boat]")).to_have_attribute("transform", "translate(305 135) rotate(0)")
+    click("knotKeep")
+    click("knotReplace")
+    expect(d.locator(".knot-status")).to_contain_text("暂留")
+    check(d.locator("#notice.show").count() == 0, "The paper covered its own controls")
+    click("knotTurn")
+    click("knotSheets")
+    expect(d.locator('[data-a="knotSheet"][aria-pressed="true"]')).to_contain_text("已转半圈")
+    click("knotSheet", 0)
+    expect(d.locator('[data-a="knotTurn"]')).to_have_attribute("aria-pressed", "true")
+    click("knotTurn")
+    nail("left").press("ArrowUp")
+    expect(nail("left")).to_have_value("134")
+    click("knotRecall")
+    expect(nail("left")).to_have_value("135")
+    d.locator("#knot-hook").uncheck()
+    click("knotRun")
+    expect(d.locator(".knot-status")).to_contain_text("过了 2 座桥")
+    click("knotKeep")
+    click("knotBack")
+    click("knotRecall")
+    expect(d.locator("#knot-hook")).to_be_checked()
+    click("knotTurn")
+    p.set_viewport_size({"width": 568, "height": 320})
+    click("knotRun")
+    click("knotProof")
+    click("knotColor", 3)
+    click("knotTrim")
+    expect(d).to_contain_text("航路跟着转了半圈")
+    check("pencil" not in game.records()[0] and game.records()[0]["log"] == before,
+          "A trial drew on the original or created a memory")
+    click("knotSave")
+    lines = game.records()[0]["pencil"]["strokes"]
+    check(lines == [{"color": 3, "points": [[455, 165], [320, 165], [320, 165], [160, 165],
+                                                [160, 165], [25, 165]]}], "Wrong paper edge")
+    d.locator(".ink-undo").click()
+    check("pencil" not in game.records()[0], "Pencil could not be undone")
+    d.locator(".ink-redo").click()
+    return_later(game, 8)
+    click("here")
+    click("knotStart")
+    expect(d.locator('[data-a="knotRecall"]')).to_have_count(0)
+    click("knotRun")
+    click("knotProof")
+    expect(d).to_contain_text("原有 1 笔草稿还在")
+    click("knotSave")
+    more = game.records()[0]["pencil"]["strokes"]
+    check(len(more) == 3 and more[:1] == lines, "Prior sketch did not survive")
+    click("cardProof")
+    click("cardCommit")
+    record = game.records()[0]
+    check("pencil" not in record and record["log"][:-1] == before and
+          record["log"][-1]["action"] == dict(type="drawCard", version=0, turn=False, strokes=more),
+          "The final print was not my own")
+
+
+def new_ink(game):
+    p, click, d = game.page, game.click, game.modal
+    p.emulate_media(reduced_motion="reduce")
+    click("sample")
+    click("confirm")
+    make_rope(game)
+    return_later(game, 90 * 24)
+    click("cross")
+    click("sail", 3)
+    click("here")
+    click("knotStart")
+    click("knotSheets")
+    expect(d.locator('[data-a="knotSheet"]')).to_have_count(1)
+    click("close")
+    click("here")
+    click("pierBoard")
+    click("cardTake")
+    click("knotPrint")
+    expect(d).to_contain_text("云角 · 《歇脚的地方》")
+    click("knotSheets")
+    click("knotSheet", 0)
+
+    def adjust(left, right):
+        for key, value in [("left", left), ("right", right)]:
+            d.locator(f'[data-peg="{key}"]').fill(str(value))
+
+    def sail(title):
+        click("knotRun")
+        expect(d.locator(".knot-status")).to_contain_text(title)
+
+    adjust(157, 152)
+    sail("第 2 处")
+    click("knotSheets")
+    expect(d.locator('[data-a="knotSheet"]')).to_have_count(2)
+    click("knotSheet", 1)
+    expect(d).to_contain_text("云角 · 《歇脚的地方》")
+    sail("过了 1 座桥")
+    click("knotKeep")
+    click("knotReplace")
+    expect(d).to_contain_text("云角 · 《歇脚的地方》")
+    d.locator("#knot-hook").uncheck()
+    adjust(184, 82)
+    sail("第 3 处")
+    click("knotSheets")
+    click("knotSheet", 0)
+    sail("过了 2 座桥")
+    click("knotSheets")
+    click("knotSheet", 2)
+    adjust(110, 82)
+    sail("过了 2 座桥")
+    click("knotProof")
+    expect(d).to_contain_text("摹本不会印进来")
+    click("knotSave")
+    click("cardProof")
+    click("cardCommit")
+    recent = [entry["action"] for entry in game.records()[0]["log"]]
+    check([a["type"] for a in recent] == ["collect", "make", "travel", "copyCard", "drawCard"] and
+          recent[-1]["strokes"] == [dict(color=1, points=[[25, 135], [160, 110], [160, 110],
+                                                             [320, 82], [320, 82], [455, 135]])],
+          "The anonymous print got into my image or book")
+    click("close")
+    click("contacts")
+    expect(d).to_contain_text("没有通信地址")
+
+
+def last_pencil_space(game):
+    """Eight original marks and twenty-three in pencil. Keep all of them."""
+    p, click, d = game.page, game.click, game.modal
+    p.emulate_media(reduced_motion="reduce")
+    dots = [dict(color=i % 6, points=[[30+i*5, 80]]) for i in range(23)]
+    blank_fixture(game, 19, ink=dots[:8], startMinute=600)
+    make_rope(game)
+    click("gameMenu")
+    click("leave")
+    r = game.records()[0]
+    r["pencil"] = dict(type="drawCard", version=0, turn=True, strokes=dots)
+    game.set_raw(SLOT + r["id"], json.dumps(r, ensure_ascii=False))
+    p.reload()
+    click("resume")
+
+    def try_line():
+        click("bag")
+        d.locator('[data-a="item"]').filter(has_text="双环绳结").click()
+        click("knotStart")
+        click("knotRun")
+        click("knotProof")
+
+    try_line()
+    expect(d).to_contain_text("只剩一笔")
+    expect(d.locator('[data-a="knotSave"]')).to_be_disabled()
+    click("knotTrim")
+    expect(d).to_contain_text("这是最后一笔")
+    click("knotSave")
+    click("close")
+    record = game.records()[0]
+    pencil = record["pencil"]
+    check(pencil["turn"] and len(pencil["strokes"]) == 24 and pencil["strokes"][:-1] == dots, "Draft lost")
+    try_line()
+    expect(d).to_contain_text("草稿把纸占满了")
+    expect(d.locator('[data-a="knotSave"]')).to_have_count(0)
+    click("knotEdit")
+    d.locator(".ink-undo").click()
+    check(game.records()[0]["pencil"] == r["pencil"], "Wrong pencil undone")
+    d.locator(".ink-redo").click()
+    click("cardProof")
+    click("cardCommit")
+    click("close")
+    try_line()
+    expect(d).to_contain_text("原件已经画满了")
+    expect(d.locator('[data-a="knotColor"]')).to_have_count(0)
+    click("knotBack")
+    click("knotKeep")
+    click("knotReplace")
+    check(game.records()[0]["log"][-1]["action"] == pencil, "Trial on a full page replaced a stroke")
+
+
+def pencil_in_full_book(game):
+    p, click, d = game.page, game.click, game.modal
+    p.emulate_media(reduced_motion="reduce")
+    click("sample")
+    click("confirm")
+    make_rope(game)
+    click("gameMenu")
+    click("leave")
+    record = game.records()[0]
+    record["log"].extend({"min": 0, "action": {"type": "travel", "place": "码头" if i % 2 else "图书馆"}}
+                         for i in range(24998))
+    game.set_raw(SLOT + record["id"], json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+    p.reload()
+    click("resume")
+    expect(p.locator("#game-day")).to_contain_text("行动记录已满")
+    click("here")
+    click("knotStart")
+    click("knotRun")
+    click("knotProof")
+    click("knotSave")
+    click("cardProof")
+    expect(d).to_contain_text("行动记录放不下这次落笔")
+    expect(d.locator('[data-a="cardCommit"]')).to_have_count(0)
+    click("cardRevise")
+    d.locator(".ink-undo").click()
+    changed = game.records()[0]
+    check(changed["log"] == record["log"] and len(changed["pencil"]["strokes"]) == 1, "Final draft lost")
+
+
 def historical(game):
     p, click = game.page, game.click
     click("sample")
@@ -2530,6 +2794,18 @@ def run():
                     with isolated(browser, 568, 320) as game:
                         first_person_only(game)
                         print("✓ no contacts, an afternoon of my own, invalid and valid paper imports")
+                    with isolated(browser, 320, 568) as game:
+                        paper_boat(game)
+                        print("✓ peg and charm overlap, trial, turn, actual sketch, undo and commit after eight hours")
+                    with isolated(browser, 375, 760) as game:
+                        new_ink(game)
+                        print("✓ ninety days, a real print that bridges and stops the boat, no private address")
+                    with isolated(browser, 568, 320) as game:
+                        last_pencil_space(game)
+                        print("✓ one line left, full sketch and full original, still able to sail")
+                    with isolated(browser, 390, 740) as game:
+                        pencil_in_full_book(game)
+                        print("✓ when the action book is full a sketch can still be changed but not committed")
                     with isolated(browser, 320, 680) as game:
                         address_limits(game)
                         print("✓ letter preview, address controls, private mail and invitations resume separately")

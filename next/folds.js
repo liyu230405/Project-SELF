@@ -3,17 +3,12 @@ import { diaryWindow, contactWindow } from './diary.js'
 import { FOLDS, hasRule, since } from './editions.js'
 import { breakPose } from './break-frame.js'
 import { makingTrail } from './item-trail.js'
+import { sameBook } from './book-owner.js'
 
 // These are private pieces of paper. They do not keep simulation events
 // alive, become knowledge for anyone, or make an unanswered letter current.
 export const LEAF_LIMIT = 32
 const pages = new WeakMap()
-// IDs start again in each world. The owning log survives a revision,
-// renaming an import and a continuation, unlike the save slot's ID.
-const owners = new WeakMap()
-export function bindLeaves(w, record) {
-  owners.set(w, record.log)
-}
 const natural = (n) => Number.isSafeInteger(n) && n >= 0 && !Object.is(n, -0)
 const positive = (n) => natural(n) && n > 0
 const strict = (obj, names) =>
@@ -146,7 +141,7 @@ function verifySides(folds, map) {
 }
 
 export function finishLeaves(w, record) {
-  check(owners.get(w) === record.log, '这份手记和当前世界不相符，夹页未变。')
+  check(sameBook(w, record), '这份手记和当前世界不相符，夹页未变。')
   if (record.folds) verifySides(record.folds, pages.get(w) ?? new Map())
 }
 

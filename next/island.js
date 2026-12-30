@@ -1,6 +1,8 @@
 import { createPocket } from './pocket.js'
 import { createChestRoom } from './chest-room.js'
 import { createFoldRoom } from './fold-room.js'
+import { createKnotRoom } from './knot-room.js'
+import { isCord } from './knot-table.js'
 import { diaryWindow, contactWindow } from './diary.js'
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
@@ -379,11 +381,12 @@ export function openIsland(app, record, w, api) {
       ${people.map((p) => agenda.currentLink(p.id) || row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
+      ${me.place === '码头' ? knots.siteLink() : ''}
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
-      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
+      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small + (th === '航海' ? '，在纸上试船' : ''), 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
@@ -628,6 +631,7 @@ export function openIsland(app, record, w, api) {
   }
   const folds = createFoldRoom(w, record, { stamp, tick, save: savePaper, diary, person })
   const office = createPostOffice(w, record, { perform, stamp, atSite, save: savePaper })
+  const knots = createKnotRoom(w, record, { atSite, tick, stamp, office, save: savePaper })
   const chest = createChestRoom(w, record, {
     atSite,
     stamp,
@@ -636,7 +640,7 @@ export function openIsland(app, record, w, api) {
     applyNow,
     unsaved: () => !!saveIssue,
   })
-  const pocket = createPocket(w, { stamp, audience, here, windows, office, table, chest })
+  const pocket = createPocket(w, { stamp, audience, here, windows, office, table, chest, knots })
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
@@ -723,6 +727,7 @@ export function openIsland(app, record, w, api) {
     if (
       cinema.command(a, v) ||
       playback ||
+      knots.command(a, v) ||
       folds.command(a, v) ||
       chest.command(a, v) ||
       table.command(a, v) ||
@@ -797,6 +802,7 @@ export function openIsland(app, record, w, api) {
         closeDialog()
         const result = perform({ type: 'make', item: id }, true)
         if (result.ok && isPot(me.bag[0])) windows.crafted(me.bag[0])
+        else if (result.ok && isCord(me.bag[0])) knots.crafted(me.bag[0])
         else notify(result.message)
         break
       }
@@ -915,6 +921,7 @@ export function openIsland(app, record, w, api) {
       clearTimeout(refreshToken)
       cinema.destroy()
       office.destroy()
+      knots.destroy()
       observer.disconnect()
       scene.destroy()
     },

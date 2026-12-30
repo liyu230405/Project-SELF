@@ -58,7 +58,7 @@ export function paperTag(item, info) {
   return `<article class="item-tag">${illustration(item)}<div class="tag-trail">${trail || `<b>${e(info.summary)}</b>`}</div></article>`
 }
 
-export function createPocket(w, { stamp, audience, here, windows, office, table, chest }) {
+export function createPocket(w, { stamp, audience, here, windows, office, table, chest, knots }) {
   const me = w.me
   const describe = (item) => description(item, stamp, audience)
   let from = ''
@@ -113,6 +113,7 @@ export function createPocket(w, { stamp, audience, here, windows, office, table,
           ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id)
           : '') +
         windows.itemLink(x) +
+        knots.itemLink(x) +
         (options
           .map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id))
           .join('') || '<p class="empty">见面时，可以把它送给身边有空的朋友。</p>'),

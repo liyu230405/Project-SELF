@@ -12,7 +12,8 @@ import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
 import { BREAD_ACTIONS, validBreadAction } from './bread.js'
 import { validChestAction } from './chest.js'
 import { carryOverReplies } from './gift-memory.js'
-import { bindLeaves, captureLeaves, changeLeaves, checkFolds, finishLeaves } from './folds.js'
+import { captureLeaves, changeLeaves, checkFolds, finishLeaves } from './folds.js'
+import { bindBook, sameBook } from './book-owner.js'
 import {
   BREAD,
   checkChapters,
@@ -327,7 +328,7 @@ function initialWorld(record) {
   checkChapters(record)
   const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
   const w = createWorld(checkpoint, starts, record.seed, record.chapters?.[0].rules ?? record.rules)
-  bindLeaves(w, record)
+  bindBook(w, record)
   return w
 }
 
@@ -375,6 +376,7 @@ export function editFolds(record, w, edit) {
 // intervention log or the world until its author explicitly commits it.
 export function holdPencil(record, w, turn, strokes) {
   sameRules(record)
+  requireThat(sameBook(w, record), '这份手记和当前世界不相符，草稿未变。')
   const c = w.me.card
   if (Array.isArray(strokes) && strokes.length === 0) {
     delete record.pencil
