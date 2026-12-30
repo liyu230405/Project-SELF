@@ -1,0 +1,316 @@
+import { createWorld, advance, act, PLACES } from './world.js'
+import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
+
+// Only the confirmed origin, wall clock and successful interventions cross the
+// persistence boundary. Nothing from a view, a DOM element or an avatar's
+// mutable decision state is trusted as a saved world. Record changes to the
+// rules version before publishing incompatible simulation changes.
+export const FORMAT = 'self.checkpoint/session-1'
+export const PREFIX = 'self.checkpoint.v1.'
+const SLOT = PREFIX + 'voyage.'
+const DRAFT = PREFIX + 'draft'
+const MAX_LOG = 25000
+// String.length counts UTF-16 code units. A JSON file written by this app
+// needs at most three UTF-8 bytes per unit, even for non-BMP characters.
+export const MAX_TEXT = 3000000
+const MINUTE = 60000
+const DAY = 1440 * MINUTE
+const EAST = 14 * 60 * MINUTE
+const EARLIEST = Date.UTC(2000, 0, 1)
+const LATEST = Date.UTC(10000, 0, 1) - EAST
+export const nonce = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(16).padStart(8, '0')).join('')
+const validId = (id) => typeof id === 'string' && /^[0-9a-f]{24}$/.test(id)
+const safeTime = (t) => Number.isSafeInteger(t) && t >= 0 && t < LATEST
+// UTC+14 is the latest possible civil day at the instant of departure.
+const lastDepartureDay = (epoch) => new Date(epoch + EAST).toISOString().slice(0, 10)
+const obj = (o) => o && typeof o === 'object' && !Array.isArray(o)
+const allowed = new Set([
+  'travel',
+  'greet',
+  'write',
+  'invite',
+  'accept',
+  'decline',
+  'collect',
+  'give',
+  'make',
+  'post',
+  'seek',
+])
+const recordKeys = ['format', 'id', 'epoch', 'last', 'min', 'revision', 'seed', 'draft', 'log']
+const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at']
+
+export function minutesAt(record, now = Date.now()) {
+  requireThat(safeTime(now), '请检查设备时间。')
+  return Math.max(record.min, Math.floor((now - record.epoch) / MINUTE))
+}
+
+// The active clock, import id, revision and log must remain writable. Neither
+// the choice history nor its seed can be replaced under a running simulation.
+function lockOrigin(r) {
+  freezeTree(r.draft)
+  for (const key of ['format', 'epoch', 'seed', 'draft']) {
+    Object.defineProperty(r, key, { writable: false, configurable: false })
+  }
+  return r
+}
+
+export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
+  const r = {
+    format: FORMAT,
+    id: nonce(),
+    epoch: now,
+    last: now,
+    min: 0,
+    revision: null,
+    seed,
+    draft: structuredClone(draft),
+    log: [],
+  }
+  checkRecord(r, now, true)
+  return lockOrigin(r)
+}
+
+function checkAction(a, count) {
+  requireThat(obj(a) && Object.hasOwn(a, 'type') && allowed.has(a.type), '存档中有不认识的操作。')
+  requireThat(Object.keys(a).every((k) => actionKeys.includes(k)))
+  if ('target' in a) requireThat(Number.isInteger(a.target) && a.target >= 0 && a.target < count)
+  if ('text' in a) requireThat(typeof a.text === 'string' && a.text.length <= 500)
+  if ('island' in a) requireThat(typeof a.island === 'string' && a.island.length <= 12)
+  if ('place' in a) requireThat(PLACES.includes(a.place))
+  if ('item' in a)
+    requireThat((typeof a.item === 'string' && a.item.length <= 64) || Number.isSafeInteger(a.item))
+  if ('at' in a) requireThat(Number.isSafeInteger(a.at) && a.at >= 0)
+}
+
+function checkRecord(r, now, creating = false) {
+  requireThat(obj(r) && r.format === FORMAT, '只能读取新版 Checkpoint 档案。旧版存档请在 Alpha 2 打开。')
+  requireThat(Object.keys(r).every((k) => recordKeys.includes(k)))
+  requireThat(validId(r.id) && (validId(r.revision) || r.revision === null))
+  requireThat(Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff)
+  requireThat(safeTime(now) && safeTime(r.epoch) && safeTime(r.last) && r.last >= r.epoch && safeTime(r.min))
+  requireThat(r.min <= Math.floor((r.last - r.epoch) / MINUTE), '时间记录不一致。')
+  requireThat(r.epoch >= EARLIEST && r.last <= now + DAY, '请核对设备日期与存档时间。')
+  requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
+  checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
+  let at = 0
+  for (const entry of r.log) {
+    requireThat(obj(entry) && Number.isSafeInteger(entry.min) && entry.min >= at && entry.min <= r.min)
+    requireThat(Object.keys(entry).every((k) => k === 'min' || k === 'action'))
+    checkAction(entry.action, r.draft.count)
+    at = entry.min
+  }
+}
+
+function decode(text) {
+  requireThat(typeof text === 'string' && text.length < MAX_TEXT, '档案太大，无法载入。')
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw Error('文件不是有效的 JSON。')
+  }
+}
+
+export function parseRecord(text, now = Date.now()) {
+  const r = decode(text)
+  checkRecord(r, now)
+  return lockOrigin(r)
+}
+
+export function baseWorld(record) {
+  const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
+  return createWorld(checkpoint, starts, record.seed)
+}
+
+// The log normally only grows by appending one action. Count its serialized
+// length incrementally, reserving space for later clocks and a full revision.
+// pack() checks the exact serialized snapshot again before it can be written.
+const sizes = new WeakMap()
+function sizeAfter(record, entry) {
+  const old = sizes.get(record)
+  const length =
+    old?.log === record.log && old.count === record.log.length
+      ? old.length
+      : JSON.stringify({
+          ...record,
+          revision: record.id,
+          min: Number.MAX_SAFE_INTEGER,
+          last: Number.MAX_SAFE_INTEGER,
+        }).length
+  return length + JSON.stringify(entry).length + (record.log.length ? 1 : 0)
+}
+
+export function intervene(record, w, action) {
+  const copy = structuredClone(action)
+  checkAction(copy, record.draft.count)
+  requireThat(
+    safeTime(w.min) && w.min >= record.min && w.min >= (record.log.at(-1)?.min ?? 0),
+    '行动时间早于已记录的历史。',
+  )
+  const entry = { min: w.min, action: copy }
+  const length = sizeAfter(record, entry)
+  requireThat(
+    record.log.length < MAX_LOG && length < MAX_TEXT,
+    '行动记录已满。这次没有行动，仍可导出已有记录。',
+  )
+  const result = act(w, copy)
+  if (result.ok) {
+    record.log.push(entry)
+    sizes.set(record, { log: record.log, count: record.log.length, length })
+  }
+  return result
+}
+
+export async function restore(record, now = Date.now(), yieldFrame = async () => {}) {
+  const w = baseWorld(record)
+  const target = minutesAt(record, now)
+  let started = performance.now()
+  for (let i = 0; i <= record.log.length; i++) {
+    const entry = record.log[i]
+    const until = entry ? entry.min : target
+    requireThat(safeTime(until) && until >= w.min && until <= target, '行动时间与存档不一致。')
+    while (w.min < until) {
+      const before = w.min
+      advance(w, Math.min(until - w.min, 1440 * 3))
+      requireThat(w.min > before, '无法继续推进时间。')
+      if (performance.now() - started > 60) {
+        await yieldFrame(w.min, target)
+        started = performance.now()
+      }
+    }
+    if (entry) {
+      const action = structuredClone(entry.action)
+      checkAction(action, record.draft.count)
+      requireThat(act(w, action).ok, '行动记录与世界不一致。已停止读取，原档未变。')
+    }
+  }
+  return w
+}
+
+export function pack(record, world, now = Date.now()) {
+  requireThat(
+    safeTime(record.min) && world.min >= record.min && safeTime(record.last) && record.last >= record.epoch,
+    '存档时间不能倒退。',
+  )
+  const updated = {
+    ...record,
+    min: world.min,
+    last: Math.max(now, record.last, record.epoch + MINUTE * world.min),
+  }
+  checkRecord(updated, now)
+  const text = JSON.stringify(updated)
+  requireThat(text.length < MAX_TEXT, '档案超过容量上限，未覆盖之前的记录。')
+  return text
+}
+
+// A revision guards against sequential writes by an older tab. Browser
+// localStorage has no transactional cross-tab compare-and-swap.
+export function vault(storage) {
+  function draftFrom(json) {
+    const d = decode(json)
+    requireThat(obj(d) && validId(d.revision) && safeTime(d.at))
+    checkDraft(d.data)
+    return d
+  }
+  function readDraft() {
+    const json = storage.getItem(DRAFT)
+    return json == null ? null : draftFrom(json)
+  }
+  function saveDraft(data, revision) {
+    requireThat((readDraft()?.revision ?? null) === revision, '另一窗口更新了草稿。请刷新后重新打开。')
+    const d = { data: structuredClone(data), revision: nonce(), at: Date.now() }
+    checkDraft(d.data)
+    storage.setItem(DRAFT, JSON.stringify(d))
+    return d.revision
+  }
+  function clearDraft(revision) {
+    if ((readDraft()?.revision ?? null) === revision) storage.removeItem(DRAFT)
+  }
+  function recordFrom(id, raw, now = Date.now()) {
+    requireThat(raw != null, '找不到这份存档。')
+    const r = parseRecord(raw, now)
+    requireThat(r.id === id)
+    return r
+  }
+  function read(id) {
+    requireThat(validId(id))
+    return recordFrom(id, storage.getItem(SLOT + id))
+  }
+  function list() {
+    const out = []
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i)
+      if (!k?.startsWith(SLOT)) continue
+      const id = k.slice(SLOT.length)
+      if (!validId(id)) continue
+      try {
+        const r = read(id)
+        out.push({
+          id,
+          name: r.draft.name,
+          count: r.draft.count,
+          epoch: r.epoch,
+          last: r.last,
+          date: r.draft.date,
+          revision: r.revision,
+        })
+      } catch {
+        out.push({ id, broken: true, last: 0 })
+      }
+    }
+    return out.sort((a, b) => b.last - a.last)
+  }
+  function write(r, w, now = Date.now()) {
+    requireThat(validId(r.id))
+    const existing = storage.getItem(SLOT + r.id)
+    requireThat(
+      existing != null
+        ? r.revision != null && recordFrom(r.id, existing, now).revision === r.revision
+        : r.revision === null,
+      '这个档案已在别处更新或移除。未覆盖，请导出当前进度并重新打开。',
+    )
+    const rev = nonce()
+    const text = pack({ ...r, revision: rev }, w, now)
+    storage.setItem(SLOT + r.id, text)
+    r.revision = rev
+    r.min = w.min
+    r.last = Math.max(now, r.last, r.epoch + MINUTE * w.min)
+  }
+  function remove(id, revision) {
+    requireThat(read(id).revision === revision, '存档已更新，请刷新后再试。')
+    storage.removeItem(SLOT + id)
+  }
+  function recoveryKey(id) {
+    requireThat(id === 'draft' || validId(id))
+    return id === 'draft' ? DRAFT : SLOT + id
+  }
+  function backupBad(id) {
+    const raw = storage.getItem(recoveryKey(id))
+    requireThat(typeof raw === 'string', '这份记录已不存在。')
+    // A device clock running behind can make an intact slot temporarily
+    // unreadable. Never treat that, or a storage access error, as corruption.
+    let record
+    try {
+      if (id === 'draft') draftFrom(raw)
+      else {
+        record = decode(raw)
+        checkRecord(record, record.last)
+        requireThat(record.id === id)
+      }
+    } catch {
+      return raw
+    }
+    if (record) requireThat(record.last <= Date.now() + DAY, '存档时间晚于本机时间，请先检查设备日期。')
+    throw Error('这份记录可以正常读取，请重新打开。')
+  }
+  function discardBad(id, previousText) {
+    const key = recoveryKey(id)
+    requireThat(
+      backupBad(id) === previousText && storage.getItem(key) === previousText,
+      '这份记录已在另一窗口更新，未移除。',
+    )
+    storage.removeItem(key)
+  }
+  return { readDraft, saveDraft, clearDraft, read, list, write, remove, backupBad, discardBad }
+}
