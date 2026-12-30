@@ -4,6 +4,8 @@ import { e, ic, avatar } from './ui.js'
 import { inkArt } from './ink.js'
 import { pierPrint } from './postcards.js'
 import { filmFrame } from './film-marks.js'
+import { sillView } from './sill.js'
+import { sillArt } from './sill-art.js'
 
 export const placeIcon = ['home', 'anchor', 'bag', 'sun', 'heart', 'pin', 'book', 'sound', 'compass', 'wave']
 export const siteIcon = (name) => placeIcon[PLACES.indexOf(name)] || 'pin'
@@ -25,6 +27,7 @@ export function playState(w, paused) {
     mode: 'play',
     paused,
     print: picture(pierPrint(w, w.me)),
+    sill: !w.me.away && w.me.island === w.me.home && w.me.place === '住处' ? sillView(w, w.me) : null,
     weather: weatherAt(w, w.me.island),
     seed: (w.seed + w.islands.indexOf(w.me.island) * 37) >>> 0,
     island: w.me.island,
@@ -63,6 +66,8 @@ export function watchState(w, event) {
     mode: 'watch',
     paused: false,
     print: picture(event.print),
+    sill: event.kind === 'sill' && event.sill ? structuredClone(event.sill) : null,
+    sillAction: event.kind === 'sill' ? event.sillAction : null,
     direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
@@ -102,6 +107,10 @@ export function makeMap(surface, { onArrive, onPerson }) {
   function update(state) {
     current = state
     if (state.mode === 'watch') {
+      if (state.sill) {
+        ui.innerHTML = `<div class="scene-still sill-still">${sillArt(state.sill, { id: 'film-map', seed: state.seed })}<span>${e(state.people[0]?.name)} · ${e(state.direction.activity)}</span></div>`
+        return
+      }
       if (state.direction?.kind === 'rest' && state.direction.activity === '睡觉') {
         ui.innerHTML = `<div class="scene-still night">${ic('moon', 60)}<span>住处 · 灯已熄</span></div>`
         return
@@ -113,7 +122,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
       const here = !state.away && place === state.place
       const list = state.people.filter((a) => a.place === place)
       return `<div style="left:${points[i][0]}%;top:${points[i][1]}%" class="map-place ${here ? 'here' : ''}">
-        <button data-map="${i}">${ic(placeIcon[i], 15)}${place}</button>
+        <button data-map="${i}">${ic(placeIcon[i], 15)}${place}${here && place === '住处' && state.sill ? ic('sprout', 15) : ''}</button>
         ${list.map((p) => `<button class="beacon" data-local="${p.id}">${e(p.name)}</button>`).join('')}
       </div>`
     }).join('')}</div>`

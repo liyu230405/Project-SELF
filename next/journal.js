@@ -193,7 +193,7 @@ function everyday(d, report, edit) {
   const exceptions = chosen.filter((x) => (person.traits[x.axis] - 50) * (x.base - 50) <= 0 && !x.uncertain)
   const sample = exceptions[0] ?? chosen.find((x) => !x.uncertain) ?? chosen[0]
   return `<details class="day-habits">
-    <summary>放进生活里试试　·　${chosen.length} 个场景
+    <summary>回答里的日常习惯　·　${chosen.length} 个场景
       <small>${e(sample.text)}</small></summary>
     <p class="quiet">具体选择比整体倾向更有分量。出发以后，同一件事做起来顺不顺，也可能改变各自的习惯。</p>
     ${chosen

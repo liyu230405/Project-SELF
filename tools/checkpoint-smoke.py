@@ -557,6 +557,102 @@ def remember_and_read(game):
     expect(game.modal).to_contain_text("读到制作笔记")
 
 
+def blank_fixture(game, seed=3, **choices):
+    """Prepare a fictional zero-action save in an isolated profile, then use the normal resume flow."""
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    check(not data["log"] and data["min"] == 0, "Fixture already has a history")
+    data["seed"] = seed
+    data["draft"].update(dict(name="秋池", date="2024-06-01", startMinute=120, count=2,
+                              interests=["种植"], memories=[], ink=[], answers={}, values=[], probes={}, overrides={}))
+    data["draft"].update(choices)
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.reload()
+    click("resume")
+    expect(p.locator("#game-day")).to_contain_text("第 1 天")
+
+
+def return_later(game, hours):
+    p, click = game.page, game.click
+    if game.modal.count():
+        click("close")
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 3600 * hours)
+    click("resume")
+    expect(p.locator("#game-day")).to_be_visible()
+
+
+def sill_window(game):
+    p, click = game.page, game.click
+    blank_fixture(game)
+    click("go", "菜园")
+    click("collect")
+    click("make")
+    click("go", "住处")
+    click("window")
+    click("tryPot")
+    click("tryPot", "3:-1")
+    expect(game.modal).to_contain_text("放到晚窗")
+    click("tryPot", "3:1")
+    click("placePot")
+    click("markPot")
+    expect(game.modal.locator('[data-a="markPot"]')).to_be_disabled()
+    expect(game.modal).to_contain_text("入夜")
+    return_later(game, 8)
+    click("here")
+    click("window")
+    expect(game.modal).to_contain_text("高过了")
+    click("turnPot")
+    click("markPot")
+    click("comparePot")
+    expect(game.modal.locator(".sill-art")).to_have_count(2)
+    expect(game.modal).to_contain_text("刻痕 2 / 8")
+    p.select_option("#sill-past", "1")
+    expect(game.modal).to_contain_text("刻痕 1 / 8")
+    check(p.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Window wider than the screen")
+    return_later(game, 72)
+    before = game.records()[0]["log"]
+    check([e["action"]["type"] for e in before][-4:] == ["placePot", "markPot", "turnPot", "markPot"],
+          "Previewing or comparing wrote extra actions")
+    click("cinema")
+    click("filmIndex", 0)
+    click("filmPlant")
+    expect(p.locator("#cinema")).to_contain_text("另包了几颗种子")
+    expect(p.locator('[data-a="filmWindow"]')).to_have_count(0)
+    click("newer")
+    click("filmWindow")
+    expect(game.modal).to_contain_text("第 1 天")
+    expect(game.modal.locator(".sill-art")).to_have_count(1)
+    expect(game.modal.locator('[data-a="turnPot"], [data-a="markPot"]')).to_have_count(0)
+    click("resumeFilm")
+    click("newer")
+    expect(p.locator("#cinema")).to_contain_text("转了半圈")
+    click("newer")
+    expect(p.locator("#cinema")).to_contain_text("留着这道弯")
+    click("filmList")
+    click("filmIndex", 1)
+    expect(game.modal).to_contain_text("菜园里的种子")
+    click("filmPlant")
+    expect(p.locator("#cinema")).to_contain_text("还是留在菜园种")
+    expect(p.locator('[data-a="filmWindow"]')).to_have_count(0)
+    click("returnHere")
+    check(game.records()[0]["log"] == before, "Watching a decision changed the plant")
+    click("here")
+    click("window")
+    click("takePot")
+    click("window")
+    click("tryPot")
+    click("tryPot", "3:-1")
+    click("placePot")
+    expect(game.modal).to_contain_text("晚窗上的小苗")
+    expect(game.modal).to_contain_text("刻痕 2 / 8")
+
+
 def run():
     with sync_playwright() as pw:
         executable = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -577,6 +673,9 @@ def run():
                     with isolated(browser, 390, 844) as game:
                         remember_and_read(game)
                         print("✓ ninety-day film mark, on-site notebook and voluntary radio directions")
+                    with isolated(browser, 320, 680) as game:
+                        sill_window(game)
+                        print("✓ first cutting, two measurements, growth, turning and two independent choices")
                     with isolated(browser, 390, 844) as game:
                         custom(game)
                         print("✓ narrow screen, profile, sample, eight lives, observation, backup, import, clock")

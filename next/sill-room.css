@@ -1,0 +1,125 @@
+.sill-room {
+  width: min(550px, 94vw);
+}
+.sill-room:has(.sill-comparison) {
+  width: min(870px, 96vw);
+}
+.sill-room .paper-body .sill-info {
+  margin: 10px 0 0;
+  line-height: 1.65;
+  font-size: 0.94rem;
+}
+.sill-picture {
+  border-radius: 13px;
+  overflow: hidden;
+  margin: 0;
+  background: #efe7d6;
+  border: 1px solid #dbcaa9;
+}
+.sill-picture > figcaption {
+  background: #f9f2e4;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  color: #4d625c;
+  display: flex;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  gap: 3px 10px;
+  justify-content: space-between;
+}
+.sill-picture > figcaption > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sill-tabs,
+.sill-tools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.sill-tabs {
+  padding: 4px;
+  background: #f3eee1;
+  border-radius: 13px;
+  margin-bottom: 12px;
+}
+.sill-tab {
+  flex: 1;
+  background: none;
+  font-size: 0.93rem;
+  min-height: 40px;
+  border-radius: 10px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.sill-tab[aria-pressed='true'] {
+  color: var(--sea);
+  box-shadow: 0 2px 8px #67532618;
+  background: var(--paper);
+}
+.sill-room .sill-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 7px auto -5px;
+}
+.sill-room .sill-tools button {
+  padding-inline: 0;
+  font-size: 0.9rem;
+}
+.sill-tools button:last-child {
+  margin-left: auto;
+}
+.sill-room .sill-comparison {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.sill-room .sill-comparison h3 {
+  margin-block: 10px 6px;
+  font-size: 1rem;
+}
+.scene-still.sill-still {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(88vw, 560px, 68vh);
+  background: transparent;
+  padding: 0;
+  gap: 12px;
+}
+.sill-still .sill-art {
+  border-radius: 14px;
+  box-shadow: 0 8px 32px #072b2b48;
+}
+#cinema .sill-zoom {
+  padding: 1px 8px;
+  margin-left: 6px;
+  display: inline-flex;
+  min-height: 30px;
+  font-size: 0.87rem;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: var(--mint);
+  color: var(--sea);
+  border-radius: 10px;
+}
+@media (max-width: 605px) {
+  .sill-room .sill-comparison {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .sill-room .sill-comparison section {
+    width: min(100%, 39vh);
+    margin-inline: auto;
+  }
+  .sill-comparison figcaption {
+    padding: 4px 7px;
+    font-size: 0.78rem;
+  }
+}
+@media (max-height: 525px) {
+  .scene-still.sill-still {
+    width: min(32vw, 52vh);
+  }
+}

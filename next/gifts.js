@@ -7,7 +7,8 @@ export function considerGift(w, p, item) {
   const same = (other) => other.kind === item.kind && other.name === item.name
   const no = (line) => ({ accepted: false, line })
   if (w.min < b?.aloneUntil) return no('我还想自己待一会儿，先不收了。')
-  if (p.bag.some(same) || p.shelf.some(same)) return no('手头已经有了。留给还没有的人吧。')
+  if (p.bag.some(same) || p.shelf.some(same) || (p.sill && same(p.sill)))
+    return no('手头已经有了。留给还没有的人吧。')
   if (p.bag.length >= 8) return no('我已经拿不下了，谢谢你的心意。')
   if (w.min - (b?.lastAcceptedGift ?? -DAY) < DAY) return no('上一份还没顾得上好好看呢。')
   const need = p.project.theme === item.theme && item.kind === 'material' && p.project.input == null

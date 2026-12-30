@@ -1,6 +1,8 @@
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
 import { localPages, rereadPage } from './bulletin.js'
+import { createSillRoom } from './sill-room.js'
+import { isPot } from './sill.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
@@ -19,9 +21,9 @@ const select = (id, values, current) =>
   `<select id="${id}">${values.map((name) => `<option ${current === name ? 'selected' : ''}>${e(name)}</option>`).join('')}</select>`
 const caption = {
   码头: '小船系在栈桥旁。可以查阅本岛的留言册，也可以乘船去别的岛。',
-  住处: '推门回到自己的住处，翻翻一起出发的那份记忆。',
+  住处: '进门的地方有两扇窗，桌上放着出发前的手记。',
   海边: '沿着潮线走，有时会捡到光滑的白贝壳。',
-  菜园: '一畦湿润的泥土，等一场新雨。',
+  菜园: '在这里找几颗种子，做成小盆栽，可以带回住处养在窗边。',
   图书馆: '空白的卡片，刚好可以记一点今天的事。',
   工坊: '窗边的木屑还带着松香。',
   电台: '本岛的街巷和其他岛的电台，偶尔会响起你留下的话。',
@@ -129,6 +131,7 @@ export function openIsland(app, record, w, api) {
     if (!playback && w.seq > before && w.events.some((x) => x.id > before && x.target === -1))
       notify('收到一条新消息，去「来往」看看。')
     refresh()
+    if (!playback) windows.update()
   }
   function perform(action, quiet = false) {
     tick()
@@ -298,7 +301,7 @@ export function openIsland(app, record, w, api) {
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? row('pages', '翻翻本岛留言册', localPages(w).length + ' 页公开的制作笔记', 'book') : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
-      ${me.place === '住处' ? row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
+      ${me.place === '住处' ? windows.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty('今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
@@ -368,6 +371,7 @@ export function openIsland(app, record, w, api) {
       `<p>${e(x.island)}　·　${stamp(x.at)}</p>
       <p>${x.kind === 'material' ? '在旅途中收集的材料。' : x.maker === -1 ? '亲手做的作品。' : '来自' + e(audience(x.maker)) + '的礼物。'}</p>
       ${x.kind === 'material' ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id) : ''}
+      ${windows.itemLink(x)}
       ${options.map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id)).join('') || empty('见面时，可以把它送给身边有空的朋友。')}`,
       btn('bag', '返回背包', 'left', 'subtle'),
     )
@@ -457,6 +461,8 @@ export function openIsland(app, record, w, api) {
     const p = who(w, id)
     const near = here().find((q) => q.id === id)
     if (!p && !near) return contacts()
+    const first = me.relationships[id]?.firstMet
+    const contact = first != null ? stamp(first) + ' 第一次见面' : '还没当面见过'
     const lines = p
       ? visibleEvents(w)
           .filter(
@@ -470,7 +476,7 @@ export function openIsland(app, record, w, api) {
       p?.name || '熟悉的身影',
       `<div class="who">
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
-      <p>${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}<small>${p ? '从 ' + cp.date + ' 一起出发' : '你们似乎在哪里见过。'}</small></p></div>
+      <p>${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}<small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
       ${near?.talkingUntil ? '<p class="note">正在和人说话，过会儿再来吧。</p>' : near ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : ''}
       ${
         p
@@ -565,6 +571,7 @@ export function openIsland(app, record, w, api) {
       btn('close', '继续生活', 'right', 'primary'),
     )
   }
+  const windows = createSillRoom(w, { perform, stamp, atSite, tick })
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -605,11 +612,21 @@ export function openIsland(app, record, w, api) {
         ' 分钟。' +
         (count ? '你收到了 ' + count + ' 条消息。' : '也去看看他们的今天吧。')
       controls = count ? link('contacts', '查看来信', 'mail') : link('cinema', '看一段生活', 'film')
+      if (me.sill && me.island === me.home)
+        controls +=
+          atSite() && me.place === '住处'
+            ? link('window', '看看窗台', 'sprout')
+            : link('go', '回住处', 'home', '住处')
     } else if (!record.log.length && w.min <= 1) {
       title = '你好，' + cp.name
       body =
         '你独自抵达了' + me.island + '。另外 ' + w.people.length + ' 个自己，带着一样的明信片去了别的岛。'
-      controls = link('cardDesk', '翻开明信片', 'pen') + link('cinema', '看看他们', 'film')
+      controls =
+        link('cardDesk', '翻开明信片', 'pen') +
+        (cp.interests.includes('种植')
+          ? link('go', '去菜园', 'sprout', '菜园')
+          : link('go', '回住处', 'home', '住处')) +
+        link('cinema', '看看他们', 'film')
     } else return
     $('#first-steps').innerHTML =
       `<article><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
@@ -639,8 +656,8 @@ export function openIsland(app, record, w, api) {
   }
   function command(a, v) {
     const id = +v
-    if (a === 'cinema') $('#first-steps').replaceChildren()
-    if (cinema.command(a, v) || playback || office.command(a, v)) return
+    if (a === 'cinema' || a === 'window') $('#first-steps').replaceChildren()
+    if (cinema.command(a, v) || playback || office.command(a, v) || windows.command(a, v)) return
     switch (a) {
       case 'dismiss':
         $('#first-steps').replaceChildren()
@@ -699,14 +716,20 @@ export function openIsland(app, record, w, api) {
         return readPage(id)
       case 'item':
         return item(id)
-      case 'make':
+      case 'make': {
         closeDialog()
-        perform({ type: 'make', item: id })
+        const result = perform({ type: 'make', item: id }, true)
+        if (result.ok && isPot(me.bag[0])) windows.crafted(me.bag[0])
+        else notify(result.message)
         break
-      case 'collect':
+      }
+      case 'collect': {
         closeDialog()
-        perform({ type: 'collect' })
+        const result = perform({ type: 'collect' }, true)
+        if (result.ok && me.bag[0].theme === '种植') windows.gathered()
+        else notify(result.message)
         break
+      }
       case 'give': {
         const [target, item] = v.split(':').map(Number)
         closeDialog()

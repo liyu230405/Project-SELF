@@ -8,6 +8,8 @@ import {
 import { INTENTS, contactPause, readLetter } from './letters.js'
 import { considerGift } from './gifts.js'
 import { readPage } from './bulletin.js'
+import { SILL_ACTIONS, sillAction } from './sill.js'
+import { tendSill } from './sill-life.js'
 import { stepOuting } from './visits.js'
 import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
@@ -499,6 +501,7 @@ function dueAppointment(w, date) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
+  if (SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
   if ('beacon' in a && (a.type !== 'post' || typeof a.beacon !== 'boolean')) return reject('只有广播时才能附上电台路线。')
   if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
   if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
@@ -783,6 +786,7 @@ function decide(w, p) {
       duration += 28
     } else takeBreak(w, p)
   }
+  tendSill(w, p)
   if (p.place !== '住处') {
     if (!meetingFriend && !tryTableTalk(w, p)) encounter(w, p)
     if (!p.talkingUntil) checkBulletin(w, p)

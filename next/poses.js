@@ -58,8 +58,66 @@ export function poseFor(activity = '', place = '', verb = '') {
   return 'idle'
 }
 
-export function directShot({ people = [], place, direction = {} }) {
+const potActions = new Set(['placePot', 'turnPot', 'markPot', 'keepPot', 'takePot'])
+const sign = (v) => v === 1 || v === -1
+
+// The home has two windows, but at most one actual seedling. Do not infer
+// a pot from a title, or show today's growth behind a historical action.
+export function sillOnScreen(state, near) {
+  const { mode, place, sill, sillAction, direction, people } = state
+  if (place !== '住处' || !sill?.item || sill.island !== state.island) return null
+  if (mode === 'play') {
+    if (near !== '住处' || state.away || sill.item.owner !== -1) return null
+  } else if (
+    mode !== 'watch' ||
+    direction?.kind !== 'sill' ||
+    !potActions.has(sillAction) ||
+    !Number.isInteger(direction.actor) ||
+    direction.actor !== sill.item.owner ||
+    people?.length !== 1 ||
+    people[0]?.id !== direction.actor ||
+    people[0].place !== place
+  )
+    return null
+  // The mesh interpolates between successive points. Reject missing or
+  // degenerate segments rather than inventing a straight stem.
+  const { item, side, face, points, height, marks } = sill
+  if (!Number.isSafeInteger(item.id) || item.id < 1 || !sign(side) || !sign(face)) return null
+  if (
+    !Array.isArray(points) ||
+    points[0]?.[0] !== 0 ||
+    points[0]?.[1] !== 0 ||
+    points.at(-1)?.[1] !== height ||
+    height > 157.5
+  )
+    return null
+  for (const [i, p] of points.entries()) {
+    if (
+      !Array.isArray(p) ||
+      !Number.isFinite(p[0]) ||
+      Math.abs(p[0]) > 90 ||
+      !Number.isFinite(p[1]) ||
+      (i && p[1] <= points[i - 1][1])
+    )
+      return null
+  }
+  if (!Array.isArray(marks)) return null
+  for (const m of marks) if (!Number.isFinite(m?.height) || m.height < 0 || m.height > height) return null
+  if (sillAction === 'markPot' && marks.at(-1)?.height !== height) return null
+  return sill
+}
+
+export function directShot(state) {
+  const { people = [], place, direction = {} } = state
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
+  if (state.mode === 'watch' && sillOnScreen(state)) {
+    return {
+      action: 'sill',
+      cast: [{ ...lead, place, pose: 'sill' }],
+      sill: state.sill,
+      sillAction: state.sillAction,
+    }
+  }
   const activity = direction.activity ?? lead?.activity ?? direction.verb ?? ''
   const action = poseFor(activity, place, direction.verb)
   if (action === 'sleep') return { action, cast: [] }

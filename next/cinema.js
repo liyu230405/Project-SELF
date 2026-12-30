@@ -2,6 +2,7 @@ import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from '.
 import { calendar } from './origin.js'
 import { markFrame } from './vault.js'
 import { savedFilmMark } from './film-marks.js'
+import { windowCaption, windowPicture } from './sill-room.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
@@ -46,10 +47,30 @@ export function programme(w, owner, marker = null) {
   }
   const after = marker == null ? [] : shots.filter((s) => s.id > marker)
   const paper = shots.filter((s) => s.kind === 'postcard')
+  const plant = shots.filter((s) => s.sill || s.sillOrigin)
+  const plantTitle = plant.some((s) => s.sill)
+    ? '窗台上的一盆苗'
+    : plant.some((s) => s.place === '菜园')
+      ? '菜园里的种子'
+      : '收下的育苗盆'
   const conversations = conversationsWith(shots, owner)
   const bookmarked =
     marker == null ? null : (shots.find((s) => s.id === marker) ?? savedFilmMark(w, owner, marker))
-  return { owner, shots, days, works, featured, origin, after, marker, paper, conversations, bookmarked }
+  return {
+    owner,
+    shots,
+    days,
+    works,
+    featured,
+    origin,
+    after,
+    marker,
+    paper,
+    plant,
+    plantTitle,
+    conversations,
+    bookmarked,
+  }
 }
 
 export function createCinema(w, record, { show, save, stamp }) {
@@ -143,6 +164,7 @@ export function createCinema(w, record, { show, save, stamp }) {
       `${actions}${pin}
       <h3>一件事的后来</h3>
       ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
+      ${page.plant.length ? row('filmPlant', page.plantTitle, caption(page.plant.at(-1)), 'sprout') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -238,6 +260,7 @@ export function createCinema(w, record, { show, save, stamp }) {
         ${btn('filmMark', at(owner) === shot.id ? '已标记' : '放书签', at(owner) === shot.id ? 'marked' : 'bookmark', 'link')}
         </div>
         <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
+        ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
         <p>${e(shot.detail)}</p>
         <footer>
         ${btn('older', '更早', 'prev', '', 0, index === 0 ? 'disabled' : '')}
@@ -337,6 +360,21 @@ export function createCinema(w, record, { show, save, stamp }) {
         break
       case 'filmPaper':
         launch(page.owner, page.paper, 0, '候船室的那张纸', true)
+        break
+      case 'filmPlant':
+        launch(page.owner, page.plant, 0, page.plantTitle)
+        break
+      case 'filmWindow':
+        if (current?.sill) {
+          pause()
+          dialog(
+            name(session.owner) + '的窗台',
+            windowPicture(w, current.sill, stamp, 'film-window') +
+              `<p class="sill-info">${e(current.detail)}</p><p class="quiet">${e(windowCaption(current.sill))}</p>`,
+            link('resumeFilm', '回到片段', 'left'),
+            'sill-room',
+          )
+        }
         break
       case 'filmTalk': {
         const topic = page.conversations.find((c) => c.peer === id)

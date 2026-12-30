@@ -5,7 +5,7 @@ import { sceneAt } from './events.js'
 const frames = new WeakMap()
 const pending = new WeakMap()
 const allowed = new Set([
-  'activity', 'project', 'opportunity', 'item', 'public', 'travel', 'social', 'rest', 'postcard', 'discovery',
+  'activity', 'project', 'opportunity', 'item', 'public', 'travel', 'social', 'rest', 'postcard', 'discovery', 'sill',
 ])
 const shared = new Set(['social', 'discovery', 'activity'])
 const validOwner = (w, id) => Number.isInteger(id) && id >= 0 && id < w.people.length
@@ -23,6 +23,7 @@ export function filmFrame(w, owner, event) {
   const screen = { island: shot.island, place: shot.place, activity: shot.activity, people: [...shot.people] }
   if (shot.summary !== undefined) screen.summary = shot.summary
   const frame = { id, actor, at, verb, place, island, kind, detail, shot: screen }
+  if (event.sillOrigin) frame.sillOrigin = true
   if (kind === 'social' && event.tableMoment) {
     frame.tableMoment = event.tableMoment
     if (event.recalledId != null) frame.recalledId = event.recalledId
@@ -30,6 +31,10 @@ export function filmFrame(w, owner, event) {
   if (kind === 'postcard' && place === '码头') {
     const print = w.people[actor]?.card?.issued?.find((item) => item.edition === id)
     if (print) frame.print = { edition: print.edition, ink: structuredClone(print.ink) }
+  }
+  if (kind === 'sill' && event.sill && place === '住处') {
+    frame.sill = structuredClone(event.sill)
+    frame.sillAction = event.sillAction
   }
   return frame
 }

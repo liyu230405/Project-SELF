@@ -78,9 +78,24 @@ function retainExchange(w, event) {
   thread.splice(disposable, 1)
 }
 
+// The ruler stays with the pot. Keep its first placement and up to eight
+// measurements after the owner's ordinary diary has rolled over. A turn
+// alone cannot evict a measurement. Only items still in hand need this
+// comparison album (up to 32 in a bag, plus the one at the window).
+function retainMeasurement(w, old) {
+  if (!old?.sill || old.actor !== -1 || !['placePot', 'markPot'].includes(old.sillAction)) return
+  const owned = (id) => w.me.sill?.id === id || w.me.bag.some(item => item.id === id)
+  const album = w.measurements = (w.measurements ?? []).filter(e => owned(e.item))
+  if (!owned(old.item)) return
+  if (old.sillAction === 'placePot' &&
+      album.some(e => e.item === old.item && e.sillAction === 'placePot')) return
+  album.push(old)
+}
+
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
-  return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], ...stories, ...(w.conversationArchive ?? [])]
+  return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
+    w.measurements ?? [], ...stories, ...(w.conversationArchive ?? [])]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -105,10 +120,16 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     captureFilmMark(w)
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
-    else if (old.participants.includes(-1)) prepend(w.personal, old, 160)
+    else if (old.participants.includes(-1)) {
+      if (w.personal.length === 160) retainMeasurement(w, w.personal.at(-1))
+      prepend(w.personal, old, 160)
+    }
     // At most two autonomous editions, choices to share or withdraw, and
     // one borrowed color per author. Other arrivals cannot age them out.
     else if (old.kind === 'postcard' && old.milestone) prepend(w.cardArchive ??= [], old, 64)
+    // Each person can leave up to two origin decisions, one placement
+    // and two later observations. A decision against a pot matters too.
+    else if (old.kind === 'sill' || old.sillOrigin) prepend(w.sillArchive ??= [], old, 40)
     else if (old.tableMoment && old.participants.length === 2) retainExchange(w, old)
     else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
@@ -132,6 +153,7 @@ function projectEvent(e, viewer, seen) {
   if (viewer !== 'all') delete copy.thread
   else if (e.thread) copy.thread = { ...e.thread }
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
+  if (e.sill) copy.sill = structuredClone(e.sill)
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
   if (copy.recalledId != null && !seen.has(copy.recalledId)) delete copy.recalledId
   return copy

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Model } from './scenery-kit.js'
 import { actionRig } from './scenery-actions.js'
+import { tendWindow } from './scenery-sill.js'
 
 const ink = 0x392c37,
   ivory = 0xfff6d8,
@@ -165,7 +166,7 @@ function morningWindow(root, body, head, eyes, skin, coat, part) {
   return { root, animate }
 }
 
-export function makePerson(material, look = {}, pose = 'idle') {
+export function makePerson(material, look = {}, pose = 'idle', shot) {
   const skin = color(look.skin, 0xf4b48a),
     hair = color(look.hair, 0x492f2a)
   const coat = color(look.coat, 0x248b89)
@@ -175,6 +176,13 @@ export function makePerson(material, look = {}, pose = 'idle') {
   function part(parent, x, y, z, draw) {
     const m = new Model()
     draw(m)
+    // Only the person at the open window gets indoor lamplight. Reuse
+    // the same night uniform as the frame and planter.
+    if (pose === 'sill')
+      for (const p of m.parts) {
+        if (p.color === skin) p.glow = 0.19
+        else if (p.color === coat) p.glow = 0.107
+      }
     const mesh = m.mesh(material)
     mesh.castShadow = false
     mesh.position.set(x, y, z)
@@ -193,6 +201,10 @@ export function makePerson(material, look = {}, pose = 'idle') {
     m.rod(ink, [0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
   })
   if (pose === 'wake') return morningWindow(root, body, head, eyes, skin, coat, part)
+  if (pose === 'sill' && shot?.sill) {
+    const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
+    return tendWindow(shot, root, body, head, eyes, coat, skin, part, arms)
+  }
   root.add(shadow())
   part(body, 0, 0, 0, (m) => {
     m.orb(denim, 0, 0.381, 0, 0.19, 0.141, 0.152)

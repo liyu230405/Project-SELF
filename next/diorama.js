@@ -4,7 +4,8 @@ import { floorY, islandScene, radius } from './scenery-island.js'
 import { publicPrint } from './scenery-post.js'
 import { sites } from './scenery-village.js'
 import { makePerson, removePerson } from './scenery-people.js'
-import { directShot, poseFor } from './poses.js'
+import { directShot, poseFor, sillOnScreen } from './poses.js'
+import { liveSill, sillHeight } from './scenery-sill.js'
 import { nearbyDoor, proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
 
 const placeAt = (name) => sites.find((s) => s.name === name) ?? sites[0]
@@ -168,11 +169,13 @@ export function createDiorama(container, opts = {}) {
     maskedAt = new T.Vector3(),
     maskHits = []
   let maskedAngle = NaN
+  let windowFrame
   const playable = () =>
     !closed && state?.mode === 'play' && !state.paused && !document.querySelector('dialog[open]')
   const resize = () => {
     width = container.clientWidth
     height = container.clientHeight
+    windowFrame = null
     if (!width || !height) return
     const pixels = software ? (reduced ? 315000 : 1080000) : 2140000
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(pixels / (width * height)))
@@ -312,14 +315,14 @@ export function createDiorama(container, opts = {}) {
     // Do not create workbenches across the live walking paths.
     const pose =
       !shot && (deskPoses.has(requested) || byBoard(requested) || requested === 'wake') ? 'idle' : requested
-    const key = JSON.stringify([p.look, self ? '' : p.place, pose])
+    const key = JSON.stringify([p.look, self ? '' : p.place, pose, pose === 'sill' ? shotKey : ''])
     let actor = actors.get(p.id)
     if (actor?.key === key) return actor
     const prev = actor?.root.position.clone(),
       facing = actor?.facing
     if (actor) forget(actor)
     actor = {
-      ...makePerson(painted, p.look, pose),
+      ...makePerson(painted, p.look, pose, shot),
       pose,
       id: p.id,
       key,
@@ -336,6 +339,7 @@ export function createDiorama(container, opts = {}) {
   function update(next) {
     if (closed) return
     maskedAngle = NaN
+    windowFrame = null
     const previous = state
     const newIsland = !previous || previous.seed !== next.seed || previous.island !== next.island
     const reset = newIsland || previous.mode !== next.mode
@@ -357,12 +361,14 @@ export function createDiorama(container, opts = {}) {
       }
     }
     const key =
-      next.mode === 'watch' ? JSON.stringify([next.place, next.minute, next.direction, next.people]) : ''
+      next.mode === 'watch'
+        ? JSON.stringify([next.place, next.minute, next.direction, next.people, next.sillAction, next.sill])
+        : ''
     const newShot = key && (reset || key !== shotKey)
     shotKey = key
     if (!key) shot = null
     else if (newShot) shot = directShot(next)
-    state = { ...next, print: null }
+    state = { ...next, print: null, sill: null }
     if (state.paused || reset) clearMotion()
     if (reset || previous.paused !== state.paused) stamp = 0
     if (reset) {
@@ -379,6 +385,8 @@ export function createDiorama(container, opts = {}) {
         map = walkMap(island.obstacles)
         renderer.shadowMap.needsUpdate = true
         for (const prop of island.occluders) prop.userData.box = new T.Box3().setFromObject(prop)
+        island.cottage = island.buildings.find((m) => m.userData.place === '住处')
+        island.sill = liveSill(island.cottage, placeAt('住处'), painted)
       } else {
         // The scenery only depends on the island seed. Reuse its geometry and
         // baked ground on a local cut, but never reuse a performer or a fade.
@@ -398,7 +406,13 @@ export function createDiorama(container, opts = {}) {
     }
     if (newShot) {
       azimuth = wantedAngle =
-        shot.action === 'wake' ? -0.124 : byBoard(shot.action) ? -0.174 : (shots[next.place]?.[0] ?? -0.21)
+        shot.action === 'sill'
+          ? 0.239
+          : shot.action === 'wake'
+            ? -0.124
+            : byBoard(shot.action)
+              ? -0.174
+              : (shots[next.place]?.[0] ?? -0.21)
       shotStart = time.value
       snap = true
     }
@@ -447,6 +461,7 @@ export function createDiorama(container, opts = {}) {
       returnView = null
     }
     island.post.show(publicPrint(next, door.near))
+    island.sill.show(next.mode === 'play' ? sillOnScreen(next, door.near) : null)
     // A live clock refresh underneath the player must not restart a recorded walk.
     if (shot && !newShot) return
     const people = next.mode === 'intro' ? [] : (shot?.cast ?? next.people ?? [])
@@ -487,11 +502,10 @@ export function createDiorama(container, opts = {}) {
           setPosition(actor, anchor.x + 1.139, anchor.z + 0.35)
           actor.facing = actor.root.rotation.y = -1.173
         }
-        if (shot && actor.pose === 'wake') {
-          const cottage = island.buildings.find((m) => m.userData.place === site.name)
-          actor.root.position.copy(cottage.position)
-          actor.root.position.x -= 0.94
-          actor.root.position.y += 1.25
+        if (shot && (actor.pose === 'wake' || actor.pose === 'sill')) {
+          actor.root.position.copy(island.cottage.position)
+          actor.root.position.x += 0.94 * (actor.pose === 'sill' ? shot.sill.side : -1)
+          actor.root.position.y += actor.pose === 'sill' ? sillHeight : 1.25
           actor.root.position.z += (site.d - 0.37) / 2 + 0.125
           actor.facing = actor.root.rotation.y = 0
         }
@@ -614,6 +628,7 @@ export function createDiorama(container, opts = {}) {
         if (actor === player) {
           door.sample(a, b)
           if (door.near !== '码头' && island.post.paper.material.map) island.post.clear()
+          if (door.near !== '住处') island.sill.clear()
           door.publish(opts.onProximity)
           if (manual) checkEntry()
           // Callbacks may open a modal, cancel the route or move the player.
@@ -641,12 +656,26 @@ export function createDiorama(container, opts = {}) {
     actor.animate(shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721, dt, moving)
   }
 
+  // Long subtitles and landscape phones leave different amounts of room
+  // for the hands. Measure on resize or cut, never per animation frame.
+  function frameWindow(aspect) {
+    const cinema = container.parentElement?.querySelector('#cinema')
+    const header = cinema?.querySelector('.cinema-head')
+    const top = header ? header.offsetTop + header.offsetHeight : 0
+    const bottom = cinema?.querySelector('.subtitle')?.offsetTop || height
+    const room = Math.max(height * 0.31, bottom - top - 12)
+    const span = Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
+    return { span, y: -0.025 + ((top + bottom - height) * span) / (2 * height * Math.cos(0.194)) }
+  }
+
   function positionCamera(dt) {
     const aspect = width / height
     const intro = state.mode === 'intro',
       watch = state.mode === 'watch'
     const sleeping = shot?.action === 'sleep'
     const waking = shot?.action === 'wake'
+    const tending = shot?.action === 'sill'
+    if (tending && !windowFrame) windowFrame = frameWindow(aspect)
     const posting = byBoard(shot?.action)
     const follow = 1 - Math.exp(-dt * 10)
     azimuth += (wantedAngle - azimuth) * follow
@@ -656,22 +685,26 @@ export function createDiorama(container, opts = {}) {
       : watch
         ? sleeping
           ? Math.max(6.25, 4.85 / aspect)
-          : waking
-            ? Math.max(2.15, 1.89 / aspect)
-            : posting
-              ? Math.max(3.55, 3.14 / aspect)
-              : Math.max(4.15, 3.05 / aspect)
+          : tending
+            ? windowFrame.span
+            : waking
+              ? Math.max(2.15, 1.89 / aspect)
+              : posting
+                ? Math.max(3.55, 3.14 / aspect)
+                : Math.max(4.15, 3.05 / aspect)
         : clamp(16.8 / aspect, 9.3, 15.5) / scale
     const viewW = viewH * aspect,
-      elevation = waking
-        ? 0.267
-        : posting
-          ? 0.456
-          : watch
-            ? (shots[state.place]?.[1] ?? 0.5)
-            : intro
-              ? 0.744
-              : 0.72
+      elevation = tending
+        ? 0.194
+        : waking
+          ? 0.267
+          : posting
+            ? 0.456
+            : watch
+              ? (shots[state.place]?.[1] ?? 0.5)
+              : intro
+                ? 0.744
+                : 0.72
     if (intro) {
       const shift = viewW * (aspect < 0.92 ? 0.04 : 0.182)
       destination.set(-Math.cos(azimuth) * shift, 1.28, Math.sin(azimuth) * shift)
@@ -682,9 +715,10 @@ export function createDiorama(container, opts = {}) {
       else if (posting) {
         const anchor = island.post.frame.position
         destination.set(anchor.x + 0.374, 1.224, anchor.z + 0.102)
-      } else if ((waking || shot.action === 'walk') && actors.size) {
+      } else if ((waking || tending || shot.action === 'walk') && actors.size) {
         const p = actors.get(shot.cast.find((p) => p.pose === shot.action).id).root.position
-        destination.set(p.x, p.y + (waking ? -0.18 : 0.51), p.z)
+        if (tending) destination.set(p.x, p.y + windowFrame.y, p.z + 0.22)
+        else destination.set(p.x, p.y + (waking ? -0.18 : 0.51), p.z)
       } else destination.set(x, floorY(x, z) + 0.51, z)
     } else {
       destination.copy(player.root.position)
@@ -699,6 +733,9 @@ export function createDiorama(container, opts = {}) {
     snap = false
     Object.assign(camera, { left: -viewW / 2, right: viewW / 2, top: viewH / 2, bottom: -viewH / 2 })
     camera.position.set(Math.sin(azimuth) * 40, Math.tan(elevation) * 40, Math.cos(azimuth) * 40).add(center)
+    // Frame the window from just outside the sill so street lamps,
+    // their halos and the beach parasol cannot hide the actor's hands.
+    camera.near = tending ? camera.position.distanceTo(center) - 1 : 0.1
     if (mist.value) {
       const distance = camera.position.distanceTo(center)
       fog.near = distance - 1.16
@@ -732,24 +769,27 @@ export function createDiorama(container, opts = {}) {
             [0, 0.36],
           ]
     for (const prop of island.occluders) {
-      const fade = subject.some((actor) =>
-        samples.some(([dx, dy]) => {
-          const origin = mask.ray.origin
-            .copy(actor.root.position)
-            .addScaledVector(mask.ray.direction, -mask.far)
-          origin.y += dy
-          origin.x += dx * Math.cos(azimuth)
-          origin.z -= dx * Math.sin(azimuth)
-          if (!mask.ray.intersectsBox(prop.userData.box)) return false
-          maskHits.length = 0
-          prop.raycast(mask, maskHits)
-          return maskHits.length > 0
-        }),
-      )
+      const fade =
+        !tending &&
+        subject.some((actor) =>
+          samples.some(([dx, dy]) => {
+            const origin = mask.ray.origin
+              .copy(actor.root.position)
+              .addScaledVector(mask.ray.direction, -mask.far)
+            origin.y += dy
+            origin.x += dx * Math.cos(azimuth)
+            origin.z -= dx * Math.sin(azimuth)
+            if (!mask.ray.intersectsBox(prop.userData.box)) return false
+            maskHits.length = 0
+            prop.raycast(mask, maskHits)
+            return maskHits.length > 0
+          }),
+        )
       prop.visible = !(watch && fade)
       prop.material = fade ? cutaway : sleeping && prop.userData.place === state.place ? dark : painted
       prop.renderOrder = fade ? 3 : 0
     }
+    island.sill.reveal(island.cottage.material !== cutaway)
     const { frame, paper } = island.post
     paper.visible = !!paper.material.map && frame.material !== cutaway
     paper.material.color.setScalar(1 - 0.41 * night.value)

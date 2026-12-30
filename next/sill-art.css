@@ -1,0 +1,23 @@
+.sill-art {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  overflow: hidden;
+  border-radius: 13px;
+  box-shadow: 0 0 0 1px #5f3c251a;
+  user-select: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sill-art .sill-glint {
+    animation: sill-ripple 6s ease-in-out infinite alternate;
+  }
+}
+@keyframes sill-ripple {
+  from {
+    opacity: 0.66;
+  }
+  to {
+    opacity: 1;
+  }
+}

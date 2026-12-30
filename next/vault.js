@@ -2,6 +2,7 @@ import { createWorld, advance, act, PLACES, validStep } from './world.js'
 import { INTENTS } from './letters.js'
 import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
+import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -11,7 +12,7 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 export const FORMAT = 'self.checkpoint/session-1'
 // The container and simulation evolve independently. Change this identifier
 // when a new decision can reinterpret a previously successful intervention.
-export const RULES = 'isles-encounters-6'
+export const RULES = 'isles-sill-7'
 // The unversioned client would treat a new "rules" field as corruption.
 // Keep every new write, including unfinished drafts, out of its namespace.
 export const PREFIX = 'self.checkpoint.v2.'
@@ -99,6 +100,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (SILL_ACTIONS.includes(a?.type)) {
+    requireThat(validSillAction(a), '窗台上的动作或育苗盆编号不对。')
+    return
+  }
   if (CARD_ACTIONS.includes(a?.type)) {
     requireThat(validCardAction(a), '明信片的笔迹或版次不完整。')
     return
