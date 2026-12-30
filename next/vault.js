@@ -9,7 +9,7 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 export const FORMAT = 'self.checkpoint/session-1'
 // The container and simulation evolve independently. Change this identifier
 // when a new decision can reinterpret a previously successful intervention.
-export const RULES = 'isles-habits-2'
+export const RULES = 'isles-visits-3'
 // The unversioned client would treat a new "rules" field as corruption.
 // Keep every new write, including unfinished drafts, out of its namespace.
 export const PREFIX = 'self.checkpoint.v2.'

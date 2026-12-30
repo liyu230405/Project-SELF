@@ -18,9 +18,9 @@ function run(seed, answers, extra) {
 }
 
 // Hold the same opportunity and chance draw on either side of a comparison.
-function near(channel, lo, hi, filter = () => true) {
+function near(channel, lo, hi, filter = () => true, at = 0) {
   for (let seed = 0; seed < 1024; seed++) {
-    const chance = roll({ seed }, 0, channel, 0)
+    const chance = roll({ seed }, 0, channel, at)
     if (chance >= lo && chance < hi && filter(seed)) return seed
   }
   assert.fail('没有找到接近选择边界的试验场景')
@@ -43,8 +43,26 @@ test('三天配对对照只看行动。社交分数和岛况相同，忙完与�
     assert.deepEqual(a.checkpoint.traits, b.checkpoint.traits)
     assert.equal(a.checkpoint.traits.social, 50)
     assert.deepEqual(a.people.map(p => p.opportunity), b.people.map(p => p.opportunity))
+    // Remove only the contextual answers. A difference in the control would
+    // expose a confound such as a changed starting opportunity or seed.
+    const controls = pair.map(w => {
+      const cp = structuredClone(w.checkpoint)
+      delete cp.habits
+      const starts = w.people.map(({ name, island, opportunity }) => ({ name, island, opportunity }))
+      const control = createWorld(cp, starts, seed)
+      advance(control, 3 * DAY)
+      return control.events
+    })
+    assert.deepEqual(controls[0], controls[1])
     const outcomes = pair.map((w, i) => {
       advance(w, 3 * DAY)
+      for (const p of w.people) {
+        for (const entry of p.lessons) {
+          const scene = sceneAt(w, entry.eventId, p.id)
+          assert.ok(scene?.shot.people.includes(p.id))
+          assert.equal(scene.at, entry.at)
+        }
+      }
       const actions = w.events.filter(e => verbs.includes(e.verb)).map(e => e.verb)
       for (const action of actions) tally[i][action] = (tally[i][action] ?? 0) + 1
       return actions.join(',')
@@ -145,8 +163,7 @@ test('只有真正聊到书的人改变了下一次边界选择，事件可核�
 })
 
 test('日常模拟中，图书馆的真实交谈进入两人的记忆。另一位没来时，等待的人不作推断', () => {
-  const seed = near(357, 0, 1, seed => roll({ seed }, 0, 357, 1) < 0.45 &&
-    roll({ seed }, 0, 523, 1) > 0.7 && roll({ seed }, 0, 501, 1) < 0.4)
+  const seed = near(357, 0, 0.45, seed => roll({ seed }, 0, 523, 1) > 0.7 && roll({ seed }, 0, 501, 1) < 0.4, 1)
   const w = leisure(seed)
   const [p, q, r] = w.people
   p.nextAt = 1
@@ -204,6 +221,8 @@ test('好消息是否立即分享看具体情境。整体被手动校准为相�
   assert.equal(quiet.people[0].traits.social, open.people[0].traits.social)
   assert.equal(finish(quiet), false)
   assert.equal(finish(open), true)
+  assert.match(quiet.events.find(e => e.verb === '完成作品').detail, /自己悄悄高兴/)
+  assert.doesNotMatch(open.events.find(e => e.verb === '完成作品').detail, /自己悄悄高兴/)
   assert.equal(quiet.people[0].lessons.length, 0)
   assert.equal(open.people[0].lessons.length, 0)
 })

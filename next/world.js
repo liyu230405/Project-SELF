@@ -6,6 +6,7 @@ import {
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
+import { stepOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { bookingFit, bookingStyle, trouble, visitGallery } from './companions.js'
@@ -455,6 +456,8 @@ function dueAppointment(w, date) {
   } else {
     // Keep a promise even when a separate routine decision fell on this minute.
     p.sleeping = false
+    const trip = p.routine.outing
+    if (trip && !trip.appointment && trip.at <= w.min + 55) p.routine.outing = null
     p.location = date.island
     noteVisit(p, date.island)
     p.place = date.place
@@ -666,40 +669,6 @@ function reachOut(w, p) {
   affect(w, p, -1, e, 0)
 }
 
-const gatherings = {
-  图书馆: '一起整理旧借阅卡', 菜园: '交换种子', 工坊: '修补旧物', 海边: '沿海滩捡拾漂流物',
-  电台: '试听各岛的声音', 灯塔: '登记远处的帆影', 面包店: '试一批新面粉', 潮汐站: '对照今天的潮线',
-}
-
-function outing(w, p) {
-  const { island, place, cause, appointment } = p.routine.outing
-  p.routine.outing = null
-  if (appointment) return keepPromise(w, p)
-  const fog = weatherAt(w, island) === '浓雾'
-  if (fog && p.location !== island && p.traits.risk < 55) {
-    p.place = '码头'
-    p.activity = '在岸边等雾散'
-    record(w, p.id, 'travel', '临时改变主意', '本想去' + island + '，雾太大，决定把行程往后放一放。', { activity: p.activity })
-    return
-  }
-  const sailing = p.location !== island
-  p.location = island
-  p.place = place
-  noteVisit(p, island)
-  if (cause) {
-    p.activity = '寻找广播里的声音'
-    p.energy = clamp(p.energy - 8)
-    record(w, p.id, 'travel', '循着广播来访', '昨天听过一段来自' + island + '的广播。今天决定亲自来电台看看。', {
-      cause, activity: p.activity,
-    })
-    return
-  }
-  p.activity = gatherings[place]
-  p.energy = clamp(p.energy - (sailing ? 8 : 3))
-  record(w, p.id, sailing ? 'travel' : 'activity', sailing ? '搭船去串门' : '参加开放日',
-    (sailing ? '渡海来到' + island + '，' : '') + '在' + place + '参加开放日，打算' + p.activity + '。', { activity: p.activity })
-}
-
 function goHome(w, p) {
   const from = p.location
   p.location = p.island
@@ -726,7 +695,8 @@ function sleepUntilMorning(w, p) {
 function decide(w, p) {
   if (p.routine.day !== dayOf(w)) p.routine = planDay(w, p)
   const day = p.routine
-  const meetingFriend = day.outing?.appointment && day.outing.at <= w.min
+  const inTransit = day.outing && day.outing.at <= w.min
+  const meetingFriend = inTransit && day.outing.appointment && p.promise?.at === w.min
   if (!p.sleeping) {
     p.energy = clamp(p.energy - Math.round((w.min - p.lastDecision) / 14))
     p.mood = Math.round(0.9 * p.mood + 5.5)
@@ -754,9 +724,8 @@ function decide(w, p) {
         (p.project.obstacle ? '醒来又想起了昨天没解决的麻烦。' : '坐在床沿，把今天的打算过了一遍。'))
     }
     duration = 18
-  } else if (day.outing && w.min >= day.outing.at) {
-    outing(w, p)
-    duration = 70
+  } else if (inTransit) {
+    duration = stepOuting(w, p, { weatherAt, keepPromise })
   } else if (p.location !== p.island) {
     goHome(w, p)
     duration = 25
@@ -782,7 +751,8 @@ function decide(w, p) {
   }
   reachOut(w, p)
   const deadline = Math.min(day.bed, day.outing?.at ?? Infinity, day.meals[0] > w.min ? day.meals[0] : Infinity)
-  p.nextAt = deadline <= w.min + duration + 14 ? deadline : w.min + duration
+  p.nextAt = inTransit ? Math.min(deadline, w.min + duration)
+    : deadline <= w.min + duration + 14 ? deadline : w.min + duration
 }
 
 // Only fixed appointments, letters and individual decisions wake the world.

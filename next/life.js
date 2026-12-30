@@ -1,5 +1,6 @@
 import { DAY, clamp, dayOf, islandOf, midnight, pick, prepend, record, remember, roll } from './events.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
+import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
@@ -229,9 +230,12 @@ export function startProject(w, p, first = false) {
   remember(p, e)
 }
 
-function publish(w, p, item, source) {
+function shareNews(w, p) {
   const share = 0.22 + habitScore(p, 'milestone') * 0.004 + valueWeight(p, '助人') * 0.22 + valueWeight(p, '创造') * 0.14
-  if (roll(w, p.id, 320) >= share) return
+  return roll(w, p.id, 320) < share
+}
+
+function publish(w, p, item, source) {
   const candid = p.project.setback && roll(w, p.id, 326) < valueWeight(p, '诚实')
   const detail = '我做完了《' + item.name + '》。' + (candid
     ? '中途返工过，连出错的那一页也留下了。' : '做法记在留言册里，想试的人可以拿去用。')
@@ -346,7 +350,9 @@ function finishProject(w, p, spec) {
   p.activity = '完成最后一次检查'
   p.goal = '想想《' + project.title + '》接下来的用处'
   p.mood = clamp(p.mood + 14)
-  const e = record(w, p.id, 'project', '完成作品', '《' + project.title + '》做完了。' + spec.test + '。', {
+  const announce = shareNews(w, p)
+  const quiet = !announce && p.habits?.milestone ? '没急着写进留言册，自己悄悄高兴了一阵。' : ''
+  const e = record(w, p.id, 'project', '完成作品', '《' + project.title + '》做完了。' + spec.test + '。' + quiet, {
     cause: project.source, activity: p.activity, item: item.id, milestone: true, thread: workBeat(p, 'finish', item),
   })
   project.source = e.id
@@ -354,7 +360,7 @@ function finishProject(w, p, spec) {
   // Changing course only paid off once the alternative actually worked.
   // Do not keep crediting the same switch for every later completed piece.
   if (p.habits?.receiver && p.shelved?.id === project.id - 1) learnHabit(p, 'receiver', e, -1, 'helped')
-  publish(w, p, item, e.id)
+  if (announce) publish(w, p, item, e.id)
   if (p.series) return
   // Publishing notes leaves the original in hand. Making it available to
   // visitors instead costs the piece itself and several days of work.
@@ -463,25 +469,7 @@ export function planDay(w, p, day = dayOf(w)) {
   const wake = zero + clamp(429 + clock + jitter(330), 310, 565)
   const bed = zero + clamp(1342 + clock + jitter(331), 1215, 1435)
   const meals = [wake + 18, zero + 735 + jitter(332), zero + 1105 + jitter(333)]
-  // A rotating open gathering provides a reason to share space, even before
-  // anyone has an address book. The sign-up decision is personal.
-  const venues = ['图书馆', '菜园', '工坊', '海边', '电台', '灯塔', '面包店', '潮汐站']
-  const island = w.islands[1 + Math.floor(roll(w, -1, 334, day) * w.people.length)]
-  const place = pick(venues, roll(w, -1, 335, day))
-  const affinity = p.interests.some(t => practices[t].place === place)
-  const turnout = (weekend ? 0.18 : 0.05) + t.social * 0.0044 + t.risk * 0.0017 + t.novelty * 0.0017 +
-    (has(p, '亲密') ? 0.12 : 0) + (affinity ? 0.17 : 0) - t.autonomy * 0.001
-  const at = zero + 875 + Math.floor(roll(w, p.id, 336, day) * 32)
-  let outing = at > w.min && roll(w, p.id, 337, day) < Math.max(0.05, turnout)
-    ? { at, island, place } : null
-  if (p.signal && dayOf(w, p.signal.at) === day - 1 &&
-      roll(w, p.id, 338, day) < 0.25 + t.risk * 0.003 + t.novelty * 0.003 - t.autonomy * 0.002) {
-    outing = { at, island: p.signal.island, place: '电台', cause: p.signal.id }
-  }
-  if (p.promise?.day === day && p.promise.at > w.min) {
-    const { at, island, place } = p.promise
-    outing = { at, island, place, appointment: true }
-  }
+  const outing = planOuting(w, p, day, { weekend, practice, habitScore, valueWeight, wake, bed, meals })
   return {
     day, weekend, anniversary, wake, bed, meals: meals.filter(at => at >= w.min - 55), outing,
     work: 0, leisure: 0, contacted: false, chores: false, pastimes: [],
@@ -546,9 +534,13 @@ export function observeBreak(p, e) {
   return lesson
 }
 
+// Allow either choice even at an extreme score. A missing answer with no
+// other evidence leaves these two equally available alternatives at 50/50.
+const prefersHigh = (w, p, id, channel) => roll(w, p.id, channel) < 0.05 + habitScore(p, id) * 0.009
+
 function unwind(w, p) {
   p.routine.unwound = true
-  if (roll(w, p.id, 356) < 0.05 + habitScore(p, 'unwind') * 0.009) {
+  if (prefersHigh(w, p, 'unwind', 356)) {
     p.place = '面包店'
     p.activity = '坐到长桌边'
     lookForCompany(w, p, 'unwind', '忙完手里的活，挑了靠门的座位，想遇到人聊上几句。')
@@ -568,7 +560,7 @@ function unwind(w, p) {
 }
 
 function finishReading(w, p) {
-  if (roll(w, p.id, 357) < 0.05 + habitScore(p, 'reading') * 0.009) {
+  if (prefersHigh(w, p, 'reading', 357)) {
     p.place = '图书馆'
     p.activity = '找人聊聊这本书'
     lookForCompany(w, p, 'reading', '读完最后一页，带着书坐到阅览室的长桌边，想听听别人怎么看这个结尾。')
@@ -586,7 +578,7 @@ function finishReading(w, p) {
 }
 
 function sketchCard(w, p, theme) {
-  const imagined = roll(w, p.id, 358) < 0.05 + habitScore(p, 'station') * 0.009
+  const imagined = prefersHigh(w, p, 'station', 358)
   const subject = theme === '摄影'
     ? imagined ? '把相片里的灯塔装上船帆，让它跟着晚潮出海' : '照着眼前的灯塔，描下窗框上剥落的白漆'
     : imagined ? '把贝壳画成一座能住人的小岛，开了几扇窗' : '沿着眼前的贝壳，一圈圈画下细密的纹路'

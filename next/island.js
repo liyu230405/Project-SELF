@@ -3,6 +3,7 @@ import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } f
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
 import { materialAt, practice } from './life.js'
+import { atOpenDay, openDay } from './visits.js'
 import { INTENTS, contactPause } from './letters.js'
 import { intervene, minutesAt } from './vault.js'
 import { createDiorama } from './diorama.js'
@@ -214,6 +215,65 @@ export function openIsland(app, record, w, api) {
     toggle.title = toggle.ariaLabel = flat ? '切回三维视图' : '切换平面地图'
     toggle.innerHTML = ic(flat ? 'compass' : 'map')
   }
+  function hours(fair) {
+    return calendar(cp, fair.start).time + '–' + calendar(cp, fair.end).time
+  }
+  function almanacRow() {
+    const today = openDay(w)
+    const tomorrow = w.min >= today.end
+    const event = tomorrow ? openDay(w, today.day + 1) : today
+    const status = tomorrow ? '明天' : w.min >= event.start ? '进行中' : '今天'
+    return row(
+      'openDays',
+      '群岛开放日 · ' + status,
+      event.island + '的' + event.place + '　' + hours(event),
+      'calendar',
+    )
+  }
+  function openDays() {
+    const today = openDay(w)
+    // Expose the rotating public announcement only, never private attendance.
+    let home
+    for (let i = 0; i <= 2 * w.islands.length; i++) {
+      const f = openDay(w, today.day + i)
+      if (f.island === me.home && w.min < f.end) {
+        home = f
+        break
+      }
+    }
+    const fairs = [today, openDay(w, today.day + 1)]
+    if (home && home.day > today.day + 1) fairs.push(home)
+    dialog(
+      '群岛开放日',
+      `<p>八处场地，轮流开门。来去自由，告示上只写时间和地方。</p>
+      ${fairs
+        .map((f) => {
+          const date = calendar(cp, f.start).date.slice(5).replace('-', ' 月 ') + ' 日'
+          const which = f.day === today.day ? '今天' : f.day === today.day + 1 ? '明天' : '我岛的下一场'
+          const active = w.min >= f.start && w.min < f.end
+          const onIsland = f.island === me.island
+          const same = onIsland && me.place === f.place && atSite()
+          const status =
+            w.min >= f.end ? '已过时段' : active ? (atOpenDay(w) ? '你在现场' : '正在进行') : '还没开始'
+          return `<article class="appointment">
+          <small>${which}　·　${date}　${hours(f)}</small>
+          <h3>${e(f.island)} · ${e(f.place)}</h3>
+          <p>${e(f.activity)}</p>
+          <div class="spread"><b>${status}</b>
+          ${
+            w.min >= f.end
+              ? ''
+              : onIsland
+                ? btn('go', same ? '看看周围' : '走到' + f.place, siteIcon(f.place), 'secondary', f.place)
+                : btn('sail', '乘船去' + f.island, 'boat', 'secondary', w.islands.indexOf(f.island))
+          }
+          </div></article>`
+        })
+        .join('')}
+      <small>开放日以前也能去走走。其他人会看天气，也会有自己的打算。</small>`,
+      btn('cross', '看看海图', 'compass', 'secondary'),
+    )
+  }
   function site() {
     if (!atSite()) return places()
     const found = w.landmarks?.find((x) => x.island === me.island && x.place === me.place)
@@ -228,9 +288,11 @@ export function openIsland(app, record, w, api) {
     )
     const people = here()
     const content = `<p>${caption[me.place]}</p>
+      ${atOpenDay(w) ? row('openDays', '开放日 · ' + openDay(w).activity, '今天 ' + hours(openDay(w)), 'calendar') : ''}
       ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
+      ${me.place === '码头' ? almanacRow() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty('今天已经在这里找过材料。明天再来吧。') : ''}
@@ -294,6 +356,7 @@ export function openIsland(app, record, w, api) {
     dialog(
       '群岛海图',
       `<p>每一座岛都有自己的生活。到达后，去码头翻翻通信卡片，或走近岸边的身影。</p>
+      ${almanacRow()}
       <div class="archipelago">${w.islands
         .map((x, i) => {
           const port = me.known.map((id) => who(w, id)).find((p) => p.island === x)
@@ -548,6 +611,8 @@ export function openIsland(app, record, w, api) {
         return site()
       case 'places':
         return places()
+      case 'openDays':
+        return openDays()
       case 'go':
         return changeSite(v)
       case 'cross':
