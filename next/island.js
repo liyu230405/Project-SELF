@@ -163,6 +163,8 @@ export function openIsland(app, record, w, api) {
           .find((b) => b.dataset.a === focus)
           ?.focus()
     }
+    const menuStamp = $('[data-save-stamp]', paper)
+    if (menuStamp) menuStamp.textContent = stamp(w.min)
     if (!playback && w.seq > before && w.events.some((x) => x.id > before && deliveredToMe(x)))
       notify('收到一条新消息，去「来往」看看。')
     refresh()
@@ -241,8 +243,17 @@ export function openIsland(app, record, w, api) {
     const retry = !!scene && !useMap
     let unavailable = false
     scene?.destroy()
+    scene = null
     const opts = {
       onArrive: arrive,
+      onUnavailable() {
+        if (closed || flat) return
+        going = ''
+        walkingTo = null
+        mount(true)
+        updateHUD()
+        if (!playback) notify('三维画面中断，已切换到平面地图。点右上角指南针可重试。')
+      },
       onPerson: approach,
       onSelect: selected,
       onProximity: (near) => {
@@ -265,6 +276,7 @@ export function openIsland(app, record, w, api) {
       updateScene()
     } catch (err) {
       if (flat) throw err
+      scene?.destroy()
       flat = true
       surface.replaceChildren()
       scene = makeMap(surface, opts)
@@ -623,7 +635,7 @@ export function openIsland(app, record, w, api) {
     const backup = row('backup', '导出备份', '明文 JSON · 请妥善保管', 'save')
     dialog(
       '群岛生活',
-      `<small>${saveIssue ? '最新进度只在此窗口' : '本机独立存档'}　·　${e(cp.name)}　·　${stamp(w.min)}</small>
+      `<small>${saveIssue ? '最新进度只在此窗口' : '本机独立存档'}　·　${e(cp.name)}　·　<span data-save-stamp>${stamp(w.min)}</span></small>
       ${saveIssue ? `<p role="alert" class="warning">还没保存。${e(saveIssue)}</p>` : ''}${usage}
       ${saveIssue ? backup : ''}
       ${row('origin', '我的 Checkpoint', '捏人记录与校准结果', 'book')}

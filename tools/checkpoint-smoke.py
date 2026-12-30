@@ -280,6 +280,113 @@ def play(game, webgl):
         check(game.records()[0]["log"][-1]["action"]["intent"] == "space", "Letter lost its chosen intent")
 
 
+def camera_reading(game):
+    """Count real WebGL calls without exposing any simulation details to production."""
+    p, click = game.page, game.click
+    p.add_init_script("""(() => {
+        const base = WebGL2RenderingContext.prototype
+        window.islandDraws = 0
+        for (const method of ['drawElements','drawArrays']) {
+            const original = base[method]
+            base[method] = function(...args) {
+                if (this.canvas.parentElement?.id === 'isle') window.islandDraws++
+                return original.apply(this, args)
+            }
+        }
+    })()""")
+    p.reload()
+    p.set_default_timeout(30000)
+    click("sample")
+    click("confirm")
+    canvas = p.locator("#isle canvas")
+    expect(canvas).to_be_visible()
+
+    def count():
+        return p.evaluate("islandDraws")
+
+    def repainted(before):
+        p.wait_for_function("n=>islandDraws>n", arg=before, timeout=15000)
+
+    def check_rest():
+        p.wait_for_timeout(550)
+        before = count()
+        p.wait_for_timeout(1400)
+        check(count() == before, "A covered or still scene kept drawing")
+
+    repainted(0)
+    click("gameMenu")
+    check_rest()
+    before = count()
+    p.clock.set_fixed_time(EPOCH + 8 * 3600)
+    # Time advances from the original departure, even in a covered scene.
+    expect(p.locator("#game-day")).to_contain_text("16:20", timeout=15000)
+    expect(game.modal.locator("[data-save-stamp]")).to_contain_text("16:20")
+    check(game.records()[0]["min"] == 480 and not game.records()[0]["log"], "The menu cost a real action")
+    repainted(before)
+    check_rest()
+    before = count()
+    click("close")
+    repainted(before)
+    p.emulate_media(reduced_motion="reduce")
+    p.wait_for_timeout(1400)
+    check_rest()
+    before = count()
+    p.set_viewport_size({"width": 568, "height": 320})
+    repainted(before)
+    expect(canvas).to_have_js_property("width", 568)
+    expect(canvas).to_have_js_property("height", 320)
+    check_rest()
+    before = count()
+    p.keyboard.press("q")
+    repainted(before)
+    p.keyboard.press("g")
+    click("go", "图书馆")
+    expect(p.locator("#here")).to_contain_text("散步中", timeout=30000)
+    p.keyboard.press("i")
+    expect(game.modal).to_contain_text("我的背包")
+    check_rest()
+    check([r["action"]["type"] for r in game.records()[0]["log"]] == ["stepAway"],
+          "Paused navigation walked through a dialog")
+    click("close")
+    expect(game.modal.locator("h2")).to_contain_text("图书馆", timeout=45000)
+    check([r["action"]["type"] for r in game.records()[0]["log"]] == ["stepAway", "travel"],
+          "Resuming the same walk wrote extra commands")
+    click("close")
+    p.wait_for_timeout(2000)
+    check_rest()
+    before = count()
+    p.emulate_media(reduced_motion="no-preference")
+    repainted(before)
+    repainted(count())
+    # Simulate the browser reclaiming graphics resources while a route
+    # is in progress. Only the renderer may change; the player must land.
+    p.keyboard.press("g")
+    click("go", "码头")
+    expect(p.locator("#here")).to_contain_text("散步中", timeout=30000)
+    canvas.evaluate("""canvas => {
+        const gl = canvas.getContext("webgl2")
+        const extension = gl.getExtension("WEBGL_lose_context")
+        if(!extension) throw Error("Missing WebGL test extension")
+        extension.loseContext()
+    }""")
+    expect(p.locator(".paper-map")).to_be_visible()
+    check_rest()
+    expect(p.locator("#here")).to_contain_text("散步中")
+    check(game.records()[0]["log"][-1]["action"]["type"] == "stepAway",
+          "An invisible walk reached the next door")
+    click("places")
+    click("go", "面包店")
+    expect(game.modal.locator("h2")).to_contain_text("面包店")
+    click("close")
+    before = count()
+    click("viewMap")
+    expect(canvas).to_be_visible()
+    repainted(before)
+    expect(p.locator("#here")).to_contain_text("面包店")
+    check([r["action"]["type"] for r in game.records()[0]["log"]] ==
+          ["stepAway", "travel", "stepAway", "travel"], "Recovery moved me a second time")
+
+
 def cross_version(game):
     p, click = game.page, game.click
     click("new")
@@ -1976,6 +2083,10 @@ def run():
                 with isolated(browser) as game:
                     play(game, webgl)
                     print("✓ travel, craft, contacts, restore,", "WebGL" if webgl else "map fallback")
+                if webgl:
+                    with isolated(browser, 390, 844) as game:
+                        camera_reading(game)
+                        print("✓ parked camera, live eight-hour clock, motion preference and WebGL loss during a walk")
             finally:
                 browser.close()
 

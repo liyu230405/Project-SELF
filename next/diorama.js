@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { framePace } from './frame-pace.js'
 import { clamp, disposeScene, paintedMaterial } from './scenery-kit.js'
 import { floorY, islandScene, radius } from './scenery-island.js'
 import { publicPrint } from './scenery-post.js'
@@ -176,8 +177,10 @@ export function createDiorama(container, opts = {}) {
     frame = 0,
     closed = false,
     snap = true
-  let reduced = false,
-    lastMotion = 0
+  let reduced = false
+  let lost = false,
+    recovery
+  const pace = framePace(software)
   const center = new T.Vector3(),
     destination = new T.Vector3()
   const mask = new T.Raycaster(),
@@ -186,20 +189,58 @@ export function createDiorama(container, opts = {}) {
   let maskedAngle = NaN
   let windowFrame
   const playable = () =>
-    !closed && state?.mode === 'play' && !state.paused && !document.querySelector('dialog[open]')
+    !closed && !lost && state?.mode === 'play' && !state.paused && !document.querySelector('dialog[open]')
+  function inputLayer() {
+    const show = playable()
+    overlay.hidden = !show
+    canvas.style.pointerEvents = show ? 'auto' : 'none'
+  }
+  function wake() {
+    if (!frame && !closed && !lost && !document.hidden) frame = requestAnimationFrame(tick)
+  }
+  function repaint() {
+    stamp = 0
+    windowFrame = null
+    wake()
+  }
   const resize = () => {
     width = container.clientWidth
     height = container.clientHeight
-    windowFrame = null
+    repaint()
     if (!width || !height) return
-    const pixels = software ? (reduced ? 315000 : 1080000) : 2140000
+    const pixels = reduced ? 315000 : software ? 1080000 : 2140000
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(pixels / (width * height)))
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(width, height, false)
+    if (
+      canvas.width !== Math.floor(width * ratio) ||
+      canvas.height !== Math.floor(height * ratio) ||
+      renderer.getPixelRatio() !== ratio
+    )
+      renderer.setDrawingBufferSize(width, height, ratio)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(container)
-  listen(canvas, 'webglcontextrestored', resize)
+  listen(canvas, 'webglcontextlost', (event) => {
+    event.preventDefault()
+    lost = true
+    inputLayer()
+    clearMotion()
+    cancelAnimationFrame(frame)
+    frame = 0
+    // A brief interruption can restore the same camera. If it lasts,
+    // switch to the existing paper view without completing a hidden walk.
+    clearTimeout(recovery)
+    recovery = setTimeout(() => {
+      if (lost && !closed) opts.onUnavailable?.()
+    }, 1200)
+  })
+  listen(canvas, 'webglcontextrestored', () => {
+    clearTimeout(recovery)
+    lost = false
+    inputLayer()
+    renderer.shadowMap.needsUpdate = true
+    resize()
+  })
+  listen(motion, 'change', repaint)
   resize()
 
   function tag(key, text, callback, person = false) {
@@ -361,6 +402,7 @@ export function createDiorama(container, opts = {}) {
   }
   function update(next) {
     if (closed) return
+    wake()
     maskedAngle = NaN
     windowFrame = null
     const previous = state
@@ -404,7 +446,13 @@ export function createDiorama(container, opts = {}) {
     else if (newShot) shot = directShot(next)
     state = { ...next, print: null, sill: null, fairPage: null, breakPose: null, bread: null }
     if (state.paused || reset) clearMotion()
-    if (reset || previous.paused !== state.paused) stamp = 0
+    if (
+      reset ||
+      state.paused ||
+      previous.paused !== state.paused ||
+      (motion.matches && state.mode === 'play')
+    )
+      stamp = 0
     if (reset) {
       stopNavigation()
       for (const actor of actors.values()) forget(actor)
@@ -443,8 +491,7 @@ export function createDiorama(container, opts = {}) {
       shotStart = time.value
       snap = true
     }
-    overlay.hidden = !playable()
-    canvas.style.pointerEvents = playable() ? 'auto' : 'none'
+    inputLayer()
     lighting(sun, sky, next.minute ?? 690, night, dusk)
     breeze.value = next.weather === '海风' ? 1.85 : next.weather === '小雨' ? 1.3 : 1
     cloud.value = { 多云: 0.45, 小雨: 1, 浓雾: 0.81 }[next.weather] ?? 0
@@ -706,7 +753,7 @@ export function createDiorama(container, opts = {}) {
     let t = shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721
     // A slow frame can span the entire instant of contact with the soup.
     // Show that instant once without shifting any later action or the clock.
-    if (software && shot?.bread) {
+    if (shot?.bread && dt > 0.05) {
       const contact = breadStill[shot.bread.stage]
       if (t >= contact && t - dt < contact) t = contact
     }
@@ -985,34 +1032,40 @@ export function createDiorama(container, opts = {}) {
   }
   function tick(now) {
     if (closed) return
-    frame = requestAnimationFrame(tick)
+    frame = 0
     if (!state || !width || !height || document.hidden) return
     // A reduced-motion meeting or meal freezes the light, sea and actors. Reuse
     // that exposure until a new shot, resize, context restore or motion change.
     if (windowFrame?.held && motion.matches) return
-    const frameDelay = state.mode === 'intro' ? 50 : state.mode === 'play' && state.paused ? 500 : 16
-    if (stamp && now - stamp < frameDelay) return
-    if (software) {
-      if (
-        playable() &&
-        (player.path.length ||
-          keys.size ||
-          pan ||
-          Math.abs(wantedScale - scale) > 0.01 ||
-          Math.abs(wantedAngle - azimuth) > 0.01)
-      )
-        lastMotion = now
-      // On a software renderer the hand has to reach the bowl before the
-      // automatic cut. Reuse walking resolution just for this gesture.
-      const moving =
-        (playable() && lastMotion > 0 && now - lastMotion < 500) ||
-        (!!shot?.bread && !motion.matches && time.value - shotStart < 3.4)
-      if (moving !== reduced) {
-        reduced = moving
-        resize()
-      }
+    const paused = state.mode === 'play' && state.paused
+    if (!paused) wake()
+    const moving =
+      !paused &&
+      state.mode === 'play' &&
+      (keys.size ||
+        pan ||
+        (snap && stamp) ||
+        Math.abs(wantedScale - scale) > 0.001 ||
+        Math.abs(wantedAngle - azimuth) > 0.001 ||
+        (!snap && center.distanceToSquared(destination) > 0.000004) ||
+        Array.from(actors.values()).some((a) => a.path.length))
+    const { interval, slow, settling, starting, stopping } = pace.plan(now, {
+      mode: state.mode,
+      paused,
+      moving,
+      still: motion.matches,
+    })
+    if (stamp && !starting && !stopping && now - stamp < interval) return
+    // An input after a long still frame should not spend idle time walking.
+    const dt = stamp && !starting ? Math.min(slow && shot?.bread ? 0.34 : 0.22, (now - stamp) / 1000) : 1 / 60
+    // Don't switch resolution repeatedly within the same walk when the
+    // cheaper buffer itself relieves the pressure that triggered it.
+    const economize =
+      (slow || reduced) && (settling || (!!shot?.bread && !motion.matches && time.value - shotStart < 3.4))
+    if (economize !== reduced) {
+      reduced = economize
+      resize()
     }
-    const dt = stamp ? Math.min(software && shot?.bread ? 0.34 : 0.22, (now - stamp) / 1000) : 1 / 60
     stamp = now
     const still = !motion.matches
       ? null
@@ -1035,6 +1088,7 @@ export function createDiorama(container, opts = {}) {
     positionCamera(dt)
     positionLabels()
     renderer.render(scene, camera)
+    if (!paused) pace.drawn(now)
     if ((shot?.meetingPose || shot?.bread) && windowFrame) windowFrame.held = motion.matches
   }
 
@@ -1123,7 +1177,10 @@ export function createDiorama(container, opts = {}) {
     else lastPinch = pinchDistance()
   })
   listen(canvas, 'pointercancel', clearPointer)
-  listen(document, 'visibilitychange', clearMotion)
+  listen(document, 'visibilitychange', () => {
+    clearMotion()
+    repaint()
+  })
   listen(document, 'focusin', (e) => {
     if (formTarget(e.target)) clearMotion()
   })
@@ -1153,6 +1210,7 @@ export function createDiorama(container, opts = {}) {
   function destroy() {
     if (closed) return
     closed = true
+    clearTimeout(recovery)
     cancelAnimationFrame(frame)
     abort.abort()
     observer.disconnect()
@@ -1162,10 +1220,10 @@ export function createDiorama(container, opts = {}) {
     cutaway.dispose()
     painted.dispose()
     renderer.dispose()
-    renderer.forceContextLoss()
+    if (!lost) renderer.forceContextLoss()
     canvas.remove()
     overlay.remove()
   }
-  frame = requestAnimationFrame(tick)
+  wake()
   return { update, focus, rotate, zoom, recenter, cancelWalk, getPosition, destroy }
 }
