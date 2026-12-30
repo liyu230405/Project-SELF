@@ -3,14 +3,16 @@ import { MEETING, since } from './editions.js'
 
 // Decisions belong to a need and a day. Trying the same gift again at a
 // different minute, or making identical copies, does not reroll an answer.
-export function considerGift(w, p, item) {
-  const b = p.relationships[-1]
+export function considerGift(w, p, item, giver = -1) {
+  const b = p.relationships[giver]
   const same = (other) => other.kind === item.kind && other.name === item.name
   const no = (line) => ({ accepted: false, line })
   if (w.min < b?.aloneUntil) return no('我还想自己待一会儿，先不收了。')
   if (item.maker === p.id && since(w, MEETING)) return no('这是我亲手做的那件呀，这回就不收了。')
-  if (p.bag.some(same) || p.shelf.some(same) || (p.sill && same(p.sill)))
+  if (p.bag.some(same) || p.shelf.some(same) || (p.sill && same(p.sill))) {
+    if (giver !== -1 && item.kind === 'work') return no('我已经有一件同名的了。这件你留着吧。')
     return no('手头已经有了。留给还没有的人吧。')
+  }
   if (p.bag.length >= 8) return no('我已经拿不下了，谢谢你的心意。')
   if (w.min - (b?.lastAcceptedGift ?? -DAY) < DAY) return no('上一份还没顾得上好好看呢。')
   const need = p.project.theme === item.theme && item.kind === 'material' && p.project.input == null

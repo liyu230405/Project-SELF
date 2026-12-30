@@ -1,7 +1,7 @@
 import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar } from './origin.js'
 import { markFrame, noteScreening } from './vault.js'
-import { opening, cover, catalogue, ownScene, tablePeer } from './glimpse.js'
+import { opening, cover, catalogue, ownScene, tablePeer, besidePeer } from './glimpse.js'
 import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
@@ -79,6 +79,7 @@ export function programme(w, owner, marker = null) {
     fair,
     pauses,
     meals: mealPages(shots, owner),
+    offers: shots.filter((s) => s.peerGift),
     conversations,
     bookmarked,
   }
@@ -136,10 +137,11 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     const familiar = group('在岛上有了地址', known)
     const showAll = next !== null ? link('filmFind', '展开全部 ' + count + ' 位的名字', 'users') : ''
     const hint = `<small class="first-note">只有玩家能看。想联系对方，可以当面问好，或去码头记下地址。</small>`
-    const peer = tablePeer(current, session?.owner)
+    const peer = besidePeer(current, session?.owner)
+    const nearby = current?.peerGift ? '刚才一起看作品的那一位' : '刚才同桌的那一位'
     const beside =
       peer !== null && !seen.has(peer) && !known.includes(peer)
-        ? row('peekBeside', '也看看' + name(peer), '刚才同桌的那一位 · 从第一幕看起', 'user')
+        ? row('peekBeside', '也看看' + name(peer), nearby + ' · 从第一幕看起', 'user')
         : ''
     const front = `${visiting && !current ? '<p>我们带着同一张明信片靠岸。另一个我先想做什么？</p>' : ''}
       ${beside}
@@ -207,6 +209,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ${page.fair.length ? row('fairFilm', '开放日的手记', '选页 · ' + caption(page.fair.at(-1)), 'calendar') : ''}
       ${page.pauses.length ? row('breakFilm', '忙了一阵以后', '歇息选段 · ' + caption(page.pauses.at(-1)), 'sun') : ''}
       ${page.meals.length ? row('breadFilms', '最后一角面包', '从晚饭看起 · ' + stamp(page.meals[0].frames[0].at), 'bread') : ''}
+      ${page.offers.length ? row('offerFilms', '递到手边的作品', page.offers.length + ' 幕选段 · ' + stamp(page.offers.at(-1).at), 'bag') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他留有片段的作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -324,7 +327,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ${mine ? btn(back, '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
       <div tabindex="-1" role="heading" aria-level="2" aria-describedby="film-detail">${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我看不到这段回放</small>`}</div>
       ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
-      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : shot.bread ? ' bread-subtitle' : ''}">
+      <article class="subtitle${shot.meetingPose || shot.peerGift ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : shot.bread ? ' bread-subtitle' : ''}">
         <div class="film-strip">
         ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
         <small>${e(title || stamp(shot.at))}</small>
@@ -448,7 +451,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         beginStory(id)
         break
       case 'peekBeside': {
-        const peer = tablePeer(current, session?.owner)
+        const peer = besidePeer(current, session?.owner)
         if (peer !== null) beginStory(peer)
         break
       }
@@ -489,6 +492,31 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       case 'breakFilm':
         launch(page.owner, page.pauses, 0, '忙完后 · 歇息选段')
         break
+      case 'offerFilms': {
+        if (!page?.offers.length) break
+        const { known, priorPins, watched } = catalogue(w, record)
+        const seen = new Set([...known, ...priorPins, ...watched, page.owner])
+        const who = (id) => (seen.has(id) ? name(id) : '另一位自己')
+        const rows = page.offers
+          .slice()
+          .reverse()
+          .map((s) => {
+            const [from, to] = s.shot.people
+            return row('offerFilm', who(from) + '递给' + who(to), stamp(s.at) + ' · ' + s.place, 'play', s.id)
+          })
+        dialog(
+          '递到手边的作品',
+          '<p>一件亲手做的东西，对方会收下吗？</p>' + rows.join(''),
+          link('filmIndex', '选片', 'left', page.owner),
+          'film-library',
+        )
+        break
+      }
+      case 'offerFilm': {
+        const i = page?.offers.findIndex((s) => s.id === id)
+        if (i >= 0) launch(page.owner, page.offers, i, '递到手边 · 选段')
+        break
+      }
       case 'breadFilms':
         if (page?.meals.length)
           dialog(

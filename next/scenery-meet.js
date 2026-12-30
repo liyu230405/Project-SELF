@@ -1,7 +1,7 @@
 import * as T from 'three'
 
-// Staging is relative to the lens. Keep Myself on the right, even across
-// consecutive cuts where the person who acted changes. Both feet stay put.
+// Staging is relative to the lens. Myself stays on the right in a visit.
+// In a gift between two other people the recipient takes the right mark.
 const halfGap = 0.534
 const facing = 1.36
 const up = new T.Vector3(0, 1, 0)

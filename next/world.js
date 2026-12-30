@@ -8,11 +8,12 @@ import {
 import { INTENTS, contactPause, mailPause, readLetter } from './letters.js'
 import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
+import { offerWork, workFor } from './shared-gifts.js'
 import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, hasRule, currentEdition, since, useEdition } from './editions.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
 import {
@@ -502,9 +503,19 @@ function encounter(w, p) {
   const friend = struggling === p ? q : p
   const offer = struggling && trouble(w, p, struggling, friend)
   const helps = offer?.accepted
-  const item = p.bag.find(i => i.kind === 'work' && i.maker === p.id)
+  const mayDecline = since(w, OFFERS)
+  const item = mayDecline ? workFor(p, q) : p.bag.find(i => i.kind === 'work' && i.maker === p.id)
   const share = !offer && !first && item && b.trust > 36 &&
     roll(w, p.id, 503) < 0.1 + p.traits.empathy * 0.0035
+  if (share && mayDecline) {
+    const event = offerWork(w, p, q, item)
+    // A gift and a visit are separate questions. Returning the work
+    // doesn't close either calendar, and accepting it earns no meeting.
+    if (event) suggestVisit(w, p, q, event)
+    return
+  }
+  // Earlier records had an unconditional handover. Its consequences,
+  // including which work was left to exhibit, belong to that history.
   const verb = helps ? '一起想办法' : offer ? '想自己试试' : share ? '交换心意' : first ? '碰见另一个自己' : '遇到老朋友'
   let detail
   if (offer) {

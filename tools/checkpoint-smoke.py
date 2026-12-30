@@ -678,6 +678,55 @@ def cuts_between_pauses(game):
     check(not game.records()[0]["log"], "An edited reel wrote actions")
 
 
+def two_friends(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 4, startMinute=480, interests=["木工", "绘画"], name="台生")
+    return_later(game, 12 * 24)
+    before = game.records()[0]
+    click("cinema")
+    click("filmFind")
+    click("filmIndex", 0)
+    click("offerFilms")
+    choices = game.modal.locator('[data-a="offerFilm"]')
+    expect(choices).to_have_count(2)
+    expect(choices.last).to_contain_text("另一位自己递给阿澜")
+    expect(game.modal).not_to_contain_text("小屿")
+    expect(game.modal).not_to_contain_text("没收下")
+    choices.last.click()
+    for pose, location, text, side in (("decline", "灯塔", "送信的平底船", "maker"),
+                                       ("take", "码头", "会漂的工具箱", "recipient")):
+        if pose == "take":
+            click("newer")
+        expect(p.locator("#film-detail")).to_contain_text(text)
+        expect(p.locator("#cinema")).to_contain_text(location)
+        shown_gesture(p, pose)
+        if p.locator(".game.use-map").count():
+            expect(p.locator(f'.meet-art .meet-{side} .meet-parcel')).to_have_count(1)
+            expect(p.locator('.meet-art .meet-parcel')).to_have_count(1)
+            expect(p.locator('.meet-art .meet-myself')).to_have_count(0)
+        check(p.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Still spilled across window")
+    click("older")
+    click("filmList")
+    expect(game.modal.locator('[data-a="peekBeside"]')).to_contain_text("也看看小屿")
+    click("resumeFilm")
+    check(game.records()[0] == before, "Shared film recorded a solo screening or changed a life")
+    click("filmMark")
+    marker = game.records()[0]["markers"][0]
+    click("returnHere")
+    return_later(game, 90 * 24)
+    click("cinema")
+    click("peekMarked", 0)
+    expect(p.locator("#film-detail")).to_contain_text("小屿把作品收了回来")
+    shown_gesture(p, "decline")
+    click("filmList")
+    click("peekBeside")
+    expect(p.locator("#cinema")).to_contain_text("做了第一个决定")
+    click("returnHere")
+    actual = game.records()[0]
+    check(actual["markers"][0] == marker and actual["log"] == before["log"] == [] and
+          actual["glimpses"] == [1], "Following the other person from a film left a false history")
+
+
 def film_library(game):
     p, click = game.page, game.click
     click("sample")
@@ -1848,7 +1897,8 @@ def talking_in_person(game):
 
 def meeting_again(game, expired=False):
     p, click = game.page, game.click
-    start = introduction_fixture(game, 38, 135990)
+    reunion = 136020  # The library visit belongs to the previous edition.
+    start = introduction_fixture(game, 38, reunion)
     click("cross")
     click("sail", 2)
     click("here")
@@ -1858,7 +1908,7 @@ def meeting_again(game, expired=False):
     click("copyLine")
     click("close")
     click("places")
-    click("go", "图书馆")
+    click("go", "电台")
     click("person", 1)
     expect(game.modal.locator('[data-a="talkSheet"]')).to_have_count(0)
     click("hello", 1)
@@ -1878,7 +1928,7 @@ def meeting_again(game, expired=False):
           "Handled the old unsigned invitation as a signature")
     if expired:
         game.modal.locator('[data-a="speak"]').focus()
-        p.clock.set_fixed_time(EPOCH + 135995 * 60)
+        p.clock.set_fixed_time(EPOCH + (reunion + 5) * 60)
         expect(game.modal).to_contain_text("我还没有开口", timeout=10000)
         expect(game.modal.locator('[data-a="speak"]')).to_have_count(0)
         expect(game.modal.locator(".talk-fold")).to_be_focused()
@@ -2080,6 +2130,10 @@ def run():
                     with isolated(browser) as game:
                         cross_version(game)
                         print("✓ Alpha 2 and Checkpoint share a browser origin without sharing saves")
+                with isolated(browser, 320, 568) as game:
+                    two_friends(game)
+                    print("✓ two offers, a returned piece, a new work accepted and reopening the same scene after ninety days",
+                          "WebGL" if webgl else "map fallback")
                 with isolated(browser) as game:
                     play(game, webgl)
                     print("✓ travel, craft, contacts, restore,", "WebGL" if webgl else "map fallback")

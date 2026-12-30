@@ -574,7 +574,7 @@ const backHair = [
 function fabric(look, side, p, c) {
   const { coat, hair, skin } = look
   const flush = mix(skin, '#e75839', 0.56)
-  const lit = side === 'myself' ? c.x > 250 : c.x <= 250
+  const lit = side === 'myself' || side === 'recipient' ? c.x > 250 : c.x <= 250
   return {
     hair,
     skin,
@@ -1066,8 +1066,8 @@ function conversation(f, mine, pose) {
   }
 }
 
-function figure(look, mine, pose, p, c) {
-  const side = mine ? 'myself' : 'other'
+function figure(look, mine, pose, p, c, peerGift) {
+  const side = peerGift ? (mine ? 'recipient' : 'maker') : mine ? 'myself' : 'other'
   const f = fabric(look, side, p, c)
   const part = conversation(f, mine, pose)
   const nod = !mine && pose === 'nod'
@@ -1137,7 +1137,7 @@ export function meetArt(state, { id, label } = {}) {
   const pose = meetingOnScreen(state)
   if (!pose) return ''
   const [lead, peer] = state.people
-  const [other, mine] = lead.id === -1 ? [peer, lead] : [lead, peer]
+  const [left, right] = lead.id === -1 ? [peer, lead] : [lead, peer]
   const key =
     id == null
       ? 'ma-auto-' + ++serial
@@ -1145,8 +1145,15 @@ export function meetArt(state, { id, label } = {}) {
   const p = paints(key)
   const c = light(state, p)
   const background = setting(state, c, p)
-  const figures = figure(other.look, false, pose, p, c) + figure(mine.look, true, pose, p, c)
-  const title = label ?? [state.place, state.weather, captions[pose]].join('，')
+  const figures =
+    figure(left.look, false, pose, p, c, state.peerGift) +
+    figure(right.look, true, pose, p, c, state.peerGift)
+  const gesture = state.peerGift
+    ? pose === 'take'
+      ? '右边的人双手接过了作品'
+      : '右边的人把手放在胸口，作品仍在左边的人手里'
+    : captions[pose]
+  const title = label ?? [state.place, state.weather, gesture].join('，')
   return `<svg class="meet-art" data-pose="${pose}" width="500" height="316" viewBox="0 0 500 316" xmlns="http://www.w3.org/2000/svg"
     focusable="false" ${title ? `role="img" aria-label="${escape(title)}"` : 'aria-hidden="true"'} stroke-linecap="round" stroke-linejoin="round">
     <defs>${p.defs.join('')}</defs>

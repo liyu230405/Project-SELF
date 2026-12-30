@@ -5,7 +5,7 @@ import { tableTopics, possibleLines, speechDraft, validSpeech } from '../next/co
 import { programme } from '../next/cinema.js'
 import { localPages, savedLine } from '../next/bulletin.js'
 import { DAY, visibleEvents, sceneAt } from '../next/events.js'
-import { NOTES } from '../next/editions.js'
+import { BREAD, NOTES } from '../next/editions.js'
 import { meetingPages, meetingPose } from '../next/meet-frame.js'
 import { currentVisit } from '../next/reunion.js'
 import { createTalkSheet } from '../next/talk-sheet.js'
@@ -33,7 +33,8 @@ function journey(story, target, signature, minute, place, pages = [], sayHello =
 }
 
 const signed = () => journey(start(38), 1, 4743, 6390, '图书馆')
-const reunion = () => journey(start(38), 1, 0, 135990, '图书馆', [1310])
+const later = { minute: 136020, place: '电台' }
+const reunion = () => journey(start(38), 1, 0, later.minute, later.place, [1310])
 const anton = () => journey(start(1), 0, 3048, 4600, '图书馆', [129])
 const topics = (w, target = 1) => tableTopics(w, target)
 const line = (w, target = 1, index = 0) => possibleLines(topics(w, target)[0])[index]
@@ -111,13 +112,30 @@ test('约纸只能证实题名。开口之前看不到作者的进度，旁观�
   await check()
 })
 
+test('旧版那天重逢在图书馆，新版同一时刻小屿在家。抄过一行也不能隔空打招呼', async () => {
+  const fresh = start(38)
+  const minute = 6390 + DAY * 90
+  const last = fresh.r.epoch + minute * 60000
+  const old = await continueRecord(JSON.stringify({ ...fresh.r, rules: BREAD, min: minute, last }), last)
+  const previous = state(old.world, old.record)
+  journey(previous, 1, 0, minute, '图书馆', [1310])
+  assert.equal(previous.w.people[1].place, '图书馆')
+  assert.match(previous.play('speak', line(previous.w)).message, /删去过渡/)
+  journey(fresh, 1, 0, minute, '图书馆', [1310], false)
+  assert.equal(fresh.w.people[1].place, '住处')
+  fresh.refuse('greet', { target: 1 })
+  assert.deepEqual(topics(fresh.w), [])
+  await previous.check()
+  await fresh.check()
+})
+
 test('从未签过的同一张约纸，迟到一天、一周和九十天，作者说的是同一件手稿不同的经历', async () => {
   for (const [minute, place, pattern] of [
     [7830, '灯塔', /中间两段怎么读都接不上。还没做完/],
     [16470, '菜园', /把它收起来了/],
-    [135990, '图书馆', /删去过渡/],
+    [later.minute, later.place, /删去过渡/],
   ]) {
-    const story = journey(start(38), 1, 0, minute, place, minute === 135990 ? [1310] : [], false)
+    const story = journey(start(38), 1, 0, minute, place, minute === later.minute ? [1310] : [], false)
     const { w, r, play, check } = story
     assert.equal(currentVisit(w, 1), null)
     assert.deepEqual(topics(w), [])
@@ -127,7 +145,7 @@ test('从未签过的同一张约纸，迟到一天、一周和九十天，作�
     assert.equal(t.source, 150)
     assert.equal(t.posted, 4743)
     assert.ok(t.until > minute && t.until <= minute + 5)
-    const quote = minute === 135990
+    const quote = minute === later.minute
     const a = line(w)
     assert.equal(a.voice, quote ? 'quote' : 'ask')
     if (quote) {
@@ -212,7 +230,7 @@ test('离开、道别或正好到了截止分钟，旧拟稿不得在同一张�
     const clone = () => state(structuredClone(w), structuredClone(story.r))
     const move = clone()
     move.play('travel', { place: '码头' })
-    move.play('travel', { place: '图书馆' })
+    move.play('travel', { place: w.me.place })
     move.refuse('speak', a)
     const gone = clone()
     gone.play('stepAway', { x: 2, z: 2 })
@@ -243,7 +261,11 @@ test('离开、道别或正好到了截止分钟，旧拟稿不得在同一张�
 })
 
 test('摘句换掉、取下又夹回，不能让先前看到的确认按钮改说另一句话', async () => {
-  const { w, play, refuse, check } = reunion()
+  const radio = reunion()
+  const quote = line(radio.w)
+  radio.refuse('copyLine', { target: 1, page: quote.page, line: 1, replace: quote.clip })
+  assert.deepEqual(line(radio.w), quote)
+  const { w, play, refuse, check } = journey(start(38), 1, 0, 137013, '码头', [1310])
   const first = line(w)
   const { target, page, clip: replace } = first
   play('copyLine', { target, page, line: 1, replace })
@@ -418,13 +440,13 @@ test('四处走动八十天仍能从手记翻到最初的约纸，另一百零�
   assert.ok(!w.events.some((e) => e.id === 150) && !w.personal.some((e) => e.id === 150))
   assert.equal(sceneAt(w, 150).detail, letter.detail)
   // The walks altered event numbering. Find this world's own publication.
-  advance(w, 135990 - w.min)
+  advance(w, later.minute - w.min)
   play('travel', { island: '望潮岛', place: '码头' })
   const page = localPages(w).find((p) => p.title === '潮水退去之后' && p.by === '小屿')
   assert.notEqual(page.id, 1310)
   play('readPage', { item: page.id })
   play('copyLine', { target: 1, page: page.id, line: 0, replace: 0 })
-  play('travel', { place: '图书馆' })
+  play('travel', { place: later.place })
   play('greet', { target: 1 })
   const choice = line(w)
   assert.equal(choice.voice, 'quote')

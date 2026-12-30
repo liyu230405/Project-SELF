@@ -4,6 +4,7 @@ import { collection, highlights } from './threads.js'
 import { inkArt } from './ink.js'
 import { ic } from './ui.js'
 import { hm } from './origin.js'
+import { offerAnswer } from './offer-frame.js'
 
 // Only the stable world seed and person numbers enter this permutation.
 // No dependence on opportunity order, time, addresses, profile, results or
@@ -41,6 +42,12 @@ export function tablePeer(frame, owner) {
   if (people.length !== 2 || !people.includes(owner)) return null
   const peer = people.find((id) => id !== owner)
   return Number.isInteger(peer) && peer >= 0 ? peer : null
+}
+
+export function besidePeer(frame, owner) {
+  if (!offerAnswer(frame)) return tablePeer(frame, owner)
+  const [a, b] = frame.shot.people
+  return owner === a ? b : owner === b ? a : null
 }
 
 export function opening(w, id) {

@@ -3,6 +3,7 @@ import { keepsPaper, rememberStep, trimPapers } from './work-memory.js'
 import { GLIMPSE, TALK, since } from './editions.js'
 import { trimPauses } from './break-frame.js'
 import { retainBread } from './bread-frame.js'
+import { retainOffer } from './offer-frame.js'
 
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
@@ -159,7 +160,7 @@ function archivePools(w) {
     w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
     ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept),
     ...Object.values(w.greetingArchive ?? {}).flat().map(g => g.kept), w.talkPapers ?? [],
-    ...Object.values(w.breadArchive ?? {}).flat()]
+    ...Object.values(w.breadArchive ?? {}).flat(), ...Object.values(w.offerArchive ?? {})]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -188,6 +189,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
     else if (old.bread) retainBread(w,old)
+    else if (old.peerGift) retainOffer(w, old)
     else if (old.participants.includes(-1)) {
       if (w.personal.length === 160) {
         retainMeasurement(w, w.personal.at(-1))

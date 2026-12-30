@@ -79,7 +79,9 @@ test('陌生读者只拿到已公开的实际制作步骤，不能得到通信�
   assert.ok(w.notices.length >= 3)
   for (const n of w.notices) {
     assert.doesNotMatch(n.excerpt, /undefined|奶奶|老院子/)
-    run('travel', { island: n.island, place: '码头' })
+    if (w.me.island !== n.island || w.me.place !== '码头') run('travel', { island: n.island, place: '码头' })
+    assert.equal(w.me.island, n.island)
+    assert.equal(w.me.place, '码头')
     const entry = localPages(w).find((p) => p.id === n.id)
     assert.equal(entry.by, '一位岛民')
     assert.equal('author' in entry, false)

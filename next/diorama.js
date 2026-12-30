@@ -437,6 +437,7 @@ export function createDiorama(container, opts = {}) {
             next.fairPage,
             next.breakPose,
             next.meetingPose,
+            next.peerGift,
             next.bread,
           ])
         : ''
@@ -564,7 +565,7 @@ export function createDiorama(container, opts = {}) {
         continue
       }
       if (shot?.action === 'meet') {
-        const [a, b, yaw] = meetingMark(meetingCenter(site), azimuth, p.id === -1)
+        const [a, b, yaw] = meetingMark(meetingCenter(site), azimuth, p.pose !== 'meet')
         setPosition(actor, a, b)
         actor.facing = actor.root.rotation.y = yaw
         continue

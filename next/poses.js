@@ -2,6 +2,7 @@ import { fairKit } from './fair-kit.js'
 import { seatPose } from './break-frame.js'
 import { breadPose } from './bread-frame.js'
 import { meetAction } from './meet-frame.js'
+import { offerAnswer } from './offer-frame.js'
 import { PLACES } from './life.js'
 
 // This module deliberately accepts only information present in the recorded
@@ -179,9 +180,10 @@ function soloAction({ mode, people, place, direction, bread, breakPose }) {
 
 // Only the shared, historical shot can put these two hands together. The
 // order records the speaker, while screen left and right follow identity.
-export function meetingOnScreen({ mode, people, place, direction, meetingPose }) {
+export function meetingOnScreen({ mode, people, place, island, direction, meetingPose, peerGift }) {
   if (
-    !meetingPose ||
+    (!meetingPose && !peerGift) ||
+    (meetingPose && peerGift) ||
     mode !== 'watch' ||
     !direction ||
     !PLACES.includes(place) ||
@@ -193,8 +195,17 @@ export function meetingOnScreen({ mode, people, place, direction, meetingPose })
     !people.every((p) => p?.place === place && p.activity === direction.verb)
   )
     return null
+  if (peerGift)
+    return offerAnswer({
+      ...direction,
+      place,
+      island,
+      peerGift,
+      shot: { people: people.map((p) => p.id), place, island, activity: direction.activity },
+    })
   const peer = people[1]?.id
-  if (!Number.isInteger(peer) || peer < -1 || peer > 7 || (peer === -1) === (direction.actor === -1)) return null
+  if (!Number.isInteger(peer) || peer < -1 || peer > 7 || (peer === -1) === (direction.actor === -1))
+    return null
   return meetAction({ ...direction, meetingPose })
 }
 
@@ -202,13 +213,17 @@ export function directShot(state) {
   const { people = [], place, direction = {} } = state
   const meetingPose = meetingOnScreen(state)
   if (meetingPose) {
-    const cast = people.map((p) => ({ ...p, pose: p.id === -1 ? 'myMeet' : 'meet' }))
+    const cast = people.map((p, i) => ({
+      ...p,
+      pose: p.id === -1 ? 'myMeet' : state.peerGift && i === 1 ? 'receive' : 'meet',
+    }))
     return { action: 'meet', cast, meetingPose }
   }
   // A silent departure, an incomplete shot or an invitation is not a
   // conversation. Legacy meetings had a separate recorded activity.
   if (
     state.meetingPose ||
+    state.peerGift ||
     direction.kind === 'conversation' ||
     (direction.kind === 'meeting' && direction.activity === direction.verb)
   )

@@ -5,6 +5,7 @@ import { breadArt } from './bread-art.js'
 import { breakArt } from './break-art.js'
 import { beginningArt } from './beginning-art.js'
 import { meetingPose } from './meet-frame.js'
+import { filmedOffer, offerAnswer } from './offer-frame.js'
 import { meetArt } from './meet-art.js'
 import { PLACES, visibleEvents, weatherAt } from './world.js'
 import { e, ic, avatar } from './ui.js'
@@ -64,6 +65,7 @@ export function reels(w, id) {
 export function watchState(w, event) {
   const shot = event.shot
   const bread = breadFrame(event)
+  const peerGift = event.peerGift && (event.participants ? filmedOffer(event) : offerAnswer(event))
   const people = shot.people.map((id) => ({
     id,
     place: shot.place,
@@ -81,8 +83,9 @@ export function watchState(w, event) {
     breakPose: breakPose(event),
     bread,
     meetingPose: meetingPose(event),
+    ...(peerGift ? { peerGift } : {}),
     direction: {
-      ...(bread ? { id: event.id } : {}),
+      ...(bread || peerGift ? { id: event.id } : {}),
       actor: event.actor,
       activity: shot.activity,
       kind: event.kind,
@@ -130,13 +133,18 @@ export function makeMap(surface, { onArrive, onPerson }) {
     // Measure its actual edge, including the safe space for the controls.
     const style = getComputedStyle(sub)
     const beside =
-      ((current.meetingPose || current.bread) && style.getPropertyValue('--beside').trim() === '1') ||
+      ((current.meetingPose || current.peerGift || current.bread) &&
+        style.getPropertyValue('--beside').trim() === '1') ||
       style.getPropertyValue('--first-side').trim() === '1'
     const bottom = beside ? bounds.bottom : title.top
     const width = beside ? title.left - bounds.left : bounds.width
     const ratio = current.fairPage
       ? 480 / 216
-      : current.breakPose || current.bread || current.meetingPose || current.direction?.kind === 'opportunity'
+      : current.breakPose ||
+          current.bread ||
+          current.meetingPose ||
+          current.peerGift ||
+          current.direction?.kind === 'opportunity'
         ? 500 / 316
         : 460 / 310
     const height = Math.max(0, bottom - top - 20)
@@ -165,8 +173,10 @@ export function makeMap(surface, { onArrive, onPerson }) {
       if (state.direction?.kind === 'opportunity') {
         return showStill(beginningArt(state, { id: 'film-start' }))
       }
-      if (state.meetingPose) {
-        return showStill(meetArt(state, { id: 'meeting-film', label: state.direction.verb }))
+      if (state.meetingPose || state.peerGift) {
+        return showStill(
+          meetArt(state, { id: 'meeting-film', label: state.peerGift ? undefined : state.direction.verb }),
+        )
       }
       if (state.bread) {
         const { bread, minute, place, weather, direction } = state

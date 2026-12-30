@@ -172,7 +172,7 @@ function morningWindow(root, body, head, eyes, skin, coat, part) {
 }
 
 export function makePerson(material, look = {}, pose = 'idle', shot) {
-  const meeting = shot?.action === 'meet' && (pose === 'meet' || pose === 'myMeet')
+  const meeting = shot?.action === 'meet' && (pose === 'meet' || pose === 'myMeet' || pose === 'receive')
   const meal = pose === 'bread' && shot?.action === 'bread' && !!shot.bread
   const seated = pose === 'break' || meal
   const skin = color(look.skin, 0xf4b48a),
@@ -242,7 +242,7 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
       }),
     )
   }
-  if (meeting) return meetingRig(shot.meetingPose, pose === 'myMeet', { root, body, part, head, eyes, mouth, arms, skin })
+  if (meeting) return meetingRig(shot.meetingPose, pose !== 'meet', { root, body, part, head, eyes, mouth, arms, skin })
   const hands = [new T.Vector3(), new T.Vector3()]
   const perform =
     pose === 'fair' && shot?.fairPage ? fairRig(root, part, shot.fairPage) : actionRig(pose, root, part)
