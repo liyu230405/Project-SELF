@@ -1,0 +1,785 @@
+import * as T from 'three'
+import { clamp, disposeScene, paintedMaterial } from './scenery-kit.js'
+import { floorY, islandScene, radius } from './scenery-island.js'
+import { sites } from './scenery-village.js'
+import { makePerson, removePerson } from './scenery-people.js'
+import { proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
+
+const placeAt = (name) => sites.find((s) => s.name === name) ?? sites[0]
+// Frame the subject from the open side of each street. A shot can also
+// include a friend without putting a wall between either person and the lens.
+const shots = {
+  住处: [-0.29, 0.47],
+  码头: [-0.37, 0.52],
+  工坊: [-0.15, 0.53],
+  菜园: [0.05, 0.58],
+  面包店: [0.26, 0.47],
+  灯塔: [0.26, 0.62],
+  图书馆: [0.475, 0.595],
+  电台: [0.34, 0.52],
+  潮汐站: [0.09, 0.54],
+  海边: [-0.39, 0.54],
+}
+const keyCodes = [
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyQ',
+  'KeyE',
+  'Space',
+  'ShiftLeft',
+  'ShiftRight',
+]
+const formTarget = (el) => el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName)
+const vector = new T.Vector3(),
+  mouse = new T.Vector2(),
+  ray = new T.Raycaster()
+const plane = new T.Plane(new T.Vector3(0, 1, 0), -0.58)
+const opposite = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
+
+function lighting(sun, sky, minute, night, dusk) {
+  const t = (Number(minute) || 0) / 60
+  const k = Math.min(t, 24 - t)
+  night.value = 1 - T.MathUtils.smoothstep(k, 4.75, 6.42)
+  dusk.value = 1 - T.MathUtils.smoothstep(Math.abs(k - 5.95), 0.16, 1.6)
+  const d = dusk.value,
+    n = night.value
+  sky.color.set(0xfffaff).lerp(new T.Color(0xffcac5), d).lerp(new T.Color(0x87aaf9), n)
+  sky.groundColor.set(0xf6d2a2).lerp(new T.Color(0xea9c91), d).lerp(new T.Color(0x826caa), n)
+  sky.intensity = 1.82 - 0.15 * d - 0.27 * n
+  sun.color.set(0xffedc6).lerp(new T.Color(0xffa14d), d).lerp(new T.Color(0xa6c9ff), n)
+  sun.intensity = 2.05 - 0.18 * d - 1.37 * n
+}
+
+// Probe once before allocating the antialiasing buffers. Multisampled depth
+// maps are very expensive in a browser running entirely on the CPU.
+let software
+function checkRenderer() {
+  if (software !== undefined) return
+  const gl = document.createElement('canvas').getContext('webgl2')
+  if (!gl) throw new Error('此浏览器未提供 WebGL 2')
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const device = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+  software = /swiftshader|llvmpipe|software|softpipe|swrast/i.test(device)
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+}
+
+export function createDiorama(container, opts = {}) {
+  checkRenderer()
+  const renderer = new T.WebGLRenderer({ antialias: !software, alpha: false, powerPreference: 'low-power' })
+  const canvas = renderer.domElement
+  Object.assign(canvas.style, {
+    position: 'absolute',
+    inset: '0',
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    touchAction: 'none',
+    userSelect: 'none',
+    cursor: 'crosshair',
+  })
+  canvas.setAttribute('aria-hidden', 'true')
+  const overlay = document.createElement('div')
+  Object.assign(overlay.style, {
+    position: 'absolute',
+    inset: '0',
+    overflow: 'hidden',
+    pointerEvents: 'none',
+  })
+  container.append(canvas, overlay)
+  renderer.shadowMap.enabled = !software
+  renderer.shadowMap.type = T.PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate = false
+  const scene = new T.Scene()
+  scene.background = new T.Color(0x1a9eb9)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 160)
+  const sun = new T.DirectionalLight(),
+    sky = new T.HemisphereLight()
+  sun.position.set(-14, 23, 10)
+  sun.castShadow = true
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 })
+  sun.shadow.mapSize.set(1536, 1536)
+  sun.shadow.normalBias = 0.019
+  sun.shadow.bias = -0.00028
+  scene.add(sun, sky)
+  const time = { value: 0 },
+    night = { value: 0 },
+    dusk = { value: 0 }
+  const breeze = { value: 1 },
+    cloud = { value: 0 },
+    mist = { value: 0 }
+  const fog = new T.Fog(0xd7ebec, 45, 80)
+  const painted = paintedMaterial(time, night, breeze)
+  const cutaway = paintedMaterial(time, night, breeze)
+  Object.assign(cutaway, { transparent: true, depthWrite: true, opacity: 0.105 })
+  const marker = new T.Mesh(
+    new T.RingGeometry(0.24, 0.292, 32),
+    new T.MeshBasicMaterial({ color: 0xfffae0, transparent: true, depthWrite: false }),
+  )
+  marker.rotation.x = -Math.PI / 2
+  marker.visible = false
+  marker.renderOrder = 2
+  scene.add(marker)
+  const abort = new AbortController()
+  const listen = (target, event, fn, opt = {}) =>
+    target.addEventListener(event, fn, { ...opt, signal: abort.signal })
+  const keys = new Set(),
+    actors = new Map(),
+    labels = new Map(),
+    pointers = new Map()
+  let state = null,
+    island = null,
+    map = null,
+    player = null,
+    target = null,
+    place = null,
+    returnView = null
+  const door = proximity()
+  let width = 0,
+    height = 0,
+    azimuth = -0.31,
+    wantedAngle = -0.31,
+    scale = 1,
+    wantedScale = 1
+  let pan = false,
+    lastPinch = 0,
+    stamp = 0,
+    frame = 0,
+    closed = false,
+    snap = true
+  let reduced = false,
+    lastMotion = 0
+  const center = new T.Vector3(),
+    destination = new T.Vector3()
+  const playable = () =>
+    !closed && state?.mode === 'play' && !state.paused && !document.querySelector('dialog[open]')
+  const resize = () => {
+    width = container.clientWidth
+    height = container.clientHeight
+    if (!width || !height) return
+    const pixels = software ? (reduced ? 315000 : 1080000) : 2140000
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(pixels / (width * height)))
+    renderer.setPixelRatio(ratio)
+    renderer.setSize(width, height, false)
+  }
+  const observer = new ResizeObserver(resize)
+  observer.observe(container)
+  resize()
+
+  function tag(key, text, callback, person = false) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'cp-marker'
+    button.textContent = text
+    button.setAttribute('aria-label', (person ? '找' : '走到') + text)
+    Object.assign(button.style, {
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      display: 'none',
+      alignItems: 'center',
+      maxWidth: '128px',
+      height: 'auto',
+      minHeight: '0',
+      padding: '5px 10px',
+      borderRadius: '14px',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      cursor: 'pointer',
+      pointerEvents: 'auto',
+      font: '600 12px/1.3 system-ui, sans-serif',
+      letterSpacing: '.04em',
+      background: person ? '#155756f2' : '#fffdf3ed',
+      color: person ? '#fffdf1' : '#165455',
+      border: person ? '1px solid #fffff7b0' : '1px solid #ffffffb8',
+      boxShadow: '0 2px 7px #153f4633',
+    })
+    button.addEventListener('click', () => {
+      if (playable()) callback()
+    })
+    overlay.append(button)
+    labels.set(key, button)
+    return button
+  }
+  function clearPointer() {
+    pointers.clear()
+    pan = false
+    lastPinch = 0
+    canvas.style.cursor = 'crosshair'
+  }
+  function clearMotion() {
+    keys.clear()
+    clearPointer()
+  }
+  function stopNavigation(notify = false) {
+    if (player) player.path = []
+    marker.visible = false
+    const prior = target
+    target = null
+    if (notify && prior && playable()) opts.onSelect?.(null)
+  }
+  function cancelWalk() {
+    clearMotion()
+    stopNavigation(true)
+  }
+  function setPosition(actor, x, z) {
+    actor.root.position.set(x, floorY(x, z) + 0.009, z)
+  }
+  function moveTo(x, z, name = null) {
+    if (!player || !playable()) return false
+    keys.clear()
+    const p = player.root.position
+    const path = map.plan(p.x, p.z, x, z)
+    if (!path.length) {
+      stopNavigation()
+      opts.onSelect?.(null)
+      return false
+    }
+    player.path = path
+    target = name
+    const [a, b] = path[path.length - 1]
+    marker.position.set(a, floorY(a, b) + 0.037, b)
+    marker.visible = true
+    opts.onSelect?.(name)
+    return true
+  }
+  function relocate(site) {
+    stopNavigation()
+    setPosition(player, ...site.door)
+    player.root.rotation.y = player.facing = azimuth
+    door.sample(...site.door)
+    door.enter()
+    place = site.name
+    snap = true
+  }
+  function focus(name, instant = false) {
+    if (!player || !playable()) return false
+    const site = sites.find((s) => s.name === name)
+    if (!site) {
+      cancelWalk()
+      return false
+    }
+    if (!instant) return moveTo(...site.door, site.name)
+    clearMotion()
+    relocate(site)
+    door.publish(opts.onProximity)
+    return true
+  }
+  function rotate(delta = 1) {
+    if (playable()) wantedAngle += (Number(delta) * Math.PI) / 4
+  }
+  function zoom(factor = 1) {
+    if (playable()) wantedScale = clamp(wantedScale * factor, 0.48, 2.35)
+  }
+  function recenter() {
+    if (!playable()) return
+    wantedAngle = azimuth + opposite(-0.31, azimuth)
+    wantedScale = 1
+    snap = true
+  }
+  function getPosition() {
+    if (!player && returnView) return { ...returnView.position }
+    const p = player?.root.position ?? center
+    return { x: p.x, z: p.z, place, near: player ? door.near : null }
+  }
+  function forget(actor) {
+    labels.get(actor)?.remove()
+    labels.delete(actor)
+    removePerson(actor.root)
+    actors.delete(actor.id)
+  }
+  function person(p, self = false) {
+    const key = JSON.stringify([p.look, self ? '' : p.place, p.activity])
+    let actor = actors.get(p.id)
+    if (actor?.key === key) return actor
+    const prev = actor?.root.position.clone(),
+      facing = actor?.facing
+    if (actor) forget(actor)
+    actor = {
+      ...makePerson(painted, p.look, p.place, self, p.activity),
+      id: p.id,
+      key,
+      path: [],
+      facing: facing ?? azimuth,
+    }
+    actor.root.rotation.y = actor.facing
+    if (prev) actor.root.position.copy(prev)
+    scene.add(actor.root)
+    actors.set(p.id, actor)
+    if (!self && state.mode === 'play') tag(actor, p.name, () => opts.onPerson?.(p.id), true)
+    return actor
+  }
+  function update(next) {
+    if (closed) return
+    const previous = state
+    const reset =
+      !previous ||
+      previous.seed !== next.seed ||
+      previous.island !== next.island ||
+      previous.mode !== next.mode
+    // Watching reconstructs a historical cast which can include person -1.
+    // Store only the live view, never copy a shot's location into the player.
+    if (previous?.mode === 'play' && next.mode === 'watch' && player) {
+      returnView = {
+        island: previous.island,
+        seed: previous.seed,
+        position: getPosition(),
+        facing: player.facing,
+        yaw: player.root.rotation.y,
+        azimuth,
+        wantedAngle,
+        scale,
+        wantedScale,
+        center: center.clone(),
+        snap,
+      }
+    }
+    state = { ...next }
+    if (state.paused || reset) clearMotion()
+    if (reset || previous.paused !== state.paused) stamp = 0
+    if (reset) {
+      stopNavigation()
+      for (const actor of actors.values()) forget(actor)
+      player = null
+      if (island) disposeScene(island.group)
+      island = islandScene(next.seed ?? 0, painted, time, night, dusk, software, { cloud, mist, breeze })
+      scene.add(island.group)
+      map = walkMap(island.obstacles)
+      renderer.shadowMap.needsUpdate = true
+      for (const prop of island.occluders) prop.userData.box = new T.Box3().setFromObject(prop)
+      labels.clear()
+      overlay.replaceChildren()
+      if (next.mode === 'play') for (const s of sites) tag(s, s.name, () => focus(s.name))
+      scale = wantedScale = 1
+      azimuth = wantedAngle = next.mode === 'watch' ? -0.21 : -0.31
+      if (next.mode === 'play') place = next.place
+      snap = true
+    }
+    if (next.mode === 'watch' && (reset || next.place !== previous.place)) {
+      azimuth = wantedAngle = shots[next.place]?.[0] ?? -0.21
+      snap = true
+    }
+    overlay.hidden = !playable()
+    canvas.style.pointerEvents = playable() ? 'auto' : 'none'
+    lighting(sun, sky, next.minute ?? 690, night, dusk)
+    breeze.value = next.weather === '海风' ? 1.85 : next.weather === '小雨' ? 1.3 : 1
+    cloud.value = { 多云: 0.45, 小雨: 1, 浓雾: 0.81 }[next.weather] ?? 0
+    mist.value = next.weather === '浓雾' ? 1 : 0
+    island.rain.visible = next.weather === '小雨'
+    sun.intensity *= 1 - 0.58 * cloud.value
+    sky.color.lerp(new T.Color(0xc6e2f1), cloud.value * (1 - night.value) * 0.65)
+    fog.color.set(0xd5e9eb).lerp(new T.Color(0x354a6c), night.value)
+    scene.fog = mist.value ? fog : null
+    if (next.mode === 'play') {
+      const isNew = !player
+      player = person({ id: -1, look: next.look, place: next.place }, true)
+      if (
+        returnView &&
+        returnView.island === next.island &&
+        returnView.seed === next.seed &&
+        returnView.position.place === next.place
+      ) {
+        const saved = returnView
+        setPosition(player, saved.position.x, saved.position.z)
+        player.facing = saved.facing
+        player.root.rotation.y = saved.yaw
+        azimuth = saved.azimuth
+        wantedAngle = saved.wantedAngle
+        scale = saved.scale
+        wantedScale = saved.wantedScale
+        center.copy(saved.center)
+        snap = saved.snap
+        door.sample(saved.position.x, saved.position.z)
+      } else if (isNew || (next.place !== previous.place && next.place !== place)) {
+        relocate(placeAt(next.place))
+      }
+      returnView = null
+    }
+    const people = next.mode === 'intro' ? [] : (next.people ?? [])
+    const wanted = new Set(people.map((p) => p.id))
+    for (const actor of actors.values()) if (actor !== player && !wanted.has(actor.id)) forget(actor)
+    const occupied = new Map()
+    // Reserve each doorway for the player, and use the nearest remaining
+    // walkable position for each other person at this destination.
+    const reserved = next.mode === 'play' ? sites.map((s) => s.door) : []
+    if (player) reserved.push([player.root.position.x, player.root.position.z])
+    for (const p of people) {
+      const site = placeAt(p.place)
+      const existing = actors.has(p.id)
+      const actor = person(p)
+      const index = occupied.get(site.name) ?? 0
+      occupied.set(site.name, index + 1)
+      const [a, b] = standingSpot(site, map, reserved, next.mode === 'watch' && !index)
+      reserved.push([a, b])
+      const side = Math.sign(a - site.door[0])
+      if (!existing || reset || next.mode === 'watch') {
+        setPosition(actor, a, b)
+        actor.facing = actor.root.rotation.y = azimuth - side * 0.23
+      } else if (a !== actor.gotoX || b !== actor.gotoZ) {
+        const pos = actor.root.position
+        actor.path = map.plan(pos.x, pos.z, a, b)
+      }
+      actor.gotoX = a
+      actor.gotoZ = b
+      actor.place = site.name
+      actor.name = p.name
+      const label = labels.get(actor)
+      if (label && label.textContent !== p.name) {
+        label.textContent = p.name
+        label.setAttribute('aria-label', '找' + p.name)
+      }
+    }
+    if (playable()) door.publish(opts.onProximity)
+  }
+
+  function arrive(name, manual) {
+    if (!name || !playable() || door.near !== name) return
+    door.enter()
+    place = name
+    opts.onArrive?.(name, { manual })
+  }
+  function checkEntry() {
+    if (door.near !== door.entered) arrive(door.near, true)
+  }
+  function separatePeople() {
+    if (!player || !playable()) return
+    const p = player.root.position,
+      occupied = [[p.x, p.z]]
+    for (const actor of actors.values()) {
+      if (actor === player) continue
+      const pos = actor.root.position
+      const offset = yieldPosition(pos.x, pos.z, occupied, map)
+      if (offset) {
+        setPosition(actor, ...offset)
+        if (actor.path.length && !map.openLine(...offset, ...actor.path[0])) {
+          actor.path = map.plan(...offset, actor.gotoX, actor.gotoZ)
+        }
+      }
+      occupied.push([pos.x, pos.z])
+    }
+  }
+  function advance(actor, dt) {
+    const p = actor.root.position
+    const keyboard = actor === player && playable()
+    const k = (key) => (keys.has(key) ? 1 : 0)
+    const x = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')
+    const z = k('KeyS') + k('ArrowDown') - k('KeyW') - k('ArrowUp')
+    const manual = keyboard && (x || z)
+    const speed =
+      actor !== player ? 1.76 : manual ? (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5.5 : 3.45) : 4.25
+    let budget = speed * dt,
+      moving = false
+    if (state.mode === 'play' && !playable()) budget = 0
+    const route = actor.path
+    while (budget > 0.00001 && (manual || actor.path.length)) {
+      let dx, dz
+      if (manual) {
+        dx = Math.cos(azimuth) * x + Math.sin(azimuth) * z
+        dz = Math.cos(azimuth) * z - Math.sin(azimuth) * x
+      } else {
+        dx = actor.path[0][0] - p.x
+        dz = actor.path[0][1] - p.z
+      }
+      const length = Math.hypot(dx, dz)
+      const step = Math.min(0.075, budget, length)
+      if (length > 0) {
+        actor.facing = Math.atan2(dx, dz)
+        dx *= step / length
+        dz *= step / length
+        if (manual && !map.openLine(p.x, p.z, p.x + dx, p.z + dz)) {
+          if (map.openLine(p.x, p.z, p.x + dx, p.z)) dz = 0
+          else if (map.openLine(p.x, p.z, p.x, p.z + dz)) dx = 0
+          else break
+        }
+        const a = p.x + dx,
+          b = p.z + dz
+        setPosition(actor, a, b)
+        moving = true
+        if (actor === player) {
+          door.sample(a, b)
+          door.publish(opts.onProximity)
+          if (manual) checkEntry()
+          // Callbacks may open a modal, cancel the route or move the player.
+          if (actor !== player || route !== actor.path || !playable()) break
+        }
+      }
+      budget -= step
+      if (!manual && length <= step + 0.00001) {
+        actor.path.shift()
+        if (!actor.path.length) {
+          actor.facing = azimuth
+          if (actor === player) {
+            marker.visible = false
+            const goal = target
+            target = null
+            if (goal) arrive(goal, false)
+            else checkEntry()
+            break
+          }
+        }
+      }
+    }
+    const delta = opposite(actor.facing, actor.root.rotation.y)
+    actor.root.rotation.y += delta * (1 - Math.exp(-dt * 13))
+    actor.animate(time.value + (Number(actor.id) || 0) * 0.721, dt, moving)
+  }
+
+  function positionCamera(dt) {
+    const aspect = width / height
+    const intro = state.mode === 'intro',
+      watch = state.mode === 'watch'
+    const follow = 1 - Math.exp(-dt * 10)
+    azimuth += (wantedAngle - azimuth) * follow
+    scale += (wantedScale - scale) * follow
+    const viewH = intro
+      ? Math.max(22, 43 / aspect)
+      : watch
+        ? Math.max(4.5, 5.15 / aspect)
+        : clamp(16.8 / aspect, 9.3, 15.5) / scale
+    const viewW = viewH * aspect,
+      elevation = watch ? (shots[state.place]?.[1] ?? 0.5) : intro ? 0.744 : 0.72
+    if (intro) {
+      const shift = viewW * (aspect < 0.92 ? 0.04 : 0.182)
+      destination.set(-Math.cos(azimuth) * shift, 1.28, Math.sin(azimuth) * shift)
+    } else if (watch) {
+      const [x, z] = placeAt(state.place).door
+      destination.set(x, floorY(x, z) + 0.86, z)
+    } else {
+      destination.copy(player.root.position)
+      destination.y += 0.87
+      // Look slightly inland at the quay so that the paths stay in sight.
+      const coastal = clamp((radius(destination.x, destination.z) - 0.68) * 1.86, 0, 1)
+      const pull = (coastal * 0.189) / scale
+      destination.x *= 1 - pull
+      destination.z *= 1 - pull
+    }
+    center.lerp(destination, snap ? 1 : follow)
+    snap = false
+    Object.assign(camera, { left: -viewW / 2, right: viewW / 2, top: viewH / 2, bottom: -viewH / 2 })
+    camera.position.set(Math.sin(azimuth) * 40, Math.tan(elevation) * 40, Math.cos(azimuth) * 40).add(center)
+    if (mist.value) {
+      const distance = camera.position.distanceTo(center)
+      fog.near = distance - 1.16
+      fog.far = distance + 13
+    }
+    camera.lookAt(center)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    if (intro) return
+    const subject = player ? [player] : Array.from(actors.values())
+    ray.ray.direction.copy(camera.position).sub(center).normalize()
+    for (const prop of island.occluders) {
+      const fade = subject.some((actor) => {
+        ray.ray.origin.copy(actor.root.position)
+        ray.ray.origin.y += 0.37
+        if (ray.ray.intersectsBox(prop.userData.box)) return true
+        ray.ray.origin.y += 0.73
+        return ray.ray.intersectsBox(prop.userData.box)
+      })
+      prop.visible = !(watch && fade)
+      prop.material = fade ? cutaway : painted
+      prop.renderOrder = fade ? 3 : 0
+    }
+  }
+  function positionLabels() {
+    if (!playable()) return
+    const playerPos = player.root.position
+    vector.copy(playerPos).project(camera)
+    const footX = (vector.x + 1) * width * 0.5,
+      footY = (1 - vector.y) * height * 0.5
+    vector.copy(playerPos)
+    vector.y += 1.77
+    vector.project(camera)
+    const headY = (1 - vector.y) * height * 0.5
+    const used = []
+    const placeLabel = (key, x, y, z, maxDist) => {
+      const node = labels.get(key)
+      if (!node) return
+      const dist = Math.hypot(center.x - x, center.z - z)
+      vector.set(x, y, z).project(camera)
+      const left = Math.round((vector.x + 1) * width * 0.5),
+        top = Math.round((1 - vector.y) * height * 0.5)
+      const hide =
+        dist > maxDist ||
+        left < 38 ||
+        left > width - 38 ||
+        top < 36 ||
+        top > height - 90 ||
+        (left < 232 && top < 137) ||
+        (left > width - 138 && top < 114) ||
+        (Math.abs(footX - left) < 55 && top > headY && top < footY + 25) ||
+        used.some(([a, b]) => Math.abs(a - left) < 79 && Math.abs(b - top) < 32)
+      if (hide) {
+        node.style.display = 'none'
+        return
+      }
+      node.style.display = 'block'
+      node.style.transform = 'translate(' + left + 'px,' + top + 'px) translate(-50%,-100%)'
+      used.push([left, top])
+    }
+    for (const a of actors.values())
+      if (a !== player) {
+        const p = a.root.position
+        placeLabel(a, p.x, p.y + 1.84, p.z, 14)
+      }
+    for (const s of sites) {
+      const prop = island.buildings.find((m) => m.userData.place === s.name)
+      if (prop?.material === cutaway) {
+        labels.get(s).style.display = 'none'
+        continue
+      }
+      placeLabel(s, s.x, floorY(s.x, s.z) + s.h + 0.1, s.z, Math.max(7, 11 / scale))
+    }
+  }
+  function tick(now) {
+    if (closed) return
+    frame = requestAnimationFrame(tick)
+    if (!state || !width || !height || document.hidden) return
+    if (now - stamp < (state.mode === 'intro' ? 50 : 16)) return
+    if (software) {
+      if (
+        playable() &&
+        (player.path.length ||
+          keys.size ||
+          pan ||
+          Math.abs(wantedScale - scale) > 0.01 ||
+          Math.abs(wantedAngle - azimuth) > 0.01)
+      )
+        lastMotion = now
+      const moving = lastMotion > 0 && now - lastMotion < 500
+      if (moving !== reduced) {
+        reduced = moving
+        resize()
+      }
+    }
+    const dt = stamp ? Math.min(0.22, (now - stamp) / 1000) : 1 / 60
+    stamp = now
+    time.value += dt
+    if (state.mode === 'play' && !playable()) keys.clear()
+    for (const actor of actors.values()) advance(actor, dt)
+    if (closed) return
+    separatePeople()
+    island.animate(time.value)
+    marker.scale.setScalar(1 + Math.sin(time.value * 6) * 0.13)
+    positionCamera(dt)
+    positionLabels()
+    renderer.render(scene, camera)
+  }
+
+  function pick(event) {
+    const r = canvas.getBoundingClientRect()
+    mouse.set(((event.clientX - r.left) * 2) / r.width - 1, 1 - ((event.clientY - r.top) * 2) / r.height)
+    ray.setFromCamera(mouse, camera)
+    for (const actor of actors.values())
+      if (actor !== player) {
+        const p = actor.root.position
+        vector.set(p.x, p.y + 0.87, p.z).project(camera)
+        if (
+          Math.hypot((vector.x - mouse.x) * r.width * 0.5, (vector.y - mouse.y) * r.height * 0.5) < 23 ||
+          ray.intersectObject(actor.root, true).length
+        ) {
+          opts.onPerson?.(actor.id)
+          return
+        }
+      }
+    const hit = ray.intersectObjects(island.buildings, false).find((h) => h.object.material !== cutaway)
+    if (hit) {
+      focus(hit.object.userData.place)
+      return
+    }
+    if (!ray.ray.intersectPlane(plane, vector)) return
+    const { x, z } = vector
+    if (z > 10.6 && z < 13.62 && Math.abs(x) < 2.2) focus('码头')
+    else if (radius(x, z) < 1.12 || (z > 7 && z < 13.5 && Math.abs(x) < 1.2)) moveTo(x, z)
+  }
+  listen(canvas, 'contextmenu', (e) => e.preventDefault())
+  listen(
+    canvas,
+    'wheel',
+    (e) => {
+      if (!playable()) return
+      e.preventDefault()
+      zoom(Math.exp(-clamp(e.deltaY, -250, 250) * 0.00128))
+    },
+    { passive: false },
+  )
+  listen(canvas, 'pointerdown', (e) => {
+    if (!playable()) return
+    canvas.setPointerCapture(e.pointerId)
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
+    pan = e.button !== 0 || pointers.size > 1
+    lastPinch = 0
+  })
+  listen(canvas, 'pointermove', (e) => {
+    const p = pointers.get(e.pointerId)
+    if (!playable() || !p) return
+    if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 6) pan = true
+    if (pan) {
+      canvas.style.cursor = 'grabbing'
+      if (pointers.size === 1) wantedAngle -= (e.clientX - p.x) * 0.007
+      else {
+        const [a, b] = [...pointers.values()]
+        const distance = Math.hypot(a.x - b.x, a.y - b.y)
+        if (distance > 5 && lastPinch > 5) zoom(distance / lastPinch)
+        lastPinch = distance
+      }
+    }
+    p.x = e.clientX
+    p.y = e.clientY
+  })
+  listen(canvas, 'pointerup', (e) => {
+    if (playable() && pointers.has(e.pointerId) && !pan && e.button === 0) pick(e)
+    pointers.delete(e.pointerId)
+    if (!pointers.size) clearPointer()
+  })
+  listen(canvas, 'pointercancel', clearPointer)
+  listen(document, 'visibilitychange', clearMotion)
+  listen(document, 'focusin', (e) => {
+    if (formTarget(e.target)) clearMotion()
+  })
+  listen(window, 'blur', clearMotion)
+  listen(window, 'keydown', (e) => {
+    if (
+      !playable() ||
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      formTarget(e.target) ||
+      !keyCodes.includes(e.code)
+    )
+      return
+    if (e.code === 'Space' && e.target.closest?.('button,a')) return
+    e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'KeyQ') return rotate(-1)
+    if (e.code === 'KeyE') return rotate(1)
+    if (e.code === 'Space') return recenter()
+    if (!e.code.startsWith('Shift')) stopNavigation(true)
+    keys.add(e.code)
+  })
+  listen(window, 'keyup', (e) => keys.delete(e.code))
+  function destroy() {
+    if (closed) return
+    closed = true
+    cancelAnimationFrame(frame)
+    abort.abort()
+    observer.disconnect()
+    disposeScene(scene)
+    cutaway.dispose()
+    painted.dispose()
+    renderer.dispose()
+    renderer.forceContextLoss()
+    canvas.remove()
+    overlay.remove()
+  }
+  frame = requestAnimationFrame(tick)
+  return { update, focus, rotate, zoom, recenter, cancelWalk, getPosition, destroy }
+}
