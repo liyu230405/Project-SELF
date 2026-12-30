@@ -1,4 +1,6 @@
 import { DAY, sceneAt, visibleEvents, who } from './events.js'
+import { currentVisit } from './reunion.js'
+import { overlapping } from './schedule.js'
 
 export const deliveredToMe = (e) =>
   e.actor >= 0 && e.target === -1 && ['message', 'meeting'].includes(e.kind) && e.shot?.people?.length === 1
@@ -6,6 +8,7 @@ export const deliveredToMe = (e) =>
 // Being free to receive invitations again says nothing about where somebody
 // is. Show the arrival only if that particular message reached my address.
 export function dateStatus(w, card) {
+  if (card.status === 'asked') return '已寄出，等答复'
   if (card.status === 'pending') return '等待你的回复'
   if (w.min < card.at) return '约好了'
   const arrived = sceneAt(w, card.source)
@@ -28,19 +31,44 @@ export function elapsedText(minutes) {
   )
 }
 
-export function whileAway(w, minutes, stamp) {
+export function whileAway(w, minutes, stamp, since = w.min - minutes) {
   const byTime = w.me.appointments.slice().sort((a, b) => a.at - b.at)
   const promised = byTime.find((a) => a.status === 'agreed')
   const card =
     (promised?.at <= w.min + 60 && promised) || byTime.find((a) => a.status === 'pending') || promised
-  const since = w.min - minutes
   const events = visibleEvents(w).filter((e) => e.at > since)
   const prefix = '这次过了 ' + elapsedText(minutes) + '。'
+  for (const target of w.me.known) {
+    const visit = currentVisit(w, target)
+    if (visit)
+      return {
+        text:
+          prefix +
+          '在' +
+          visit.island +
+          '的' +
+          visit.place +
+          '见到了' +
+          who(w, target).name +
+          '。' +
+          (visit.offer && !visit.offer.result ? '对方递来了一份回礼。' : ''),
+        action: 'person',
+        label: '看看这一面',
+        target,
+      }
+  }
   if (card) {
     const title = who(w, card.target)?.name
     if (title) {
       const when = stamp(card.at)
       const where = card.island + '的' + card.place
+      if (overlapping(w, card))
+        return {
+          text:
+            prefix + '旧约的时间有重叠。' + title + '约在' + when + '，' + where + '。到了以后自己选先见谁。',
+          action: 'contacts',
+          label: '核对约纸',
+        }
       if (card.status === 'pending')
         return {
           text: prefix + title + '约你 ' + when + ' 在' + where + '见，还可以答复。',

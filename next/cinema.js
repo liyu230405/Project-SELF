@@ -5,6 +5,8 @@ import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
 import { myBreakFrames } from './break-frame.js'
+import { meetingPages } from './meet-frame.js'
+import { visibleEvents } from './events.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
@@ -79,7 +81,7 @@ export function programme(w, owner, marker = null) {
   }
 }
 
-export function createCinema(w, record, { show, save, stamp, backToBreak }) {
+export function createCinema(w, record, { show, save, stamp, backToBreak, backToMeet }) {
   const holder = $('#cinema')
   const caption = (shot) => stamp(shot.at) + ' · ' + shot.verb
   const name = (id) => w.people[id].name
@@ -258,11 +260,12 @@ export function createCinema(w, record, { show, save, stamp, backToBreak }) {
     if (list.length === 1 || index === list.length - 1 || session.remaining <= 1) session.auto = false
     const startOver = index === list.length - 1
     const mine = owner === -1
+    const back = shot.meetingPose ? 'backToMeet' : 'backToBreak'
     holder.innerHTML = `<header class="cinema-head">
-      ${mine ? btn('backToBreak', '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
+      ${mine ? btn(back, '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
       <div>${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我不会获得这段见闻</small>`}</div>
       ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
-      <article class="subtitle">
+      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : ''}">
         <div class="film-strip">
         ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
         <small>${e(title || stamp(shot.at))}</small>
@@ -390,10 +393,23 @@ export function createCinema(w, record, { show, save, stamp, backToBreak }) {
         break
       }
       case 'backToBreak': {
-        if (current?.actor !== -1) break
+        if (current?.actor !== -1 || current?.meetingPose) break
         const previous = current.id
         exit()
         backToBreak(previous)
+        break
+      }
+      case 'myMeetingFilm': {
+        if (current) break
+        const page = meetingPages(visibleEvents(w)).find((p) => p.id === id)
+        if (page) launch(-1, page.frames, 0, '和' + name(page.owner) + '见面')
+        break
+      }
+      case 'backToMeet': {
+        if (!current?.meetingPose || session?.owner !== -1) break
+        const previous = current.appointment
+        exit()
+        backToMeet(previous)
         break
       }
       case 'fairZoom':

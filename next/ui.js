@@ -95,6 +95,9 @@ export function dialog(title, html, actions = '', cls = '') {
   node.innerHTML = `<header><h2 id="paperTitle">${e(title)}</h2>${tool('close', '关闭', 'close')}</header>
     <div class="paper-body">${html}</div>${actions ? `<footer>${actions}</footer>` : ''}`
   if (!node.open) node.showModal()
+  const heading = $('#paperTitle', node)
+  heading.tabIndex = -1
+  heading.focus({ preventScroll: true })
   $('.paper-body', node).scrollTop = 0
 }
 export function avatar(l, expression = '') {

@@ -112,11 +112,40 @@ function retainBreak(w, old) {
   scenes.splice(scenes[1] === firstOther ? 2 : 1, 1)
 }
 
+// Reserve the first actual visit and the three most recent per address.
+// At most three pieces of paper lead to a nod (proposal, signature and
+// arrival). Don't chase an earlier relationship, a separate invitation,
+// a private thought or a free-form letter through the cause chain.
+export function keepAppointment(w, owner, nod) {
+  const books = w.meetingArchive ??= {}
+  const pages = books[owner] ??= []
+  const receipts = []
+  let id = nod.cause
+  while (id && receipts.length < 3) {
+    const card = sceneAt(w,id)
+    if (card?.verb !== '商量见面' || card.kind !== 'meeting' ||
+        card.shot.people.length !== 1 || !card.participants.includes(owner)) break
+    receipts.push(id)
+    id = card.cause
+  }
+  pages.push({ visit:nod.id, receipts, kept:[] })
+  if (pages.length > 4) pages.splice(1,1)
+}
+
+// The page takes custody of an event only when it actually falls out of
+// the ordinary diary. A signature is not a second copy of the invitation.
+function retainMeeting(w, old) {
+  if (!old || !(old.meetingPose || old.kind === 'meeting')) return
+  const owner = old.actor === -1 ? old.target : old.actor
+  const page = w.meetingArchive?.[owner]?.find(g => g.visit === old.appointment || g.receipts.includes(old.id))
+  if (page) page.kept.push(old)
+}
+
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
   return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
     w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
-    ...Object.values(w.breakArchive ?? {})]
+    ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept)]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -142,7 +171,10 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
     else if (old.participants.includes(-1)) {
-      if (w.personal.length === 160) retainMeasurement(w, w.personal.at(-1))
+      if (w.personal.length === 160) {
+        retainMeasurement(w, w.personal.at(-1))
+        retainMeeting(w, w.personal.at(-1))
+      }
       prepend(w.personal, old, 160)
     }
     // At most two autonomous editions, choices to share or withdraw, and
@@ -174,8 +206,9 @@ function canSee(w, event, viewer) {
   // grant the recipient its contents in the middle of a night's sleep.
   if (viewer >= 0 && event.actor === -1 && event.target === viewer) {
     const p = w.people[viewer]
-    if (event.kind === 'meeting' && p.invitation?.source === event.id) return false
-    if (event.kind === 'message' && (p.mail?.source === event.id ||
+    if (event.kind === 'meeting' && (event.withdrawn || p.invitation?.source === event.id ||
+        p.visitInbox?.some(note=>note.id===event.id))) return false
+    if (event.kind === 'message' && (event.sealedBreak || p.mail?.source === event.id ||
         p.postbag?.some(letter => letter.source === event.id))) return false
   }
   return true
@@ -183,6 +216,7 @@ function canSee(w, event, viewer) {
 
 function projectEvent(e, viewer, seen) {
   const copy = { ...e, participants: [...e.participants], shot: { ...e.shot, people: [...e.shot.people] } }
+  delete copy.sealedBreak
   if (viewer !== 'all') delete copy.thread
   else if (e.thread) copy.thread = { ...e.thread }
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason

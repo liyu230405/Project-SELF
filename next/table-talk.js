@@ -1,6 +1,8 @@
 import { DAY, coPresent, dayOf, pick, record, roll } from './events.js'
 import { habitScore } from './habits.js'
 import { openDay } from './visits.js'
+import { occupiedUntil, waitingOnMe } from './schedule.js'
+import { MEETING, since } from './editions.js'
 
 const minutes = 10
 const talking = '在长桌聊十分钟'
@@ -93,12 +95,15 @@ function seated(w, p) {
 // meeting somebody else. A conversation in progress really occupies both.
 export function availableToMeet(w, p, q) {
   if (p.talkingUntil || q.talkingUntil) return false
+  if (since(w,MEETING) && [p,q].some(a => occupiedUntil(a) > w.min || waitingOnMe(w,a))) return false
   const table = p.routine.table
   return !table || table.declined !== q.id || w.min >= table.until
 }
 
 function canStay(w, p) {
   const end = w.min + minutes
+  if (since(w,MEETING) && (occupiedUntil(p) > w.min || waitingOnMe(w,p) ||
+      w.me.appointments.some(a => a.target === p.id && a.landing <= end))) return false
   return p.energy >= 20 && p.routine.table.until >= end && p.routine.bed > end &&
     (p.routine.meals[0] ?? Infinity) > end && (p.routine.outing?.at ?? Infinity) >= end &&
     (p.promise?.at ?? Infinity) > end &&

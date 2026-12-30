@@ -1,6 +1,6 @@
 import { clamp, dayOf, islandOf, midnight, pick, record, roll } from './events.js'
 import { fairKit } from './fair-kit.js'
-import { FAIR, since } from './editions.js'
+import { FAIR, MEETING, since } from './editions.js'
 
 // These are things a visitor can do alone even if nobody else turns up.
 const venues = ['图书馆', '菜园', '工坊', '海边', '电台', '灯塔', '面包店', '潮汐站']
@@ -37,12 +37,14 @@ export function atOpenDay(w, p = w.me) {
   return w.min >= start && w.min < end && !p.away && !p.sleeping && islandOf(p) === island && p.place === place
 }
 
-const stopMinutes = (w, p, day) => 5 + Math.floor(roll(w, p.id, 641, day) * 8)
+export const stopMinutes = (w, p, day) => 5 + Math.floor(roll(w, p.id, 641, day) * 8)
 
-// An agreed meeting can include a 30 min wait followed by a 25 min conversation.
+// New visits fit inside one half-hour. Earlier editions waited for
+// thirty minutes and could stay twenty-five more after arrival.
 function booked(w, p, from, to) {
+  const live=since(w,MEETING)
   return w.me.appointments.some(a => a.target === p.id && a.status === 'agreed' &&
-    a.at < to && a.at + 55 > from)
+    (live ? a.landing ?? a.at : a.at) < to && a.at + (live ? 30 : 55) > from)
 }
 
 // Only a personal decision, a firsthand radio report or a promise produces

@@ -38,6 +38,8 @@ const css = (
       'break-art',
       'break-room',
       'address-book',
+      'agenda',
+      'meet-art',
     ].map((n) => text('next/' + n + '.css')),
   )
 )

@@ -7,6 +7,7 @@ import { makePerson, removePerson } from './scenery-people.js'
 import { directShot, poseFor, sillOnScreen } from './poses.js'
 import { liveSill, sillHeight } from './scenery-sill.js'
 import { breakLayout } from './scenery-break.js'
+import { meetingCenter, meetingLayout, meetingMark, meetingStill } from './scenery-meet.js'
 import { nearbyDoor, proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
 
 const placeAt = (name) => sites.find((s) => s.name === name) ?? sites[0]
@@ -26,6 +27,15 @@ const shots = {
   潮汐站: [0.09, 0.54],
   海边: [-0.39, 0.54],
 }
+function shotAngle(shot, place) {
+  if (shot.action === 'break') return breakLayout(shot.breakPose).angle
+  if (shot.action === 'meet') return meetingLayout.angles[place]
+  if (shot.action === 'sill') return 0.239
+  if (shot.action === 'wake') return -0.124
+  if (byBoard(shot.action)) return -0.174
+  return shots[place]?.[0] ?? -0.21
+}
+
 const keyCodes = [
   'KeyW',
   'KeyA',
@@ -77,6 +87,7 @@ function checkRenderer() {
 
 export function createDiorama(container, opts = {}) {
   checkRenderer()
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({ antialias: !software, alpha: false, powerPreference: 'low-power' })
   const canvas = renderer.domElement
   Object.assign(canvas.style, {
@@ -320,7 +331,7 @@ export function createDiorama(container, opts = {}) {
       p.look,
       self ? '' : p.place,
       pose,
-      pose === 'sill' || pose === 'fair' || pose === 'break' ? shotKey : '',
+      pose === 'sill' || pose === 'fair' || pose === 'break' || shot?.action === 'meet' ? shotKey : '',
     ])
     let actor = actors.get(p.id)
     if (actor?.key === key) return actor
@@ -377,6 +388,7 @@ export function createDiorama(container, opts = {}) {
             next.sill,
             next.fairPage,
             next.breakPose,
+            next.meetingPose,
           ])
         : ''
     const newShot = key && (reset || key !== shotKey)
@@ -420,16 +432,7 @@ export function createDiorama(container, opts = {}) {
       snap = true
     }
     if (newShot) {
-      azimuth = wantedAngle =
-        shot.action === 'break'
-          ? breakLayout(shot.breakPose).angle
-          : shot.action === 'sill'
-            ? 0.239
-            : shot.action === 'wake'
-              ? -0.124
-              : byBoard(shot.action)
-                ? -0.174
-                : (shots[next.place]?.[0] ?? -0.21)
+      azimuth = wantedAngle = shotAngle(shot, next.place)
       shotStart = time.value
       snap = true
     }
@@ -497,6 +500,12 @@ export function createDiorama(container, opts = {}) {
       const index = occupied.get(site.name) ?? 0
       occupied.set(site.name, index + 1)
       const [x, z] = site.door
+      if (shot?.action === 'meet') {
+        const [a, b, yaw] = meetingMark(meetingCenter(site), azimuth, p.id === -1)
+        setPosition(actor, a, b)
+        actor.facing = actor.root.rotation.y = yaw
+        continue
+      }
       // Keep both faces at the same depth, even at an oblique camera angle.
       const offset = index ? 0.644 : -0.644
       const beach = site.name === '海边'
@@ -678,25 +687,26 @@ export function createDiorama(container, opts = {}) {
     }
     const delta = opposite(actor.facing, actor.root.rotation.y)
     actor.root.rotation.y += delta * (1 - Math.exp(-dt * 13))
-    actor.animate(shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721, dt, moving)
+    const t = shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721
+    actor.animate(shot?.meetingPose && motion.matches ? meetingStill[shot.meetingPose] : t, dt, moving)
   }
 
   // Long subtitles and landscape phones leave different amounts of room
   // for the hands. Measure on resize or cut, never per animation frame.
-  function frameWindow(aspect, fair, seat) {
+  function frameWindow(aspect, fair, layout) {
     const cinema = container.parentElement?.querySelector('#cinema')
     const header = cinema?.querySelector('.cinema-head')
     const top = header ? header.offsetTop + header.offsetHeight : 0
     const bottom = cinema?.querySelector('.subtitle')?.offsetTop || height
     const room = Math.max(height * 0.31, bottom - top - 12)
-    const span = seat
-      ? Math.max(2.1, seat.width / aspect, (seat.height * height) / room)
+    const span = layout
+      ? Math.max(2.1, layout.width / aspect, (layout.height * height) / room)
       : fair
         ? Math.max(2.08, 1.41 / aspect, (1.6 * height) / room)
         : Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
-    const elevation = seat?.elevation ?? (fair ? 0.344 : 0.194)
+    const elevation = layout?.elevation ?? (fair ? 0.344 : 0.194)
     const y =
-      (seat?.y ?? (fair ? 0.93 : -0.025)) +
+      (layout?.y ?? (fair ? 0.93 : -0.025)) +
       ((top + bottom - height) * span) / (2 * height * Math.cos(elevation))
     return { span, elevation, y }
   }
@@ -710,8 +720,10 @@ export function createDiorama(container, opts = {}) {
     const tending = shot?.action === 'sill'
     const fair = shot?.action === 'fair'
     const seat = shot?.action === 'break' ? breakLayout(shot.breakPose) : null
-    const close = tending || fair || !!seat
-    if (close && !windowFrame) windowFrame = frameWindow(aspect, fair, seat)
+    const meeting = shot?.action === 'meet'
+    const layout = meeting ? meetingLayout : seat
+    const close = tending || fair || !!layout
+    if (close && !windowFrame) windowFrame = frameWindow(aspect, fair, layout)
     const posting = byBoard(shot?.action)
     const follow = 1 - Math.exp(-dt * 10)
     azimuth += (wantedAngle - azimuth) * follow
@@ -746,8 +758,9 @@ export function createDiorama(container, opts = {}) {
       destination.set(-Math.cos(azimuth) * shift, 1.28, Math.sin(azimuth) * shift)
     } else if (watch) {
       const site = placeAt(state.place)
-      const [x, z] = site.door
+      const [x, z] = meeting ? meetingCenter(site) : site.door
       if (sleeping) destination.set(site.x, floorY(site.x, site.z) + 1.12, site.z + 0.3)
+      else if (meeting) destination.set(x, floorY(x, z) + windowFrame.y, z)
       else if (posting) {
         const anchor = island.post.frame.position
         destination.set(anchor.x + 0.374, 1.224, anchor.z + 0.102)
@@ -793,8 +806,8 @@ export function createDiorama(container, opts = {}) {
     // its box. Only cut an object once a ray hits an actual visible surface.
     mask.ray.direction.copy(center).sub(camera.position).normalize()
     mask.far = camera.position.distanceTo(center)
-    const samples = seat
-      ? seat.samples
+    const samples = layout
+      ? layout.samples
       : fair
         ? [
             [0, 1.11],
@@ -924,7 +937,7 @@ export function createDiorama(container, opts = {}) {
     }
     const dt = stamp ? Math.min(0.22, (now - stamp) / 1000) : 1 / 60
     stamp = now
-    time.value += dt
+    if (!shot?.meetingPose || !motion.matches) time.value += dt
     if (state.mode === 'play' && !playable()) keys.clear()
     for (const actor of actors.values()) advance(actor, dt)
     if (closed) return

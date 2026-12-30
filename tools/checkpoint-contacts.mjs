@@ -30,8 +30,32 @@ function advanceInSteps(w, end, each) {
     each(recent(w, before))
   }
 }
+
+// In these scenarios I neither propose nor sign a visit. A change of plan is
+// a real delivery, but only the writer of a previously seen card can send it.
+function invitations(summary, people) {
+  const ledger = people.map(() => [])
+  return (e) => {
+    assert.doesNotMatch(e.detail, /没等到回复/)
+    const cards = ledger[e.actor]
+    if (e.meetingUpdate === 'withdrawn') {
+      const last = cards.at(-1)
+      assert.ok(last && !last.recalled && last.id === e.cause)
+      last.recalled = true
+      assert.match(e.detail, /不用答复/)
+      summary.withdrawals++
+    } else {
+      assert.equal(e.meetingUpdate, undefined)
+      assert.match(e.detail, /^想听听你对《/)
+      assert.ok(cards.length < 2)
+      cards.push({ id: e.id })
+      summary.invites++
+    }
+  }
+}
+
 function encounter(traits, decline) {
-  const totals = { invites: 0, letters: 0, laterLetters: 0, daysWithFive: 0, peak: 0 }
+  const totals = { invites: 0, withdrawals: 0, letters: 0, laterLetters: 0, daysWithFive: 0, peak: 0 }
   for (let seed = 0; seed < 12; seed++) {
     const people = Array.from({ length: 8 }, (_, i) => ({ name: '林' + i, island: '近海' + i }))
     const w = createWorld(
@@ -46,14 +70,12 @@ function encounter(traits, decline) {
     }
     must({ type: 'travel', island: '白湾' })
     const days = Array(60).fill(0)
-    const invites = Array(8).fill(0)
+    const count = invitations(totals, w.people)
     advanceInSteps(w, 60 * DAY, (batch) => {
       for (const e of batch) {
         days[Math.min(59, Math.floor(e.at / DAY))]++
         if (e.kind === 'meeting') {
-          assert.doesNotMatch(e.detail, /没等到回复/)
-          totals.invites++
-          assert.ok(++invites[e.actor] <= 2)
+          count(e)
         } else {
           totals.letters++
           if (e.at >= 30 * DAY) totals.laterLetters++
@@ -72,7 +94,7 @@ function encounter(traits, decline) {
 }
 
 async function stress(mode) {
-  const summary = { addressed: 0, invites: 0, letters: 0, shared: 0, declined: 0, silent: 0 }
+  const summary = { addressed: 0, invites: 0, withdrawals: 0, letters: 0, shared: 0, declined: 0, silent: 0 }
   for (let seed = 0; seed < 16; seed++) {
     const r = startRecord({ ...sample(), date: '2023-01-03', startMinute: 615, count: 8 }, epoch, seed)
     const w = baseWorld(r)
@@ -94,23 +116,21 @@ async function stress(mode) {
       doIt('sitDown', { work: recentBreak(w).work.source })
       doIt('askBreak', { target, seat: breakStatus(w, target).seat })
       const q = breakStatus(w, target).latest
-      assert.equal(sceneAt(w, q.source, target).cause, null)
+      assert.equal(sceneAt(w, q.source, target), null)
       if (mode === 'forever') doIt('write', { target, text: '请不要再邀约。' })
       if (mode === 'quiet') doIt('write', { target, text: '先别打扰我。', intent: 'quiet' })
       if (mode === 'week') doIt('write', { target, text: '七天内请先不要联系我。', intent: 'space' })
       sent.push({ id: q.source, visit: visitPause(w, target), mail: mailPause(w, target) })
       summary.addressed++
     }
-    const count = w.people.map(() => 0)
+    const count = invitations(summary, w.people)
     advanceInSteps(w, 30 * DAY, (batch) => {
       for (const e of batch) {
         const channel = e.kind === 'meeting' ? 'visit' : 'mail'
         const pause = sent[e.actor][channel]
         assert.ok(!pause || (pause.until != null && e.at >= pause.until))
         if (channel === 'visit') {
-          assert.doesNotMatch(e.detail, /没等到回复/)
-          assert.ok(++count[e.actor] <= 2)
-          summary.invites++
+          count(e)
         } else summary.letters++
       }
       if (mode === 'decline') for (const a of [...w.me.appointments]) doIt('decline', { target: a.target })

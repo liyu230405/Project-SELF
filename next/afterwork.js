@@ -1,7 +1,7 @@
 import { DAY, record, dayOf, roll, remember, clamp } from './events.js'
 import { valueWeight, habitScore } from './habits.js'
 import { mailPause } from './letters.js'
-import { DISTANCE, since } from './editions.js'
+import { DISTANCE, MEETING, since } from './editions.js'
 import { wantsToWrite } from './correspondence.js'
 import { fairKit } from './fair-kit.js'
 
@@ -155,6 +155,13 @@ function finish(w, p, e, seat) {
   q.answer = { id: e.id, at: e.at, text: e.detail, where: seat.where }
 }
 
+// A letter which was put away or expired before the recipient ever had a
+// chance to open it remains in my notebook only. Never issue a read receipt.
+function openShortLetter(w, id) {
+  const e = w.events.find((e) => e.id === id) ?? w.personal.find((e) => e.id === id)
+  if (e?.sealedBreak) delete e.sealedBreak
+}
+
 export function afterAction(w, a, send) {
   if (!validAfterAction(a)) return reject('这一回的话对不上了。')
   if (a.type === 'sitDown') return sitDown(w, a.work)
@@ -169,6 +176,7 @@ export function afterAction(w, a, send) {
     if (q.from !== target || mailPause(w, target)) return reject('只能回复对方寄来的问句。')
     const p = w.people[target]
     const e = send(w, p, 'message', declined, q.source, false)
+    if (since(w, MEETING)) e.sealedBreak = true
     finish(w, p, e, { where: null })
     return done('已经寄出。这一回，不用说你在哪里歇过。', 'declined')
   }
@@ -178,6 +186,7 @@ export function afterAction(w, a, send) {
     seat = w.me.breaks[0],
     asking = a.type === 'askBreak'
   const e = send(w, p, 'message', view.text, asking ? seat.id : q.source, false)
+  if (since(w, MEETING)) e.sealedBreak = true
   seat.used = e.id
   if (asking) keep(w, target, e, seat.where)
   else finish(w, p, e, seat)
@@ -262,11 +271,13 @@ function sendAnswer(w, p, b, seat, q, { send, affect }) {
 // One real opportunity to respond, never rerolled when the person chose
 // silence. No fields belonging to Myself change unless there is actual mail.
 export function settle(w, p, io) {
+  if (p.withMeUntil > w.min || p.withFriendUntil > w.min || p.visitInbox) return
   const q = w.me.relationships[p.id]?.breakHistory?.[0]
   if (!q || p.sleeping || p.talkingUntil || p.mail || w.min < q.opened + 15 || mailPause(w, p.id)) return
   if (q.from === p.id) {
     if (q.answer && w.min >= q.answer.at + 15 && p.receivedAnswer !== q.answer.id) {
       p.receivedAnswer = q.answer.id
+      openShortLetter(w, q.answer.id)
       if (q.answer.where) io.bond(w, p, -1).lastBreakLetter = q.answer.at
       remember(p, { id: q.answer.id, at: w.min, kind: 'message' }, q.answer.text)
     }
@@ -276,6 +287,7 @@ export function settle(w, p, io) {
   const b = io.bond(w, p, -1)
   if (p.breakLetter?.source !== q.source) {
     p.breakLetter = { source: q.source, at: w.min }
+    openShortLetter(w, q.source)
     remember(p, { id: q.source, at: w.min, kind: 'message' }, q.text)
     b.last = w.min
     b.source = q.source

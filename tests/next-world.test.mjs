@@ -80,7 +80,7 @@ test('逐帧、跨午夜、整段离线和中途读档都走过相同的约定�
     perform(w, 'travel', { island: w.people[1].island })
     perform(w, 'seek')
     perform(w, 'write', { target: 1, text: '记得那天吗？' })
-    perform(w, 'invite', { target: 1 })
+    perform(w, 'invite', { target: 1, at: 45 })
     let split = roundTrip(w)
     for (let k = 0; k < 500; k++) advance(split, 1)
     for (const span of [0, 1, 27, 503, 4001, 19119]) {
@@ -468,14 +468,20 @@ test('主动邀请中的回礼来自对方真正做过的作品，离开对方�
     advance(w, plan.at - w.min - 1)
     const priorBag = roundTrip(w.people[0].bag)
     advance(w, 1)
+    assert.equal(w.me.bag.length, 0, '见面不会替我收下回礼')
+    const visit = w.me.relationships[0].visit
+    if(!visit?.offer)continue
+    const offeredId = visit.offer.item
+    assert.ok(w.people[0].bag.some(i=>i.id===offeredId && i.owner===0))
+    perform(w, 'takeReturn', {target:0,visit:visit.id,item:offeredId})
     const gift = w.me.bag[0]
-    if(!gift)continue
+    assert.equal(gift.id,offeredId)
     returning++
     assert.equal(gift.maker, 0)
     assert.equal(gift.owner, -1)
     assert.ok(priorBag.some(i => i.id === gift.id && i.owner === 0))
     assert.equal(physicalObjects(w).filter(i => i.id === gift.id).length, 1)
-    const thanks = visibleEvents(w).find(e => e.item === gift.id && e.verb === '留下一份回礼')
+    const thanks = visibleEvents(w).find(e => e.item === gift.id && e.verb === '递出一份回礼')
     assert.equal(sceneAt(w, thanks.cause).verb, '如约相见')
   }
   assert.ok(returning>0 && returning<12)

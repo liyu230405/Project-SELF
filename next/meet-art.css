@@ -1,0 +1,30 @@
+.meet-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #5f3c251a;
+  user-select: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meet-art .meet-glint {
+    animation: meet-glint 3.8s ease-in-out infinite alternate;
+  }
+  .meet-art .meet-rain {
+    animation: meet-rain 2s ease-in-out infinite alternate;
+  }
+}
+@keyframes meet-glint {
+  to {
+    opacity: 0.65;
+    transform: translate(4px, 1px);
+  }
+}
+@keyframes meet-rain {
+  to {
+    opacity: 0.74;
+    transform: translate(-3px, 6px);
+  }
+}

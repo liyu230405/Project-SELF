@@ -753,7 +753,7 @@ export function islandScene(seed, material, time, night, dusk, software = false,
   const home = sites.find((s) => s.name === '住处')
   function animate(t, darkPlace, action) {
     const closeUp = !!action,
-      seated = action === 'break'
+      seated = action === 'break' || action === 'meet'
     // The low plants are one decorative batch. A random bush near a
     // doorway can poke through a reading ledge or the long table.
     groundDetails.visible = action !== 'fair' && !seated

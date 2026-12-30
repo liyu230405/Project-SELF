@@ -1,5 +1,7 @@
 import { fairKit } from './fair-kit.js'
 import { seatPose } from './break-frame.js'
+import { meetAction } from './meet-frame.js'
+import { PLACES } from './life.js'
 
 // This module deliberately accepts only information present in the recorded
 // shot. A person's current project, inventory or whereabouts are not evidence
@@ -9,6 +11,9 @@ export function poseFor(activity = '', place = '', verb = '') {
     return 'sleep'
   // Exhibition and project titles may themselves contain action words.
   if (/^(打开|制作|收回|收好|留下第一件展品)/.test(activity)) return 'idle'
+  // A visit on the street does not say who did what. The earlier editions
+  // embedded a name in this line, which could itself contain an action.
+  if (/^(和.+见面|见面中|如约相见)$/.test(activity)) return 'idle'
   if (place === '住处' && /^(起床|拉开窗帘)$/.test(activity)) return 'wake'
   if (activity === '在明信片上画画') return 'drawCard'
   if (activity === '翻看明信片') return 'viewCard'
@@ -20,7 +25,7 @@ export function poseFor(activity = '', place = '', verb = '') {
   if (/^记下.+计划$/.test(activity)) return 'write'
   if (/^吃(早|午|晚)?饭$|^吃(早|午|晚)餐$/.test(activity)) return 'eat'
   if (/^等.+来见面$|等一位朋友|在岸边等雾散/.test(activity)) return 'wait'
-  if (/打招呼|如约相见|碰见另一个自己|遇到老朋友|朋友如约来访|^和.+见面$/.test(activity)) return 'wave'
+  if (/打招呼|碰见另一个自己|遇到老朋友|朋友如约来访/.test(activity)) return 'wave'
   if (
     /^散步$|^慢跑$|沿沙地走|跑了一段|丈量陈列的位置|走完全程|沿海滩捡拾|回到熟悉的码头|^返航$/.test(activity)
   )
@@ -171,8 +176,38 @@ function breakOnScreen({ mode, people, place, direction, breakPose }) {
   return seatPose({ ...direction, place, breakPose })
 }
 
+// Only the shared, historical shot can put these two hands together. The
+// order records the speaker, while screen left and right follow identity.
+export function meetingOnScreen({ mode, people, place, direction, meetingPose }) {
+  if (
+    !meetingPose ||
+    mode !== 'watch' ||
+    !direction ||
+    !PLACES.includes(place) ||
+    place === '住处' ||
+    !Array.isArray(people) ||
+    people.length !== 2 ||
+    people[0]?.id !== direction.actor ||
+    direction.activity !== direction.verb ||
+    !people.every((p) => p?.place === place && p.activity === direction.verb)
+  )
+    return null
+  const peer = people[1]?.id
+  if (!Number.isInteger(peer) || peer < -1 || peer > 7 || (peer === -1) === (direction.actor === -1)) return null
+  return meetAction({ ...direction, meetingPose })
+}
+
 export function directShot(state) {
   const { people = [], place, direction = {} } = state
+  const meetingPose = meetingOnScreen(state)
+  if (meetingPose) {
+    const cast = people.map((p) => ({ ...p, pose: p.id === -1 ? 'myMeet' : 'meet' }))
+    return { action: 'meet', cast, meetingPose }
+  }
+  // A silent departure, an incomplete shot or an invitation is not a
+  // conversation. Legacy meetings had a separate recorded activity.
+  if (state.meetingPose || (direction.kind === 'meeting' && direction.activity === direction.verb))
+    return { action: 'idle', cast: people.map((p) => ({ ...p, pose: 'idle' })) }
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
   const breakPose = breakOnScreen(state)
   if (breakPose) {

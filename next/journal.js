@@ -499,7 +499,7 @@ export function openJournal(app, d, api) {
   }
   for (const kind of ['input', 'change', 'compositionend'])
     root.addEventListener(kind, change, { signal: controller.signal })
-  function command(a, v) {
+  function command(a, v, source) {
     switch (a) {
       case 'why':
         return dialog(
@@ -547,11 +547,15 @@ export function openJournal(app, d, api) {
         else delete d.answers[ITEMS[normal].id]
         break
       case 'answer': {
-        if (checking) return
-        checking = true
-        setTimeout(() => (checking = false), 160)
         const item = chapter === 3 ? PROBES[probe] : ITEMS[normal]
         if (!item?.choices[+v]) return
+        // A double tap can hit a newly drawn button in the same place.
+        // Separate key presses are deliberate. Held keys are filtered below.
+        if (source !== 'keyboard') {
+          if (checking) return
+          checking = true
+          setTimeout(() => (checking = false), 160)
+        }
         d[chapter === 3 ? 'probes' : 'answers'][item.id] = +v
         dirty = true
         flush()
@@ -633,7 +637,7 @@ export function openJournal(app, d, api) {
       if (event.key === 'Escape') return command('exitDraft')
       if (chapter !== 2 && chapter !== 3) return
       if (event.repeat) return
-      if (/^[1-5]$/.test(event.key)) command('answer', Number(event.key) - 1)
+      if (/^[1-5]$/.test(event.key)) command('answer', Number(event.key) - 1, 'keyboard')
       if (event.key === 'ArrowLeft') command('backQ')
       if (event.key === 'ArrowRight') command('skipQ')
     },

@@ -12,7 +12,8 @@ export function createAddressBook(w, { tick, applyNow, stamp, person }) {
   function state(limits, channel) {
     const limit = limits[channel]
     if (limit) return '已停收，' + until(limit)
-    if (channel === 'visit' && limits.skipped >= 2) return '两次没有成行，等我主动约或点「愿意再约」'
+    if (channel === 'visit' && limits.skipped + limits.withdrawn >= 2)
+      return '两次没有成行，等我主动约或点「愿意再约」'
     if (channel === 'visit' && limits.later)
       return '这一回没约成，' + stamp(limits.later) + ' 后有了新由头再说'
     return '正常接收'
@@ -32,7 +33,7 @@ export function createAddressBook(w, { tick, applyNow, stamp, person }) {
   function settingsLink(id) {
     const prefs = addressLimits(w, id)
     if (!prefs) return ''
-    const hint = !prefs.visit && prefs.skipped >= 2 ? '我愿意时再约' : '分别安排来信和邀约'
+    const hint = !prefs.visit && prefs.skipped + prefs.withdrawn >= 2 ? '我愿意时再约' : '分别安排来信和邀约'
     return row('address', '收信安排', hint, 'lock', id)
   }
   function instructions(id) {
@@ -43,7 +44,8 @@ export function createAddressBook(w, { tick, applyNow, stamp, person }) {
     const group = (channel) => {
       const prior = limits[channel]
       const menu = prior?.until === null ? ['open'] : ['week', 'off']
-      if (prior?.until != null || (!prior && channel === 'visit' && limits.skipped)) menu.push('open')
+      if (prior?.until != null || (!prior && channel === 'visit' && (limits.skipped || limits.withdrawn)))
+        menu.push('open')
       const options = menu
         .map((setting) => {
           const label =

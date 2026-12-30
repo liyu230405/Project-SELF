@@ -12,7 +12,7 @@ import { readPage } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, currentEdition, since, useEdition } from './editions.js'
 import {
   AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
 } from './afterwork.js'
@@ -26,8 +26,10 @@ import { bookingFit, trouble, visitGallery } from './companions.js'
 
 import { affect, bond, noteVisit, reject, respond, send } from './social.js'
 import {
-  appointment, propose, invite, answerInvite, respondToOffer, attend, dueAppointment,
+  appointment, propose, invite, answerInvite, respondToOffer, attend, dueAppointment, joinVisit,
 } from './appointments.js'
+import { nextDate, occupiedUntil, readVisitReplies, releaseUnsigned, releaseForRest } from './schedule.js'
+import { MEETING_ACTIONS, leaveVisits, meetingAction } from './reunion.js'
 
 export { INTENTS, contactPause, INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
 export { sceneAt, visibleEvents, who } from './events.js'
@@ -92,7 +94,8 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
 
 function introduction(w, p, viaCard) {
   if (!viaCard && !coPresent(w.me, p)) return reject('要当面打招呼，得先在同一处遇见。')
-  if (!viaCard && p.talkingUntil) return reject('对方正在谈话，稍后再来吧。')
+  if (!viaCard && (p.talkingUntil || p.withFriendUntil > w.min)) return reject('对方正在谈话，稍后再来吧。')
+  if (!viaCard && p.withMeUntil > w.min) return reject('已经打过招呼了。打开约纸，看看这一面想做什么。')
   const familiar = known(w, p)
   if (viaCard && familiar) return reject('已经抄下这里的地址了。')
   if (!viaCard && w.min - (p.relationships[-1]?.lastHello ?? -DAY) < 5) return reject('刚刚才打过招呼，留一点时间给彼此吧。')
@@ -127,10 +130,12 @@ function introduction(w, p, viaCard) {
   // Repeating the greeting does not create another introduction. When a
   // person asks for a little time alone that also applies to an immediate gift.
   const increase = b.lastHello < 0 && !reserved ? 5 : 0
-  if (reserved) b.aloneUntil = Math.max(w.min + 15, Math.min(w.min + 90, p.nextAt))
+  if (reserved && (!since(w, MEETING) || !(b.aloneUntil > w.min)))
+    b.aloneUntil = Math.max(w.min + 15, Math.min(w.min + 90, p.nextAt))
   b.lastHello = w.min
   b.meetings++
   affect(w, p, -1, e, increase)
+  if (reserved) releaseForRest(w,p,b.aloneUntil)
   return respond(detail, reserved ? 'declined' : 'accepted')
 }
 
@@ -143,6 +148,7 @@ export function validStep({ x, z }) {
 
 function stepAway(w, a) {
   if (!validStep(a) || w.me.away) return reject('已经离开了原来的位置。')
+  if (since(w,MEETING)) leaveVisits(w)
   w.me.away = { x: a.x, z: a.z }
   w.me.activity = '散步'
   return respond('')
@@ -155,6 +161,7 @@ function travel(w, a) {
   if (island !== w.me.home && place === '住处') return reject('住处是私人空间，可以在公共地点相见。')
   const sailing = w.me.island !== island
   if (!sailing && place === w.me.place && !w.me.away) return reject('已经在这里了。')
+  if (since(w,MEETING)) leaveVisits(w)
   delete w.me.away
   const from = w.me.island
   w.me.island = island
@@ -212,7 +219,7 @@ function make(w, a) {
 
 function give(w, p, a) {
   if (!coPresent(w.me, p)) return reject('要当面送出这份心意。')
-  if (p.talkingUntil) return reject('对方正在谈话，稍后再来吧。')
+  if (p.talkingUntil || p.withFriendUntil > w.min) return reject('对方正在谈话，稍后再来吧。')
   const item = w.me.bag.find(i => String(i.id) === String(a.item))
   if (!item) return reject('背包里没有这件东西。')
   if (w.min - (p.relationships[-1]?.lastGift ?? -DAY) < 60) return reject('刚送过一件了，等一小时再送吧。')
@@ -289,6 +296,9 @@ function reply(w, p) {
   } else if (reserved) {
     message = '信收到了。今天想自己待会儿，等我有话想说的时候再写。'
     if (since(w,DISTANCE)) b.aloneUntil = Math.max(b.aloneUntil ?? 0, midnight(w) + DAY)
+    const date = appointment(w,p)
+    if (since(w,MEETING) && date?.status==='agreed' && date.at < b.aloneUntil)
+      message = '信收到了。今天想自己待会儿，已经说好的见面我还会去。'
   } else if (topic === 'memory' && w.checkpoint.memories?.length) {
     const memories = w.checkpoint.memories
     const mentions = memories.filter(m => text.includes(m.title))
@@ -311,6 +321,7 @@ function reply(w, p) {
   b.replyAfter = reserved ? midnight(w) + DAY : w.min + 180
   b.source = send(w, p, 'message', message, source).id
   b.lastReply = memory ? { id: b.source, memory } : { id: b.source }
+  if (b.aloneUntil>w.min) releaseForRest(w,p,b.aloneUntil)
   return message
 }
 
@@ -331,7 +342,7 @@ function write(w, p, a) {
   if (p.mail) p.mail.posted ??= p.relationships[-1].lastLetter
   bond(w, p, -1).lastLetter = w.min
   const delivery = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
-  const delay = Math.max(delivery, (p.talkingUntil ?? w.min) - w.min)
+  const delay = Math.max(delivery, occupiedUntil(p) - w.min)
   const envelope = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
   if (since(w, BREAK)) envelope.posted = w.min
   if (p.mail) {
@@ -351,6 +362,8 @@ function write(w, p, a) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (!since(w, BREAK)) return perform(w, a)
+  if (since(w,MEETING) && MEETING_ACTIONS.includes(a.type))
+    return a.type === 'joinVisit' ? joinVisit(w,a) : meetingAction(w,a)
   if (AFTER_ACTIONS.includes(a.type)) return afterAction(w, a, send)
   const result = perform(w, a)
   if (result.ok) {
@@ -405,7 +418,11 @@ function suggestVisit(w, host, guest, previous) {
   const at = midnight(w, day) + 930
   const title = host.project.title
   const place = host.project.place
-  const busy = [guest, host].some(p => Math.abs((appointment(w, p)?.at ?? -DAY) - at) < 90)
+  const busy = [guest, host].some(p => {
+    const card = appointment(w,p)
+    if (since(w,MEETING) && card?.status !== 'agreed') return false
+    return Math.abs((card?.at ?? -DAY) - at) < 90
+  })
   const wants = guest.traits.social + guest.traits.empathy + b.trust - guest.traits.autonomy + bookingFit(guest,1)
   const yes = !busy && roll(w, guest.id, 506) * 150 < wants
   const detail = host.name + '约' + guest.name + '明天下午到' + host.island + '的' + place + '看看《' + title + '》。' +
@@ -425,6 +442,8 @@ function suggestVisit(w, host, guest, previous) {
   }
   host.promise = { ...visit }
   guest.promise = { ...visit }
+  releaseUnsigned(w,host,at)
+  releaseUnsigned(w,guest,at)
 }
 
 function keepPromise(w, p) {
@@ -437,11 +456,16 @@ function keepPromise(w, p) {
   noteVisit(p, v.island)
   p.energy = clamp(p.energy - (p === host ? 3 : 8))
   p.activity = p === host ? '等一位朋友来看作品' : '来拜访一位朋友'
+  if (since(w,MEETING)) p.withFriendUntil = w.min + 70
   record(w, p.id, p === host ? 'activity' : 'travel', p.activity,
     (p === host ? '提前到了' : '如约来到') + v.place + '，还记着昨天说好的《' + v.title + '》。', { cause: v.source })
   // The second arrival creates one shared scene. The first arrival alone
   // cannot result in a meeting, even if both chose the same destination.
   if (host.promise || guest.promise || !coPresent(host, guest)) return
+  if (since(w,MEETING)) {
+    host.activity = '和朋友一起看作品'
+    guest.activity = host.activity
+  }
   const e = record(w, host.id, 'social', '朋友如约来访',
     host.name + '和' + guest.name + '聊起《' + v.title + '》。两人把各自想试的办法画在了同一张纸上。', {
       with: [guest.id], target: guest.id, cause: v.source, milestone: true,
@@ -541,7 +565,7 @@ const breakIO = { send, affect, bond }
 function reachOut(w, p) {
   const b = p.relationships[-1]
   const modern = since(w,DISTANCE)
-  if (!b || !known(w, p) || p.mail || p.invitation || appointment(w, p) || w.min - b.last < 180 ||
+  if (!b || !known(w, p) || p.mail || p.invitation || p.visitInbox || appointment(w, p) || w.min - b.last < 180 ||
       (!modern && (b.quietUntil === null || w.min < (b.quietUntil ?? 0))) ||
       w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
   if (modern && w.min < (b.aloneUntil ?? 0)) return
@@ -606,6 +630,8 @@ function sleepUntilMorning(w, p) {
 
 function decide(w, p) {
   const beforeDecision = w.seq
+  if (p.withFriendUntil <= w.min) delete p.withFriendUntil
+  if (p.withMeUntil <= w.min) delete p.withMeUntil
   if (p.routine.day !== dayOf(w)) p.routine = planDay(w, p)
   const day = p.routine
   const inTransit = day.outing && day.outing.at <= w.min
@@ -669,10 +695,10 @@ function decide(w, p) {
   if (since(w, SILL)) tendSill(w, p)
   if (p.place !== '住处') {
     if (!meetingFriend && !tryTableTalk(w, p)) encounter(w, p)
-    if (!p.talkingUntil) checkBulletin(w, p)
+    if (occupiedUntil(p) <= w.min) checkBulletin(w, p)
   }
   if (since(w, BREAK)) settle(w, p, breakIO)
-  if (!p.talkingUntil) reachOut(w, p)
+  if (occupiedUntil(p) <= w.min) reachOut(w, p)
   const deadline = Math.min(day.bed, day.outing?.at ?? Infinity, day.meals[0] > w.min ? day.meals[0] : Infinity)
   p.nextAt = inTransit ? Math.min(deadline, w.min + duration)
     : deadline <= w.min + duration + 14 ? deadline : w.min + duration
@@ -689,25 +715,27 @@ export function advance(w, minutes) {
   while (w.min < end) {
     let next = Infinity
     for (const p of w.people) next = Math.min(next, p.nextAt, p.mail?.due ?? Infinity)
-    for (const date of w.me.appointments) next = Math.min(next, date.until ?? date.at)
+    for (const date of w.me.appointments) next = Math.min(next, nextDate(date))
     for (const c of w.tableTalks ?? []) next = Math.min(next, c.at)
     if (next > end) break
     if (next <= w.min) throw Error('岛上的日程出现了无效时间。')
     w.min = next
-    for (const date of [...w.me.appointments]) if ((date.until ?? date.at) === next) dueAppointment(w, date)
+    for (const date of [...w.me.appointments]) if (nextDate(date) === next) dueAppointment(w, date)
     finishTableTalks(w, affect, suggestVisit)
     for (const p of w.people) {
       if (p.nextAt === next) decide(w, p)
       // Letters can arrive out of order. Read in posting order at the
       // first free moment, without creating a decision or waking the reader.
       while (p.mail && p.mail.due <= next) {
-        if (p.sleeping || p.talkingUntil) {
-          p.mail.due = p.sleeping ? p.nextAt : p.talkingUntil
+        if (p.sleeping || occupiedUntil(p) > w.min) {
+          p.mail.due = p.sleeping ? p.nextAt : occupiedUntil(p)
           break
         }
+        if (p.visitInbox) readVisitReplies(w,p,p.mail.source)
         reply(w, p)
       }
-      if (!p.sleeping && !p.talkingUntil && p.invitation) {
+      if (p.visitInbox) readVisitReplies(w,p)
+      if (!p.sleeping && occupiedUntil(p) <= w.min && p.invitation) {
         answerInvite(w, p, p.invitation)
         p.invitation = null
       }

@@ -1,6 +1,7 @@
 import { createWorld, advance, act, PLACES, validStep } from './world.js'
 import { INTENTS } from './letters.js'
 import { validContact } from './correspondence.js'
+import { MEETING_ACTIONS, validMeeting } from './reunion.js'
 import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
@@ -109,6 +110,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (MEETING_ACTIONS.includes(a?.type)) {
+    requireThat(validMeeting(a) && a.target < count, '这次会面的记录不完整。')
+    return
+  }
   if (a?.type === 'setContact') {
     requireThat(validContact(a) && a.target < count, '这次收信安排不完整。')
     return

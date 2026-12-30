@@ -109,7 +109,7 @@ def custom(game):
     click("forward")
     click("skipQ")
     p.keyboard.press("1")
-    p.wait_for_timeout(180)
+    expect(p.locator(".question > small")).to_contain_text("03 / 56")
     click("exitDraft")
     click("sample")
     click("confirm")
@@ -122,9 +122,13 @@ def custom(game):
     click("chapter", 2)
     click("jumpQ", 0)
     # Every key must reach a new situation. Blind probes never go in the 56 answers.
-    for i in range(64):
+    p.keyboard.down("1")
+    p.keyboard.down("1")  # auto-repeat cannot choose an answer to the next question
+    p.keyboard.up("1")
+    for i in range(1, 64):
+        n, size = (i + 1, 56) if i < 56 else (i - 55, 8)
+        expect(p.locator(".question > small")).to_contain_text(f"{n:02d} / {size:02d}")
         p.keyboard.press(str(1 + i % 2))
-        p.wait_for_timeout(178)
     expect(p.locator(".type-strip")).to_contain_text("56 / 56")
     p.locator(".day-habits summary").click()
     expect(p.locator(".day-habits article")).to_have_count(9)
@@ -1000,6 +1004,241 @@ def stale_appointment(game):
     check(game.records()[0]["log"] == agreed, "A stale destination caused travel")
 
 
+def overlapping_visits(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 7, startMinute=390, count=3, interests=[])
+    click("gameMenu")
+    click("leave")
+    old = game.records()[0]
+    old.update(rules="isles-distance-10", min=170, last=(EPOCH + 170 * 60) * 1000)
+    key = SLOT + old["id"]
+    for target, island in enumerate(("南栖", "望潮岛")):
+        for a in [dict(type="travel", island=island), dict(type="seek"),
+                  dict(type="invite", island="白鹭屿", place="灯塔", at=180, target=target)]:
+            old["log"].append(dict(min=0, action=a))
+    p.goto(SITE)
+    raw = json.dumps(old, ensure_ascii=False)
+    game.set_raw(key, raw)
+    p.clock.set_fixed_time(EPOCH + 170 * 60)
+    p.goto(NEXT)
+    click("historical", old["id"])
+    click("confirm")
+    expect(p.locator("#game-day")).to_contain_text("09:20")
+    click("contacts")
+    expect(game.modal.locator(".overlap-note")).to_have_count(2)
+    click("toDate")
+    expect(game.modal).to_contain_text("灯塔", timeout=20000)
+    click("close")
+    click("contacts")
+    p.clock.set_fixed_time(EPOCH + 180 * 60)
+    joins = game.modal.locator('[data-a="joinVisit"]')
+    expect(joins).to_have_count(2, timeout=10000)
+    joins.filter(has_text="小屿").click()
+    expect(game.modal.locator(".current-paper")).to_contain_text("见到了小屿")
+    click("contacts")
+    expect(joins).to_have_count(0)
+    expect(game.modal.locator(".overlap-note")).to_contain_text("道别")
+    click("seeVisit")
+    click("goodbye")
+    click("contacts")
+    expect(joins).to_have_count(1)
+    click("joinVisit")
+    expect(game.modal.locator(".current-paper")).to_contain_text("见到了阿澜")
+    click("goodbye")
+    return_later(game, 5)
+    click("diary")
+    click("meetings")
+    expect(game.modal.locator("[data-memory]")).to_have_count(2)
+    expect(game.modal.locator(".meet-art")).to_have_count(1)
+    new = next(r for r in game.records() if r["id"] != old["id"])
+    visits = [e["action"]["target"] for e in new["log"] if e["action"]["type"] == "joinVisit"]
+    check(visits == [1, 0], "An inherited overlap picked the first name automatically")
+    check(game.raw(key) == raw, "Continuing an overlapping schedule modified the old record")
+
+
+def withdraw_invite(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 7, startMinute=390, count=3, interests=[])
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("seek")
+    click("close")
+    click("contacts")
+    click("person", 0)
+    click("invite")
+    p.select_option("#a-place", label="灯塔")
+    p.select_option("#a-time", "180")
+    click("offer")
+    click("contacts")
+    click("cancelPlan")
+    click("cancelDate")
+    expect(game.modal.locator(".entry").first).to_contain_text("已收回")
+    expect(game.modal.locator(".entry").first).to_contain_text("09:30")
+    click("contacts")
+    expect(game.modal.locator('[data-a="person"]').first).to_contain_text("已收回")
+    expect(game.modal.locator("[data-slip]")).to_have_count(0)
+    log = game.records()[0]["log"]
+    check(log[-1]["action"]["type"] == "callOff", "No withdrawal was recorded")
+    return_later(game, 14)
+    click("contacts")
+    expect(game.modal.locator('[data-a="person"]').first).to_contain_text("已收回")
+    click("person", 0)
+    expect(game.modal.locator(".entry").first).to_contain_text("已收回")
+    check(game.records()[0]["log"] == log, "A withdrawn invitation was delivered on resume")
+
+
+def shown_gesture(page, pose):
+    if page.locator(".game.use-map").count():
+        expect(page.locator(f'#isle .meet-art[data-pose="{pose}"]')).to_be_visible()
+
+
+def arrange_visit(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 7, startMinute=390, count=3, interests=[])
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("seek")
+    click("close")
+    click("contacts")
+    click("person", 0)
+    click("invite")
+    p.select_option("#a-island", label="白鹭屿")
+    p.select_option("#a-place", label="灯塔")
+    p.select_option("#a-time", "custom")
+    p.select_option("#a-day", "0")
+    p.fill("#a-clock", "09:30")
+    expect(p.locator("#a-check")).to_contain_text("09:30")
+    click("offer")
+    click("contacts")
+    expect(game.modal).to_contain_text("已寄出，等答复")
+    click("cancelPlan")
+    expect(game.modal).to_contain_text("确认收回")
+    before = game.records()[0]["log"]
+    check(before[-1]["action"]["at"] == 180, "Saved a different time")
+    p.clock.set_fixed_time(EPOCH + 150 * 60)
+    click("cancelDate")
+    expect(game.modal).to_contain_text("约定有了变化")
+    check(game.records()[0]["log"] == before, "A withdrawal cancelled a later agreement")
+    click("contacts")
+    click("toDate")
+    expect(game.modal).to_contain_text("灯塔", timeout=20000)
+    click("close")
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 174 * 60)
+    click("resume")
+    expect(p.locator("#first-steps")).to_contain_text("查看约定")
+    click("contacts")
+    expect(game.modal).to_contain_text("我已经在这里")
+    expect(game.modal.locator('[data-a="toDate"]')).to_have_count(0)
+    click("close")
+    settled = game.records()[0]["log"]
+    p.clock.set_fixed_time(EPOCH + 180 * 60)
+    expect(p.locator("#first-steps")).to_contain_text("见到了阿澜", timeout=10000)
+    p.locator('#first-steps [data-a="person"]').click()
+    expect(game.modal.locator('[data-a="hello"]')).to_have_count(0)
+    expect(game.modal).to_contain_text("点了点头")
+    expect(game.modal.locator('.current-paper .meet-art[data-pose="nod"]')).to_have_count(1)
+    check(game.records()[0]["log"] == settled, "Meeting without input produced a player action")
+    click("goodbye")
+    click("diary")
+    click("meetings")
+    expect(game.modal.locator('.meet-art[data-pose="nod"]')).to_be_visible()
+    click("myMeetingFilm")
+    expect(p.locator("#cinema")).to_contain_text("如约相见")
+    shown_gesture(p, "nod")
+    click("newer")
+    expect(p.locator("#cinema")).to_contain_text("挥手道别")
+    shown_gesture(p, "bye")
+    click("backToMeet")
+    expect(game.modal.locator('[data-a="myMeetingFilm"]')).to_be_focused()
+    log = game.records()[0]["log"]
+    check(log[:-1] == settled and log[-1]["action"]["type"] == "goodbye", "Replaying a meeting changed it")
+
+
+def exchange_gift(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 1, startMinute=600, interests=[], overrides={"social": 85, "empathy": 65, "autonomy": 15})
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("person", 0)
+    click("hello")
+    click("close")
+    click("bag")
+    click("item", 1)
+    click("give", "0:1")
+    click("cross")
+    click("sail", 0)
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 4620 * 60)
+    click("resume")
+    click("contacts")
+    expect(game.modal.locator(".date-slip").first).to_contain_text("给明天的便条")
+    click("accept")
+    click("contacts")
+    click("toDate")
+    expect(game.modal).to_contain_text("图书馆", timeout=20000)
+    click("close")
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    key = SLOT + data["id"]
+    snapshot = game.raw(key)
+    # Parallel continuations start from the same synthetic save. No page
+    # is open on it when the next branch is loaded.
+    for action in ("takeReturn", "declineReturn", "timeout"):
+        p.goto(SITE)
+        p.clock.set_fixed_time(EPOCH + 6410 * 60)
+        game.set_raw(key, snapshot)
+        p.goto(NEXT)
+        click("resume")
+        click("contacts")
+        click("seeVisit")
+        expect(game.modal.locator(".return-gift")).to_contain_text("给明天的便条")
+        expect(game.modal.locator('.meet-art[data-pose="offer"]')).to_have_count(1)
+        expect(game.modal.locator(".date-subject")).to_contain_text("给明天的便条")
+        check(game.records()[0]["log"] == data["log"], "Automatic gift receipt on resume")
+        if action == "timeout":
+            game.modal.locator('[data-a="takeReturn"]').focus()
+            p.clock.set_fixed_time(EPOCH + 6435 * 60)
+            expect(game.modal.locator(".current-paper")).to_contain_text("结束了", timeout=10000)
+            expect(game.modal.locator('[data-a="takeReturn"]')).to_have_count(0)
+            expect(game.modal.locator(".current-paper")).to_be_focused()
+            expect(game.modal.locator(".who")).not_to_contain_text("见面中")
+            p.clock.set_fixed_time(EPOCH + 6795 * 60)
+            expect(game.modal.locator('[data-a="bag"]')).to_have_count(0, timeout=10000)
+            expect(game.modal.locator(".who")).not_to_contain_text("住处")
+            check(game.records()[0]["log"] == data["log"], "Gift accepted while away")
+            continue
+        click(action)
+        pose = "take" if action == "takeReturn" else "decline"
+        expect(game.modal.locator(f'.meet-art[data-pose="{pose}"]')).to_have_count(1)
+        answer = game.records()[0]["log"][-1]["action"]
+        check(answer["type"] == action and answer["target"] == 0 and answer["item"] == 5, "Wrong object changed hands")
+        click("goodbye")
+        click("bag")
+        expect(game.modal.locator('[data-a="item"][data-v="5"]')).to_have_count(1 if action == "takeReturn" else 0)
+        click("close")
+        click("diary")
+        click("meetings")
+        expect(game.modal.locator(f'.meet-art[data-pose="{pose}"]')).to_be_visible()
+        click("myMeetingFilm")
+        expect(p.locator("#cinema")).to_contain_text("1 / 4")
+        shown_gesture(p, "nod")
+        frames = ("递出一份回礼", "收下回礼" if action == "takeReturn" else "谢过心意", "挥手道别")
+        for title, gesture in zip(frames, ("offer", pose, "bye")):
+            click("newer")
+            expect(p.locator("#cinema h2")).to_have_text(title)
+            shown_gesture(p, gesture)
+        click("returnHere")
+        expect(p.locator("#game-day")).to_contain_text("南栖")
+        check(len(game.records()[0]["log"]) == len(data["log"]) + 2, "A film inserted an action")
+
+
 def run():
     with sync_playwright() as pw:
         executable = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -1008,6 +1247,18 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 600) as game:
+                        overlapping_visits(game)
+                        print("✓ two signatures on an old calendar, personal choice and two separate meetings")
+                    with isolated(browser, 360, 720) as game:
+                        withdraw_invite(game)
+                        print("✓ unsigned withdrawal and original receipt after reopening")
+                    with isolated(browser, 320, 600) as game:
+                        arrange_visit(game)
+                        print("✓ custom time, stale withdrawal, early arrival, meeting, farewell and diary")
+                    with isolated(browser, 375, 735) as game:
+                        exchange_gift(game)
+                        print("✓ same invitation, real gift taken, declined or left unanswered, four actual gestures")
                     with isolated(browser, 320, 680) as game:
                         address_limits(game)
                         print("✓ letter preview, address controls, private mail and invitations resume separately")

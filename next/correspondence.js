@@ -32,6 +32,7 @@ export function addressLimits(w, id) {
     mail: mailPause(w, id),
     visit: visitPause(w, id),
     skipped: skipped?.times ?? 0,
+    withdrawn: skipped?.withdrawn ?? 0,
     later: skipped && w.min < skipped.at + 7 * DAY ? skipped.at + 7 * DAY : null,
   }
 }
@@ -110,7 +111,7 @@ export function changeContact(w, action) {
   const limits = { mail: old.mail, visit: old.visit }
   const next = update(old[channel], setting, w.min)
   const welcome = channel === 'visit' && setting === 'open'
-  if (next?.until === old[channel]?.until && !(welcome && old.skipped)) {
+  if (next?.until === old[channel]?.until && !(welcome && (old.skipped || old.withdrawn))) {
     return {
       ok: false,
       message:
@@ -134,17 +135,32 @@ export function changeContact(w, action) {
   return { ok: true, message: line, outcome: 'done' }
 }
 
-export function skipVisit(w, id, declined = false) {
+// Each proposal spends one of the writer's two attempts. Withdrawing it
+// must neither erase the attempt nor turn it into a refusal by the reader.
+export function closeProposal(w, id, reason) {
   const address = w.me.relationships[id]
-  address.skippedVisits = { times: Math.min(2, 1 + (address.skippedVisits?.times ?? 0)), at: w.min, declined }
+  const prior = address.skippedVisits
+  const recalled = reason === 'withdrawn'
+  const withdrawn = Math.min(2, (prior?.withdrawn ?? 0) + Number(recalled))
+  address.skippedVisits = {
+    times: Math.min(2, (prior?.times ?? 0) + Number(!recalled)),
+    at: w.min,
+    declined: reason === 'declined',
+    ...(withdrawn ? { withdrawn } : {}),
+  }
 }
 
 export function willingToReceive(w, p) {
   if (visitPause(w, p.id)) return false
   const skipped = w.me.relationships[p.id].skippedVisits
   if (!skipped) return true
-  // A later title must actually have begun after the unanswered card.
-  if (skipped.times >= 2 || w.min < skipped.at + 7 * DAY || p.project.startedAt <= skipped.at) return false
+  // A different project must actually have begun after the last attempt.
+  if (
+    skipped.times + (skipped.withdrawn ?? 0) >= 2 ||
+    w.min < skipped.at + 7 * DAY ||
+    p.project.startedAt <= skipped.at
+  )
+    return false
   const t = p.traits
   const again =
     0.3 + 0.004 * t.social + 0.2 * valueWeight(p, '亲密') - 0.002 * t.autonomy - (skipped.declined ? 0.12 : 0)

@@ -1,6 +1,8 @@
 import { calendar } from './origin.js'
 import { breakPose } from './break-frame.js'
 import { breakArt } from './break-art.js'
+import { meetingPose } from './meet-frame.js'
+import { meetArt } from './meet-art.js'
 import { PLACES, visibleEvents, weatherAt } from './world.js'
 import { e, ic, avatar } from './ui.js'
 import { inkArt } from './ink.js'
@@ -73,6 +75,7 @@ export function watchState(w, event) {
     sillAction: event.kind === 'sill' ? event.sillAction : null,
     fairPage: event.kind === 'fair' && event.fairPage ? structuredClone(event.fairPage) : null,
     breakPose: breakPose(event),
+    meetingPose: meetingPose(event),
     direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
@@ -110,11 +113,21 @@ export function makeMap(surface, { onArrive, onPerson }) {
     const sub = document.querySelector('#cinema .subtitle')
     if (!still || !head || !sub) return
     const top = head.getBoundingClientRect().bottom
-    const bottom = sub.getBoundingClientRect().top
+    const title = sub.getBoundingClientRect()
     const bounds = ui.getBoundingClientRect()
-    const ratio = current.fairPage ? 480 / 216 : current.breakPose ? 500 / 316 : 460 / 310
+    // In short landscape windows the caption sits beside the illustration.
+    // Measure its actual edge, including the safe space for the controls.
+    const beside = current.meetingPose && getComputedStyle(sub).getPropertyValue('--beside').trim() === '1'
+    const bottom = beside ? bounds.bottom : title.top
+    const width = beside ? title.left - bounds.left : bounds.width
+    const ratio = current.fairPage
+      ? 480 / 216
+      : current.breakPose || current.meetingPose
+        ? 500 / 316
+        : 460 / 310
     const height = Math.max(0, bottom - top - 20)
-    still.style.width = Math.min(580, bounds.width * 0.88, height * ratio) + 'px'
+    still.style.width = Math.min(580, width * (beside ? 0.92 : 0.88), height * ratio) + 'px'
+    still.style.left = width / 2 + 'px'
     still.style.top = (top + bottom) / 2 - bounds.top + 'px'
   }
   function showStill(art) {
@@ -135,6 +148,9 @@ export function makeMap(surface, { onArrive, onPerson }) {
     current = state
     composition.disconnect()
     if (state.mode === 'watch') {
+      if (state.meetingPose) {
+        return showStill(meetArt(state, { id: 'meeting-film', label: state.direction.verb }))
+      }
       if (state.breakPose) {
         const { seed, minute, weather, breakPose: pose } = state
         const look = state.people.find((p) => p.id === state.direction.actor)?.look

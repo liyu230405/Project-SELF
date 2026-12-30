@@ -17,6 +17,9 @@ const validId = (id) => Number.isSafeInteger(id) && id > 0
 // a redacted subtitle must never be copied into either the frame or the shot.
 export function filmFrame(w, owner, event) {
   if (!validOwner(w, owner) || !event?.shot || !allowed.has(event.kind)) return null
+  // Personal meetings have their own page, seen from my side. In particular
+  // don't turn a return gift into a solitary work scene in someone else's reel.
+  if (event.meetingPose) return null
   const { id, actor, at, verb, place, island, kind, shot } = event
   if (actor !== owner && !shared.has(kind)) return null
   if (!shot.people.includes(owner) || !event.participants.includes(owner)) return null

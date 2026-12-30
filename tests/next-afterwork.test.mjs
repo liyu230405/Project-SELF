@@ -195,7 +195,8 @@ test('收到问题后，先真实歇息再决定是否寄出；无人能从信�
     const mailed = status(w)
     assert.equal(mailed.canAsk, false)
     assert.equal(sceneAt(w, q.source, 1), null)
-    assert.equal(sceneAt(w, q.source, target).cause, null)
+    assert.equal(sceneAt(w, q.source, target), null)
+    const original = sceneAt(w, q.source)
     assert.equal(who(w, target).place, '')
     assert.equal(p.breakLetter, undefined)
     assert.equal(setFilmMark(w, target, q.source), false)
@@ -207,6 +208,9 @@ test('收到问题后，先真实歇息再决定是否寄出；无人能从信�
     assert.equal(answer?.where, outcome)
     assert.equal(status(w).pending, false)
     const heard = p.breakLetter
+    assert.equal(sceneAt(w, q.source, target).cause, null)
+    assert.equal(sceneAt(w, q.source, target).detail, q.text)
+    assert.deepEqual(sceneAt(w, q.source), original)
     assert.ok(heard.tried && heard.at >= q.opened + 15 && heard.first.at > heard.at)
     const pause = sceneAt(w, heard.first.id, 'all')
     assert.equal(pause.breakPose, heard.first.result)
@@ -326,7 +330,8 @@ test('对方主动写来时，可以不回、悄悄收好或直说不聊。没�
   assert.equal(sceneAt(w, w.seq, target), null)
   assert.equal(act(refused, { type: 'declineBreak', target, question }).outcome, 'declined')
   assert.equal(status(refused).latest.answer.where, null)
-  assert.equal(sceneAt(refused, refused.seq, target).cause, question)
+  const decline = refused.seq
+  assert.equal(sceneAt(refused, decline, target), null)
   const trust = w.people[target].relationships[-1].trust
   for (const state of [w, silent, refused]) {
     advance(state, status(state).latest.opened + 14 * DAY - state.min)
@@ -336,6 +341,7 @@ test('对方主动写来时，可以不回、悄悄收好或直说不聊。没�
     assert.equal(state.people[target].relationships[-1].trust, trust)
   }
   assert.deepEqual(sent(w), sent(silent))
+  assert.equal(sceneAt(refused, decline, target).cause, question)
   assert.equal(status(w).latest.answer, undefined)
   assert.equal(status(silent).latest.answer, undefined)
   assert.equal(status(silent).latest.closed, undefined)
@@ -363,13 +369,14 @@ test('答复只用来问以后的新一回，明确预览，不能沿用、改�
   const reply = status(w).latest.answer
   assert.equal(reply.text, preview.text)
   assert.equal(reply.where, 'table')
-  assert.equal(sceneAt(w, reply.id, target).cause, question)
+  assert.equal(sceneAt(w, reply.id, target), null)
   assert.equal(recentBreak(w).last.used, reply.id)
   step('travel', { island: w.islands[2] })
   step('seek')
   reject(w, { ...answer, seat }, { type: 'askBreak', target: 1, seat })
   advance(w, DAY)
   assert.equal(w.people[target].receivedAnswer, reply.id)
+  assert.equal(sceneAt(w, reply.id, target).cause, question)
   await replay(run)
 })
 
@@ -409,4 +416,27 @@ test('十一周后仍有第一条、第一次真正有回应的信和最近几�
   assert.deepEqual(status(w).history.at(-1), first)
   assert.deepEqual(recentBreak(w).notes.at(-1), earliest)
   await replay(run)
+})
+
+test('趁对方熟睡时寄出又收好的话，后来也没有被拆开。发信人看不出谁读过', async () => {
+  for (const withdraw of [true, false]) {
+    const run = setup(1, { startMinute: 120 })
+    const { w, step } = run
+    const q = ask(run)
+    const before = sceneAt(w, q.source)
+    assert.ok(w.people[target].sleeping)
+    assert.ok(!('sealedBreak' in before))
+    assert.equal(sceneAt(w, q.source, target), null)
+    if (withdraw) step('closeBreak', { target, question: q.source })
+    advance(w, DAY)
+    const p = w.people[target]
+    assert.equal(p.breakLetter?.source, withdraw ? undefined : q.source)
+    assert.equal(sceneAt(w, q.source, target)?.detail, withdraw ? undefined : q.text)
+    assert.deepEqual(sceneAt(w, q.source), before)
+    assert.equal(
+      p.memory.some((m) => m.id === q.source),
+      !withdraw,
+    )
+    await replay(run)
+  }
 })

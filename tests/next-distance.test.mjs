@@ -230,10 +230,10 @@ test('“我想自己待会儿”包括接下来的约见。改几分钟或换�
 })
 
 test('不答与婉拒保留同一份原话。没人替我道歉，至少再过一周才可能有另一件事要聊', async () => {
-  const { w, r, step } = recorded(0, { count: 3 })
+  const { w, r, step } = recorded(2, { count: 3 })
   step({ type: 'greet', target })
   step({ type: 'travel', island: w.me.home })
-  advance(w, 1510)
+  advance(w, 2060)
   const first = structuredClone(w.me.appointments[0])
   assert.equal(first.status, 'pending')
   const trust = w.people[0].relationships[-1].trust
@@ -242,7 +242,7 @@ test('不答与婉拒保留同一份原话。没人替我道歉，至少再过�
   run(pressed, write('请不要再联系我。'))
   advance(pressed, first.at - w.min + 2 * DAY)
   assert.equal(
-    read(pressed).some((e) => e.at > 1510),
+    read(pressed).some((e) => e.at > w.min),
     false,
   )
   const firstText = sceneAt(w, first.source).detail
@@ -260,7 +260,7 @@ test('不答与婉拒保留同一份原话。没人替我道歉，至少再过�
       false,
     )
   }
-  advance(silent, 14550 - silent.min)
+  advance(silent, 14365 - silent.min)
   const second = silent.me.appointments[0]
   assert.equal(second.status, 'pending')
   assert.notEqual(second.source, first.source)
@@ -272,6 +272,39 @@ test('不答与婉拒保留同一份原话。没人替我道歉，至少再过�
   assert.equal(silent.me.appointments.length, 0)
   run(silent, outgoing('visit', 'open'))
   assert.equal(addressLimits(silent, target).skipped, 0)
+  await replay(w, r)
+})
+
+test('第二封邀约被写信的人自己收回，没有替我拒绝、扣分或多出一次打扰的机会', async () => {
+  const { w, r, step } = recorded(0)
+  step({ type: 'greet', target })
+  step({ type: 'travel', island: w.me.home })
+  advance(w, 14550)
+  const retracted = w.me.appointments[0]
+  assert.equal(retracted.status, 'pending')
+  const b = w.people[target].relationships[-1]
+  const { trust, declined, missed } = b
+  const paused = structuredClone(w)
+  run(paused, outgoing('visit', 'week'))
+  for (const state of [w, paused]) {
+    advance(state, retracted.at - state.min)
+    assert.equal(state.me.appointments.length, 0)
+    assert.equal(addressLimits(state, target).skipped, 1)
+    assert.equal(addressLimits(state, target).withdrawn, 1)
+    const notice = read(state).filter((e) => e.cause === retracted.source && e.meetingUpdate === 'withdrawn')
+    assert.equal(notice.length, state === w ? 1 : 0)
+    if (notice.length) assert.match(notice[0].detail, /不用答复/)
+    assert.equal(state.me.relationships[target].skippedVisits.declined, false)
+    const after = state.people[target].relationships[-1]
+    assert.deepEqual([after.trust, after.declined, after.missed], [trust, declined, missed])
+    const stop = state.seq
+    advance(state, 30 * DAY)
+    assert.ok(!read(state).some((e) => e.kind === 'meeting' && e.id > stop))
+    assert.equal(state.me.appointments.length, 0)
+  }
+  step(outgoing('visit', 'open'))
+  assert.equal(addressLimits(w, target).withdrawn, 0)
+  assert.equal(addressLimits(w, target).skipped, 0)
   await replay(w, r)
 })
 

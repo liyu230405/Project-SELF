@@ -7,14 +7,16 @@ import { createFairDesk } from './fair-desk.js'
 import { createFairAlbum } from './fair-album.js'
 import { createBreakRoom } from './break-room.js'
 import { createAddressBook } from './address-book.js'
-import { deliveredToMe, dateStatus, whileAway } from './returning.js'
+import { deliveredToMe, whileAway } from './returning.js'
+import { createAgenda } from './agenda.js'
+import { currentVisit } from './reunion.js'
 import { fairDesk } from './fair.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
 import { materialAt, practice } from './life.js'
 import { atOpenDay, openDay } from './visits.js'
-import { INTENTS, visitPause } from './letters.js'
+import { INTENTS } from './letters.js'
 import { intervene, minutesAt } from './vault.js'
 import { createDiorama } from './diorama.js'
 import { makeMap, playState, watchState, siteIcon, selfLook, localPeople } from './scenes.js'
@@ -23,8 +25,6 @@ import { review } from './journal.js'
 const empty = (text) => `<p class="note">${e(text)}</p>`
 const tab = (a, label, icon, shortcut, v = '') =>
   btn(a, label, icon, 'dock-tab', v, `title="${label}　${shortcut}"`)
-const select = (id, values, current) =>
-  `<select id="${id}">${values.map((name) => `<option ${current === name ? 'selected' : ''}>${e(name)}</option>`).join('')}</select>`
 const caption = {
   码头: '小船系在栈桥旁。可以查阅本岛的留言册，也可以乘船去别的岛。',
   住处: '进门的地方有两扇窗，桌上放着出发前的手记。',
@@ -42,6 +42,7 @@ export function openIsland(app, record, w, api) {
   const paper = $('#paper')
   const me = w.me
   const cp = w.checkpoint
+  const returnSince = w.min - (api.passed ?? 0)
   let scene,
     flat = false,
     closed = false,
@@ -104,8 +105,12 @@ export function openIsland(app, record, w, api) {
         <span><b>${e(me.island)}<time>${t.time}</time></b><small>${e(FORMATTER.format(Date.parse(t.date)))} · 第 ${t.day} 天 · ${weather}</small></span>
       </button>`
     const people = here()
+    const seeing = people.find((p) => currentVisit(w, p.id))
     $('#here').innerHTML = atSite()
-      ? `<button data-a="here">
+      ? seeing
+        ? `<button data-a="person" data-v="${seeing.id}">${ic('calendar', 22)}
+          <span>见到了${e(seeing.name)}<small>${e(me.place)} · 打开约纸</small></span>${ic('next', 17)}</button>`
+        : `<button data-a="here">
       ${ic(siteIcon(me.place), 24)}<span>${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
       : `<button data-a="places">${ic('pin', 24)}<span>散步中<small>找个地方停下</small></span>${ic('next', 17)}</button>`
     $('#scene-nav').innerHTML = saveIssue
@@ -140,6 +145,9 @@ export function openIsland(app, record, w, api) {
     if (!playback) {
       windows.update()
       desk.update()
+      agenda.update()
+      refreshPresence()
+      if ($('#first-steps [data-return]')) startHint(true)
     }
   }
   function perform(action, quiet = false) {
@@ -312,7 +320,7 @@ export function openIsland(app, record, w, api) {
     const content = `<p>${caption[me.place]}</p>
       ${rests.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
-      ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
+      ${people.map((p) => agenda.currentLink(p.id) || row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? almanacRow() : ''}
@@ -382,7 +390,9 @@ export function openIsland(app, record, w, api) {
   function item(id) {
     const x = me.bag.find((t) => t.id === id)
     if (!x) return bag()
-    const options = here().filter((p) => me.known.includes(p.id) && !p.talkingUntil)
+    const options = here().filter(
+      (p) => me.known.includes(p.id) && !p.talkingUntil && !(p.withFriendUntil > w.min),
+    )
     dialog(
       x.name,
       `<p>${e(x.island)}　·　${stamp(x.at)}</p>
@@ -437,45 +447,14 @@ export function openIsland(app, record, w, api) {
         .join('')}</div>`,
     )
   }
-  // At arrival the waiting person's note replaces the message source,
-  // but this is still the same agreed trip.
-  const cardKey = (a) =>
-    a.status === 'pending' ? a.target + ':' + a.source : [a.target, a.at, a.island, a.place].join(':')
-  function appointment(a) {
-    if (!a) return ''
-    const key = cardKey(a)
-    return `<article class="appointment">
-      <b>${e(audience(a.target))} · ${dateStatus(w, a)}</b>
-      <p>${stamp(a.at)} · ${e(a.island)} · ${e(a.place)}</p>
-      ${a.status === 'pending' ? `<div class="inline">${btn('accept', '我会去', 'check', 'primary', key) + btn('decline', '这次不了', '', 'secondary', key)}</div>` : link('toDate', '自己前往', 'compass', key)}
-    </article>`
-  }
-  function answerCard(action, key) {
-    // Several days may have passed in a background tab. Bind each control
-    // to the exact invitation on the paper, even when the sender is the same.
-    tick()
-    const card = me.appointments.find((a) => cardKey(a) === key)
-    const route = action === 'toDate'
-    if (!card || card.status !== (route ? 'agreed' : 'pending')) {
-      return dialog(
-        '约定有了变化',
-        '<p>刚才看的那一约已经过去或有了变化。' + (route ? '这次没有动身。' : '这次没有寄出回复。') + '</p>',
-        btn('contacts', '重新查看来往', 'mail', 'secondary'),
-      )
-    }
-    closeDialog()
-    if (!route) return applyNow({ type: action, target: card.target })
-    if (me.island !== card.island && !applyNow({ type: 'travel', island: card.island, place: '码头' }).ok)
-      return
-    return changeSite(card.place)
-  }
   function contacts() {
+    tick()
     lastMark = w.seq
     updateHUD()
     const all = visibleEvents(w).filter((ev) => ['message', 'meeting'].includes(ev.kind))
     dialog(
       '来往',
-      me.appointments.map(appointment).join('') +
+      agenda.calendar() +
         (me.known
           .map((id) => {
             const p = who(w, id)
@@ -484,7 +463,7 @@ export function openIsland(app, record, w, api) {
               'person',
               p.name,
               event
-                ? `${stamp(event.at)}　${event.actor === -1 ? '我写道　' : ''}${event.detail.slice(0, 42)}`
+                ? `${stamp(event.at)}　${event.withdrawn ? '已收回　' : event.actor === -1 && event.shot.people.length === 1 ? '我写道　' : ''}${event.detail.slice(0, 42)}`
                 : p.island + ' · 已记下通信地址',
               'mail',
               id,
@@ -494,11 +473,47 @@ export function openIsland(app, record, w, api) {
       btn('cross', '去海图看看', 'boat', 'primary'),
     )
   }
+  // A contact sheet may outlive the encounter that opened it. Leave
+  // drafts and other controls intact, and never follow someone who left.
+  function refreshPresence() {
+    if (!paper.open) return
+    const entries = here()
+    const head = $('[data-in-person]', paper)
+    if (head) {
+      const id = Number(head.dataset.inPerson)
+      const near = entries.find((p) => p.id === id)
+      const busy = near && (near.talkingUntil || near.withFriendUntil > w.min)
+      const visiting = near && currentVisit(w, id)
+      if (!near || busy || visiting) {
+        $('[data-a="hello"]', paper)?.remove()
+        if (!visiting) $('[data-a="bag"]', paper)?.remove()
+      }
+      const title = $('.present-activity', head)
+      const status = near ? '在' + me.place + ' · ' + near.activity : '刚才在这里见过'
+      if (title.textContent !== status) title.textContent = status
+      if (!near) delete head.dataset.inPerson
+      if (!busy) $('.waiting-on-talk', paper)?.remove()
+    }
+    for (const button of paper.querySelectorAll('[data-a="give"]')) {
+      const id = Number(button.dataset.v.split(':')[0])
+      const near = entries.find((p) => p.id === id)
+      if (near && !near.talkingUntil && !(near.withFriendUntil > w.min)) continue
+      const status = document.createElement('small')
+      status.textContent = '这会儿不方便交给' + audience(id) + '了。东西还在我这里。'
+      status.setAttribute('role', 'status')
+      button.replaceWith(status)
+    }
+  }
   function person(id) {
+    tick()
     const p = who(w, id)
     const near = here().find((q) => q.id === id)
     if (!p && !near) return contacts()
     const first = me.relationships[id]?.firstMet
+    const paper = agenda.currentPaper(id)
+    const card = agenda.first(id)
+    const choosing = card?.overlap && near && w.min >= card.at
+    const busy = near && (near.talkingUntil || near.withFriendUntil > w.min)
     const contact = first != null ? stamp(first) + ' 第一次见面' : '还没当面见过'
     const lines = p
       ? visibleEvents(w)
@@ -511,19 +526,19 @@ export function openIsland(app, record, w, api) {
       : []
     dialog(
       p?.name || '熟悉的身影',
-      `<div class="who">
+      `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
-      <p>${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}<small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
-      ${near?.talkingUntil ? '<p class="note">正在和人说话，过会儿再来吧。</p>' : near ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : ''}
+      <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
+      ${paper || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
       ${
         p
-          ? appointment(me.appointments.find((a) => a.target === id)) +
+          ? agenda.personal(id) +
             `
         ${address.note(id)}
         ${rests.itemLink(id)}
         ${row('letter', '写封信', '问候、聊聊过去或说说自己想要的距离', 'pen', id)}
-        ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
-        ${near && !near.talkingUntil ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
+        ${!paper && !card ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
+        ${near && !busy ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
         ${address.settingsLink(id)}
         ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
           : ''
@@ -535,7 +550,7 @@ export function openIsland(app, record, w, api) {
     return list
       .map(
         (x) => `<article class="entry">
-      <small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small><b>${e(x.verb)}</b>
+      <small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small><b>${e(x.verb)}${x.withdrawn ? ' · 已收回' : ''}</b>
       <p>${e(x.detail)}</p></article>`,
       )
       .join('')
@@ -569,25 +584,6 @@ export function openIsland(app, record, w, api) {
     $('#letter').focus()
     if (!broadcast) address.observe(id)
   }
-  function invite(id) {
-    tick()
-    const p = who(w, id)
-    if (!p) return contacts()
-    dialog(
-      '约' + p.name + '见面',
-      `${visitPause(w, id) ? '<p class="note">你已停收邀约。主动约这一次，会收到这次的同意或婉拒，不会恢复邀约。</p>' : ''}
-      <div class="form">
-      <label class="field"><b>去哪里</b>${select('a-island', w.islands, me.island)}</label>
-      <label class="field"><b>见面地点</b>${select('a-place', PLACES.slice(1), me.place)}</label>
-      <label class="field"><b>什么时候</b><select id="a-time">${[5, 15, 30, 60, 180, 480, 720, 1440, 2880]
-        .map((n) => `<option value="${w.min + n}" ${n === 15 ? 'selected' : ''}>${stamp(w.min + n)}</option>`)
-        .join('')}</select></label>
-      <small>现在是 ${stamp(w.min)}。寄出时保留上面选定的时刻。约好后你也要自己过去，对方会等半小时。</small>
-    </div>`,
-      link('person', '返回', 'left', id) + btn('offer', '发出邀请', 'calendar', 'primary', id),
-    )
-  }
-
   function diary() {
     const c = day()
     const list = visibleEvents(w).slice(0, 65)
@@ -598,6 +594,7 @@ export function openIsland(app, record, w, api) {
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
       ${album.entrance()}
       ${rests.diaryLink()}
+      ${agenda.diaryLink()}
       <h3>最近发生的事</h3>${entries(list)}`,
     )
   }
@@ -620,6 +617,7 @@ export function openIsland(app, record, w, api) {
   const album = createFairAlbum(w)
   const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
   const address = createAddressBook(w, { tick, applyNow, stamp, person })
+  const agenda = createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person })
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -634,6 +632,7 @@ export function openIsland(app, record, w, api) {
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
+    backToMeet: agenda.pages,
     save() {
       pendingSave = true
       const ok = persist()
@@ -649,17 +648,18 @@ export function openIsland(app, record, w, api) {
       refresh()
     },
   })
-  function startHint() {
+  function startHint(again = false) {
     let title, body, controls
     const prior = api.passed
     if (prior >= 2) {
-      const summary = whileAway(w, prior, stamp)
+      const summary = whileAway(w, prior, stamp, returnSince)
       title = '欢迎回来，' + cp.name
       body = summary.text
       controls = link(
         summary.action,
         summary.label,
-        { contacts: 'mail', diary: 'book', cinema: 'film' }[summary.action],
+        { contacts: 'mail', diary: 'book', cinema: 'film', person: 'calendar' }[summary.action],
+        summary.target ?? '',
       )
       if (me.sill && me.island === me.home)
         controls +=
@@ -677,9 +677,16 @@ export function openIsland(app, record, w, api) {
           : link('go', '回住处', 'home', '住处')) +
         link('cinema', '看看他们', 'film')
     } else return
-    $('#first-steps').innerHTML =
-      `<article><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
+    const hint = $('#first-steps')
+    const article = `<article ${prior >= 2 ? 'data-return' : ''}><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
       <p>${e(body)}</p><div class="inline">${controls}</div></article>`
+    if (again && (!hint.firstChild || hint.querySelector('p')?.textContent === body)) return
+    const before = hint.contains(document.activeElement) ? document.activeElement.dataset.a : ''
+    hint.innerHTML = article
+    if (before)
+      (
+        Array.from(hint.querySelectorAll('button')).find((b) => b.dataset.a === before) || $('button', hint)
+      )?.focus({ preventScroll: true })
   }
   function changeSite(place) {
     closeDialog()
@@ -710,6 +717,7 @@ export function openIsland(app, record, w, api) {
       cinema.command(a, v) ||
       playback ||
       rests.command(a, v) ||
+      agenda.command(a, v) ||
       address.command(a, v) ||
       office.command(a, v) ||
       windows.command(a, v) ||
@@ -828,37 +836,6 @@ export function openIsland(app, record, w, api) {
         }
         break
       }
-      case 'invite':
-        return invite(id)
-      case 'offer': {
-        tick()
-        const at = Number($('#a-time').value)
-        if (at <= w.min) {
-          const island = $('#a-island').value,
-            place = $('#a-place').value
-          invite(id)
-          $('#a-island').value = island
-          $('#a-place').value = place
-          notify('刚才选的时间已经过了。请重新选择。')
-          return
-        }
-        const result = perform({
-          type: 'invite',
-          target: id,
-          island: $('#a-island').value,
-          place: $('#a-place').value,
-          at,
-        })
-        if (result.ok) {
-          closeDialog()
-          notify(result.message)
-        }
-        break
-      }
-      case 'accept':
-      case 'decline':
-      case 'toDate':
-        return answerCard(a, v)
       case 'diary':
         return diary()
       case 'origin':

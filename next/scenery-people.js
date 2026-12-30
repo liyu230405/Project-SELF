@@ -4,6 +4,7 @@ import { actionRig } from './scenery-actions.js'
 import { tendWindow } from './scenery-sill.js'
 import { fairRig } from './scenery-fair.js'
 import { seatedBreak } from './scenery-break.js'
+import { meetingRig } from './scenery-meet.js'
 
 const ink = 0x392c37,
   ivory = 0xfff6d8,
@@ -29,10 +30,11 @@ function shadow() {
   return mesh
 }
 
-function face(m, skin, hair, style) {
+function face(m, skin, hair, style, meeting) {
   m.orb(skin, 0, 0, 0.026, 0.34, 0.331, 0.335)
   for (const side of [-1, 1]) {
-    m.orb(skin, side * 0.325, -0.042, 0, 0.066, 0.085, 0.057)
+    // At this angle a sliver of ear would poke through the long hair.
+    if (!meeting || (style !== 2 && style !== 3)) m.orb(skin, side * 0.325, -0.042, 0, 0.066, 0.085, 0.057)
     m.orb(0xe58a72, side * 0.187, -0.081, 0.301, 0.052, 0.024, 0.019, side * 0.4)
     m.orb(hair, side * 0.139, 0.088, 0.331, 0.048, 0.012, 0.009, side * 0.4, 0, -side * 0.09)
   }
@@ -169,6 +171,7 @@ function morningWindow(root, body, head, eyes, skin, coat, part) {
 }
 
 export function makePerson(material, look = {}, pose = 'idle', shot) {
+  const meeting = shot?.action === 'meet' && (pose === 'meet' || pose === 'myMeet')
   const skin = color(look.skin, 0xf4b48a),
     hair = color(look.hair, 0x492f2a)
   const coat = color(look.coat, 0x248b89)
@@ -180,9 +183,9 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     draw(m)
     // Close-ups at the window or worktable catch warm lamplight after
     // dark. The street and other performers keep their ambient light.
-    if (pose === 'sill' || pose === 'fair' || pose === 'break')
+    if (pose === 'sill' || pose === 'fair' || pose === 'break' || meeting)
       for (const p of m.parts) {
-        if (p.color === skin) p.glow = pose === 'break' ? 0.326 : 0.19
+        if (p.color === skin) p.glow = pose === 'break' || meeting ? 0.326 : 0.19
         else if (p.color === coat) p.glow = pose === 'break' ? 0.185 : 0.107
       }
     const mesh = m.mesh(material)
@@ -191,7 +194,7 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     parent.add(mesh)
     return mesh
   }
-  const head = part(body, 0, 1.116, 0, (m) => face(m, skin, hair, Number(look.style) || 0))
+  const head = part(body, 0, 1.116, 0, (m) => face(m, skin, hair, Number(look.style) || 0, meeting))
   const eyes = part(head, 0, 0, 0, (m) => {
     for (const s of [-1, 1]) {
       m.orb(ink, s * 0.124, 0.002, 0.337, 0.029, 0.051, 0.027, s * 0.3)
@@ -211,7 +214,7 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
     return tendWindow(shot, root, body, head, eyes, coat, skin, part, arms)
   }
-  root.add(shadow())
+  if (typeof document !== 'undefined') root.add(shadow())
   part(body, 0, 0, 0, (m) => {
     m.orb(denim, 0, 0.381, 0, 0.19, 0.141, 0.152)
     m.post(coat, 0, 0.602, 0, 0.164, 0.214, 0.392, 16)
@@ -225,7 +228,6 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     m.soft(0xffda81, 0, 0.61, -0.285, 0.053, 0.065, 0.026)
   })
   const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
-  const hands = [new T.Vector3(), new T.Vector3()]
   const legs = []
   for (const s of [-1, 1]) {
     legs.push(
@@ -236,6 +238,8 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
       }),
     )
   }
+  if (meeting) return meetingRig(shot.meetingPose, pose === 'myMeet', { root, body, part, head, eyes, arms, skin })
+  const hands = [new T.Vector3(), new T.Vector3()]
   const perform =
     pose === 'fair' && shot?.fairPage ? fairRig(root, part, shot.fairPage) : actionRig(pose, root, part)
   let stride = 0,
