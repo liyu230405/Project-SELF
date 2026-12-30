@@ -6,6 +6,8 @@ import {
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
+import { considerGift } from './gifts.js'
+import { readPage } from './bulletin.js'
 import { stepOuting } from './visits.js'
 import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
@@ -116,7 +118,7 @@ function introduction(w, p, viaCard) {
   const b = bond(w, p, -1)
   const firstMeeting = w.me.relationships[p.id].firstMet == null
   w.me.relationships[p.id].firstMet ??= w.min
-  const reserved = p.energy < 28 || p.traits.autonomy - p.traits.social > 38
+  const reserved = p.energy < 28 || p.traits.autonomy - p.traits.social > 38 || w.min < b.aloneUntil
   const reply = !reserved && !contactPause(w, p.id) && b.lastReply
   const opening = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。'
   const shared = reply?.memory
@@ -132,7 +134,10 @@ function introduction(w, p, viaCard) {
   })
   if (shared) e.shot.summary = opening + '聊起两人信里提过的一件往事。'
   if (reply) delete b.lastReply
-  const increase = w.min - b.lastHello < 120 ? 0 : reserved ? 1 : 5
+  // Repeating the greeting does not create another introduction. When a
+  // person asks for a little time alone that also applies to an immediate gift.
+  const increase = b.lastHello < 0 && !reserved ? 5 : 0
+  if (reserved) b.aloneUntil = Math.max(w.min + 15, Math.min(w.min + 90, p.nextAt))
   b.lastHello = w.min
   b.meetings++
   affect(w, p, -1, e, increase)
@@ -222,21 +227,22 @@ function give(w, p, a) {
   if (!item) return reject('背包里没有这件东西。')
   if (w.min - (p.relationships[-1]?.lastGift ?? -DAY) < 60) return reject('刚送过一件了，等一小时再送吧。')
   w.me.relationships[p.id].firstMet ??= w.min
-  const useful = p.project.theme === item.theme || p.interests.includes(item.theme)
-  const refuses = !useful && (p.traits.autonomy > 83 || p.bag.length >= 7)
-  if (!refuses) transfer(w.me, p, item)
-  const detail = refuses ? p.name + '把' + item.name + '轻轻推回来。“我现在用不上，还是你留着吧。”'
-    : '把' + item.name + '送给了' + p.name + '。' + (useful ? '“来得正好，我很喜欢。”' : '“我先收好，想想能拿它做点什么。”')
-  const e = record(w, -1, 'item', refuses ? '礼物被婉拒' : '当面赠送', detail, { target: p.id, with: [p.id], item: item.id })
-  const b = affect(w, p, -1, e, refuses ? 0 : useful ? 9 : 4)
+  const { accepted, line, interest } = considerGift(w, p, item)
+  const detail = (accepted ? '把' + item.name + '送给了' + p.name + '。'
+    : p.name + '把' + item.name + '轻轻推回来。') + '“' + line + '”'
+  const e = record(w, -1, 'item', accepted ? '当面赠送' : '礼物被婉拒', detail, { target: p.id, with: [p.id], item: item.id })
+  const b = affect(w, p, -1, e, 0)
   b.lastGift = w.min
-  if (!refuses) {
+  if (accepted) {
+    transfer(w.me, p, item)
+    item.giftFrom = -1
+    item.giftEvent = e.id
+    b.lastAcceptedGift = w.min
     b.receivedGift = item.id
-    p.inspiration = { theme: item.theme, source: e.id, at: w.min, strength: useful ? 40 : 22 }
-    p.mood = clamp(p.mood + (useful ? 8 : 3))
-    if (p.project.theme === item.theme && item.kind === 'material' && p.project.input == null) p.project.source = e.id
+    p.inspiration = { theme: item.theme, source: e.id, at: w.min, strength: interest ? 40 : 22 }
+    p.mood = clamp(p.mood + (interest ? 8 : 3))
   }
-  return respond(detail, refuses ? 'declined' : 'accepted')
+  return respond(detail, accepted ? 'accepted' : 'declined')
 }
 
 function post(w, a) {
@@ -246,8 +252,9 @@ function post(w, a) {
   if (w.min - w.me.lastPost < 30) return reject('广播还在轮播，半小时以后再来。')
   w.me.lastPost = w.min
   w.me.activity = '在电台留言'
-  const e = record(w, -1, 'public', '向群岛广播', text, { public: true })
-  prepend(w.notices, { id: e.id, at: w.min, island: w.me.island, author: -1, theme: null, title: text }, 32)
+  const beacon = a.beacon === true
+  const e = record(w, -1, 'public', beacon ? '广播并附上电台路线' : '向群岛广播', text, { public: true })
+  prepend(w.notices, { id: e.id, at: w.min, island: w.me.island, author: -1, theme: null, title: text, beacon }, 32)
   return respond('话留在电台了。有人听到时，也许会记住。')
 }
 
@@ -492,9 +499,11 @@ function dueAppointment(w, date) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
+  if ('beacon' in a && (a.type !== 'post' || typeof a.beacon !== 'boolean')) return reject('只有广播时才能附上电台路线。')
   if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
   if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
   switch (a.type) {
+    case 'readPage': return Object.keys(a).length === 2 ? readPage(w, a.item) : reject('请选一页阅读。')
     case 'stepAway': return stepAway(w, a)
     case 'travel': return travel(w, a)
     case 'collect': return collect(w)
@@ -650,11 +659,11 @@ function checkBulletin(w, p) {
   if (!notice) return
   p.lastNotice = notice.id
   if (notice.author === -1) {
-    const e = record(w, p.id, 'public', '听到一段广播', '电台里有人说：“' + notice.title + '”', { cause: notice.id })
-    if (notice.island !== p.island) p.signal = { at: w.min, island: notice.island, id: e.id }
+    const route = notice.beacon ? '播音结束时还附上了去' + notice.island + '电台的路线。' : ''
+    const e = record(w, p.id, 'public', '听到一段广播', '电台里有人说：“' + notice.title + '”' + route, { cause: notice.id })
+    if (notice.beacon && notice.island !== p.island) p.signal = { at: w.min, island: notice.island, id: e.id }
     remember(p, e)
     p.mood = clamp(p.mood + 3)
-    if (p.relationships[-1]) p.relationships[-1].trust = clamp(p.relationships[-1].trust + 1)
   } else {
     const e = record(w, p.id, 'public', '读到制作笔记', '在公开留言册里读到了《' + notice.title + '》的做法。', { cause: notice.id })
     inspire(p, notice.theme, e, 26)
@@ -679,15 +688,18 @@ function reachOut(w, p) {
     delete b.apology
     return
   }
-  const note = w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
-  const detail = note ? '我把《' + note.title + '》的做法写在公开留言册里了。写完才发现，原来已经走了这么远。'
+  const help = b.usedGift
+  const note = !help && w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
+  const detail = help ? '你带来的' + help.name + '，我用在《' + help.title + '》上了。想让你也知道。'
+    : note ? '我把《' + note.title + '》的做法写在公开留言册里了。写完才发现，原来已经走了这么远。'
     : pick([
       '我有点好奇，你最近有没有换一种过日子的办法？',
       '想给你寄一张只写两行的明信片。第一行是问好，第二行留给你。',
       '总觉得我们会做一样的选择。今天忽然有点好奇，你那边过得怎样？',
     ], roll(w, p.id, 512))
   if (note) b.lastSharedNote = note.id
-  const e = send(w, p, 'message', detail, note?.id ?? null)
+  const e = send(w, p, 'message', detail, help?.id ?? note?.id ?? null)
+  if (help) delete b.usedGift
   affect(w, p, -1, e, 0)
 }
 

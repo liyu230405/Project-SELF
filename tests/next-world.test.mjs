@@ -199,8 +199,8 @@ test('材料唯一，制作消耗原物，不同地点可以找材料，同一�
 test('赠出的木料实际进入对方的工作与跨周展品，岛上留下他人可发现的实物', () => {
   // Follow the gift across independent circumstances. No particular person
   // is obliged to put a piece on display.
-  let exhibited = 0
-  for(let seed=0;seed<16;seed++){
+  let exhibited = 0, declined = 0
+  for(let seed=0;seed<32;seed++){
     const w=fresh(seed)
     if(w.people[0].project.theme!=='木工')continue
     const p = w.people[0]
@@ -211,15 +211,23 @@ test('赠出的木料实际进入对方的工作与跨周展品，岛上留下�
     meet(w)
     const oldTrust = p.relationships[-1].trust
     const gift = perform(w, 'give', { target: 0, item: material.id })
+    assert.equal(p.relationships[-1].trust, oldTrust)
+    if (gift.outcome === 'declined') {
+      declined++
+      assert.ok(w.me.bag.includes(material))
+      assert.equal(material.owner, -1)
+      assert.ok(!p.bag.includes(material))
+      continue
+    }
     assert.equal(gift.outcome, 'accepted')
     assert.equal(material.owner, 0)
-    assert.ok(p.relationships[-1].trust > oldTrust)
     assert.ok(!w.me.bag.some(i => i.id === material.id))
     assert.equal(act(w, { type: 'give', target: 0, item: material.id }).ok, false)
     advance(w, 20 * day)
     const site = w.landmarks.find(i => i.maker === 0 && i.source === material.id)
     if (!site) continue
     exhibited++
+    assert.deepEqual(p.relationships[-1].usedThemes, ['木工'])
     assert.ok(site.openedAt - site.at >= 9 * day)
     assert.ok(!physicalObjects(w).some(i => i.id === material.id))
     const ids = physicalObjects(w).map(i => i.id)
@@ -230,7 +238,7 @@ test('赠出的木料实际进入对方的工作与跨周展品，岛上留下�
     perform(w, 'collect')
     assert.equal(w.me.bag[0].source, site.id)
   }
-  assert.ok(exhibited>0)
+  assert.ok(exhibited>0 && declined>0)
 })
 
 test('同一邀请可能答应、拒绝或改约。改约和主动邀请都需要本人表态', () => {
@@ -320,7 +328,7 @@ test('电台可影响路线，只有听到广播且愿意出发的人会来，�
   const w = fresh(0, 8)
   perform(w, 'travel', { place: '电台' })
   const quiet = roundTrip(w)
-  perform(w, 'post', { text: '今天电台开着，欢迎来坐坐。' })
+  perform(w, 'post', { text: '今天电台开着，欢迎来坐坐。', beacon: true })
   const broadcast = w.events[0]
   advance(w, 3 * day)
   advance(quiet, 3 * day)
@@ -440,7 +448,12 @@ test('主动邀请中的回礼来自对方真正做过的作品，离开对方�
   for(let seed=0;seed<12;seed++){
     const w=fresh(seed)
     meet(w)
-    perform(w, 'give', { target: 0, item: w.me.bag[0].id })
+    const offered = perform(w, 'give', { target: 0, item: w.me.bag[0].id })
+    if (offered.outcome === 'declined') {
+      assert.equal(w.me.bag[0].maker,-1)
+      assert.equal(w.people[0].relationships[-1].receivedGift,undefined)
+      continue
+    }
     // Wait for an actual invitation while the author still has work to give.
     // Exact clock times depend on the day's plans and the berth they chose.
     while (w.min<20*day && !(w.me.appointments.length && w.people[0].bag.some(i=>i.kind==='work'&&i.maker===0))) {

@@ -1,5 +1,6 @@
 import { createWorld, advance, act, PLACES, validStep } from './world.js'
 import { INTENTS } from './letters.js'
+import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
@@ -10,7 +11,7 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 export const FORMAT = 'self.checkpoint/session-1'
 // The container and simulation evolve independently. Change this identifier
 // when a new decision can reinterpret a previously successful intervention.
-export const RULES = 'isles-table-5'
+export const RULES = 'isles-encounters-6'
 // The unversioned client would treat a new "rules" field as corruption.
 // Keep every new write, including unfinished drafts, out of its namespace.
 export const PREFIX = 'self.checkpoint.v2.'
@@ -46,6 +47,7 @@ const allowed = new Set([
   'give',
   'make',
   'post',
+  'readPage',
   'seek',
 ])
 const recordKeys = [
@@ -62,7 +64,7 @@ const recordKeys = [
   'markers',
   'pencil',
 ]
-const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z']
+const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z', 'beacon']
 
 export function minutesAt(record, now = Date.now()) {
   requireThat(safeTime(now), '请检查设备时间。')
@@ -103,6 +105,9 @@ function checkAction(a, count) {
   }
   requireThat(obj(a) && Object.hasOwn(a, 'type') && allowed.has(a.type), '存档中有不认识的操作。')
   requireThat(Object.keys(a).every((k) => actionKeys.includes(k)))
+  if ('beacon' in a) requireThat(a.type === 'post' && typeof a.beacon === 'boolean')
+  if (a.type === 'readPage')
+    requireThat(Number.isSafeInteger(a.item) && a.item > 0 && Object.keys(a).length === 2)
   if (a.type === 'stepAway') requireThat(validStep(a) && Object.keys(a).length === 3)
   else requireThat(!('x' in a || 'z' in a))
   if ('target' in a) requireThat(Number.isInteger(a.target) && a.target >= 0 && a.target < count)
@@ -230,7 +235,7 @@ export function holdPencil(record, w, turn, strokes) {
 
 // Deliberately outside the timeline of player actions. A bookmark can
 // change the order of the viewer's choices, never a character's memory.
-export function markFrame(record, owner, id) {
+export function markFrame(record, owner, id, w) {
   sameRules(record)
   requireThat(Number.isInteger(owner) && owner >= 0 && owner < record.draft.count)
   requireThat(id === null || (Number.isSafeInteger(id) && id > 0))
@@ -244,6 +249,7 @@ export function markFrame(record, owner, id) {
     last: Number.MAX_SAFE_INTEGER,
   }).length
   requireThat(length < MAX_TEXT, '记录空间不足，尚未放入书签。')
+  requireThat(!w || setFilmMark(w, owner, id), '已无法回到这段片段。')
   record.markers = markers
   sizes.delete(record)
 }
@@ -287,6 +293,7 @@ export function intervene(record, w, action) {
 
 export async function restore(record, now = Date.now(), yieldFrame = async () => {}) {
   const w = baseWorld(record)
+  if (record.markers) beginFilmMarks(w, record.markers, record.min)
   const target = minutesAt(record, now)
   let started = performance.now()
   for (let i = 0; i <= record.log.length; i++) {
@@ -308,6 +315,7 @@ export async function restore(record, now = Date.now(), yieldFrame = async () =>
       requireThat(act(w, action).ok, '行动记录与世界不一致。已停止读取，原档未变。')
     }
   }
+  if (record.markers) record.markers = finishFilmMarks(w)
   return w
 }
 

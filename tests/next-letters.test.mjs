@@ -132,8 +132,9 @@ test('命令不能改动收信人的计划。收信人表明想独处后，可�
 test('私信只回忆共同的标题，不透露私密解释。通信双方以外的人看不到原文、意图和回信', () => {
   const memories = [{ date: '2010-01-02', title: '绿色玻璃珠', meaning: '书架里那张秘密地图' }]
   const w = meet(42, { traits: { ...traits, empathy: 100 }, interests: ['绘画'], memories })
+  const trust = w.people[0].relationships[-1].trust
   perform(w, 'give', { target: 0, item: w.me.bag[0].id })
-  assert.ok(w.people[0].relationships[-1].trust > 50)
+  assert.equal(w.people[0].relationships[-1].trust, trust)
   write(w, '记得我们在风里玩过的游戏吗？', 'memory')
   const [answer] = incoming(w)
   const letter = sceneAt(w, answer.cause)

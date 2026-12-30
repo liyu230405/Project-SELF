@@ -1,6 +1,7 @@
 import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar } from './origin.js'
 import { markFrame } from './vault.js'
+import { savedFilmMark } from './film-marks.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
@@ -46,7 +47,9 @@ export function programme(w, owner, marker = null) {
   const after = marker == null ? [] : shots.filter((s) => s.id > marker)
   const paper = shots.filter((s) => s.kind === 'postcard')
   const conversations = conversationsWith(shots, owner)
-  return { owner, shots, days, works, featured, origin, after, marker, paper, conversations }
+  const bookmarked =
+    marker == null ? null : (shots.find((s) => s.id === marker) ?? savedFilmMark(w, owner, marker))
+  return { owner, shots, days, works, featured, origin, after, marker, paper, conversations, bookmarked }
 }
 
 export function createCinema(w, record, { show, save, stamp }) {
@@ -131,7 +134,7 @@ export function createCinema(w, record, { show, save, stamp }) {
           : '<p>上回看到的地方还没有新片段。</p>'
       }
       <div class="spread">
-        ${page.shots.some((s) => s.id === marker) ? link('filmPast', '回到书签', 'bookmark') : `<small>书签处的画面已不在留存范围。</small>`}
+        ${page.bookmarked ? link('filmPast', '回到书签', 'bookmark') : `<small>找不到当时的画面了。</small>`}
         ${link('filmUnmark', '取下', 'close', id)}
       </div></div>`
       : ''
@@ -282,7 +285,7 @@ export function createCinema(w, record, { show, save, stamp }) {
     show(null)
   }
   function marker(owner, id) {
-    markFrame(record, owner, id)
+    markFrame(record, owner, id, w)
     const saved = save()
     notify(
       saved
@@ -291,6 +294,27 @@ export function createCinema(w, record, { show, save, stamp }) {
           : '已取下书签。'
         : '书签暂存于本次游戏，记得导出备份。',
     )
+  }
+  function changeMark(owner, next, fromIndex = false, confirmed = false) {
+    const previous = at(owner)
+    const old = previous && savedFilmMark(w, owner, previous)
+    const onlyCopy = old && !reels(w, owner).some((s) => s.id === previous)
+    if (onlyCopy && !confirmed) {
+      const action = fromIndex ? 'filmForget' : 'filmReplace'
+      dialog(
+        next ? '移动书签？' : '取下书签？',
+        `<p>「${e(caption(old))}」只留在这枚书签里。取下后就看不到那一幕了。</p>`,
+        (fromIndex ? link('filmIndex', '保留', 'left', owner) : link('resumeFilm', '保留', 'left')) +
+          btn(action, next ? '移到这一幕' : '仍然取下', 'bookmark', 'secondary', owner),
+      )
+      return
+    }
+    marker(owner, next)
+    const lostCurrent = onlyCopy && current?.id === previous && session?.owner === owner
+    if (lostCurrent) exit()
+    if (fromIndex || lostCurrent) return index(owner)
+    closeDialog()
+    showFrame()
   }
   function command(a, v) {
     const id = Number(v)
@@ -349,23 +373,22 @@ export function createCinema(w, record, { show, save, stamp }) {
       case 'filmAfter':
         launch(page.owner, page.after, 0, '上次放下书签之后')
         break
-      case 'filmPast':
-        launch(
-          page.owner,
-          page.shots,
-          page.shots.findIndex((s) => s.id === page.marker),
-        )
+      case 'filmPast': {
+        const position = page.shots.indexOf(page.bookmarked)
+        if (position >= 0) launch(page.owner, page.shots, position)
+        else if (page.bookmarked) launch(page.owner, [page.bookmarked], 0, '书签里的那一刻')
         break
+      }
+      case 'filmReplace':
       case 'filmMark': {
         pause()
         const { owner } = session
-        marker(owner, at(owner) === current.id ? null : current.id)
-        showFrame()
+        changeMark(owner, at(owner) === current.id ? null : current.id, false, a === 'filmReplace')
         break
       }
+      case 'filmForget':
       case 'filmUnmark':
-        marker(id, null)
-        index(id)
+        changeMark(id, null, true, a === 'filmForget')
         break
       case 'filmRun': {
         if (session.auto) pause()

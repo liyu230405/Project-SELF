@@ -1,5 +1,6 @@
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
+import { localPages, rereadPage } from './bulletin.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
@@ -17,13 +18,13 @@ const tab = (a, label, icon, shortcut, v = '') =>
 const select = (id, values, current) =>
   `<select id="${id}">${values.map((name) => `<option ${current === name ? 'selected' : ''}>${e(name)}</option>`).join('')}</select>`
 const caption = {
-  码头: '小船系在栈桥旁。可以查阅留言册，也可以把船划去别的岛。',
+  码头: '小船系在栈桥旁。可以查阅本岛的留言册，也可以乘船去别的岛。',
   住处: '推门回到自己的住处，翻翻一起出发的那份记忆。',
   海边: '沿着潮线走，有时会捡到光滑的白贝壳。',
   菜园: '一畦湿润的泥土，等一场新雨。',
   图书馆: '空白的卡片，刚好可以记一点今天的事。',
   工坊: '窗边的木屑还带着松香。',
-  电台: '有人路过电台，就可能听见你留在这里的话。',
+  电台: '本岛的街巷和其他岛的电台，偶尔会响起你留下的话。',
   面包店: '烤炉边备好了面粉，今天想试试什么？',
   潮汐站: '展开记录纸，看看潮水从哪里来。',
   灯塔: '窗外是整片海。转过身，可以把此刻留在相纸上。',
@@ -295,11 +296,49 @@ export function openIsland(app, record, w, api) {
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? almanacRow() : ''}
+      ${['码头', '图书馆'].includes(me.place) ? row('pages', '翻翻本岛留言册', localPages(w).length + ' 页公开的制作笔记', 'book') : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty('今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
+  }
+  function browse() {
+    const pages = localPages(w)
+    dialog(
+      me.island + '的留言册',
+      '<p>这座岛上有人完成了作品，愿意分享的几步做法就留在这里。读过的会记在手记里。</p>' +
+        (pages
+          .map((n) =>
+            row(
+              'readPage',
+              '《' + n.title + '》',
+              n.by + ' · ' + stamp(n.at) + (n.read ? ' · 已读' : ''),
+              'book',
+              n.id,
+            ),
+          )
+          .join('') || empty('翻过扉页，后面还没有人写字。')),
+      link('here', '合上留言册', 'left'),
+    )
+  }
+  function readPage(id) {
+    tick()
+    let page = rereadPage(w, id)
+    if (!page) {
+      const result = perform({ type: 'readPage', item: id }, true)
+      if (!result.ok) {
+        notify(result.message)
+        return browse()
+      }
+      page = rereadPage(w, id)
+    }
+    if (!page) return browse()
+    dialog(
+      '《' + page.title + '》',
+      `<article class="print"><small>${stamp(page.at)} · ${e(page.by)}</small><p>${e(page.excerpt)}</p></article>`,
+      link('pages', '翻看其他页', 'left') + btn('diary', '我的手记', 'book', 'secondary'),
+    )
   }
   function bag() {
     dialog(
@@ -467,7 +506,9 @@ export function openIsland(app, record, w, api) {
       <textarea id="letter" rows="5" maxlength="500" placeholder="${broadcast ? '此时此刻，你想说点什么？' : '见字如面。'}"></textarea></label>
       ${
         broadcast
-          ? ''
+          ? `<label class="field letter-intent"><b>播出后</b>
+            <select id="beacon"><option value="no">只播出这段话</option><option value="yes">附上来这座电台的路线</option></select></label>
+            <small>听众自己决定来不来。附路线不会约定见面。</small>`
           : `<label class="field letter-intent"><b>想明确告诉他什么？</b>
         <select id="intent"><option value="">只寄原文</option>
         ${Object.entries(INTENTS)
@@ -476,7 +517,7 @@ export function openIsland(app, record, w, api) {
         </select></label>
         <small>选择联络边界不会取消已有约定。需要见面，请单独发出邀约。</small>`
       }
-      <p class="quiet">这里只用本地规则理解有限的话题，回信来自预写语句。</p>`,
+      <p class="quiet">${broadcast ? '广播原文照播。只有你选择附上路线，它才会进入听众的出行考虑。' : '这里只用本地规则理解有限的话题，回信来自预写语句。'}</p>`,
       btn('send', broadcast ? '公开留言' : '寄出', 'mail', 'primary', id),
     )
     $('#letter').focus()
@@ -652,6 +693,10 @@ export function openIsland(app, record, w, api) {
       }
       case 'bag':
         return bag()
+      case 'pages':
+        return browse()
+      case 'readPage':
+        return readPage(id)
       case 'item':
         return item(id)
       case 'make':
@@ -692,7 +737,7 @@ export function openIsland(app, record, w, api) {
         const intent = $('#intent')?.value
         const result = perform(
           id < 0
-            ? { type: 'post', text }
+            ? { type: 'post', text, beacon: $('#beacon').value === 'yes' }
             : { type: 'write', target: id, text, ...(intent ? { intent } : {}) },
         )
         if (result.ok) {

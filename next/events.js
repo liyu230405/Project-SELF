@@ -1,3 +1,5 @@
+import { captureFilmMark } from './film-marks.js'
+
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
 export function roll(w, id, channel, time = w.min) {
@@ -100,6 +102,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
   if (options.thread) event.thread = { ...options.thread }
   w.events.unshift(event)
   if (w.events.length > 1400) {
+    captureFilmMark(w)
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
     else if (old.participants.includes(-1)) prepend(w.personal, old, 160)
@@ -118,13 +121,10 @@ export function remember(p, event, note = event.detail) {
 }
 
 function canSee(w, event, viewer) {
-  if (viewer === 'all' || event.participants.includes(viewer)) return true
-  if (event.visibility !== 'public') return false
-  const p = person(w, viewer)
-  if (!p || !p.visited.includes(event.island)) return false
-  return viewer === -1
-    ? w.me.known.includes(event.actor)
-    : !!p.relationships[event.actor]
+  // Radio, visits, bulletin pages and exhibits each record their own discovery.
+  // Publishing makes a page available. It is not evidence that a past visitor
+  // has read it, or that they heard every subsequent broadcast.
+  return viewer === 'all' || event.participants.includes(viewer)
 }
 
 function projectEvent(e, viewer, seen) {

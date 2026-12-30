@@ -3,6 +3,7 @@ import { PLACES, visibleEvents, weatherAt } from './world.js'
 import { e, ic, avatar } from './ui.js'
 import { inkArt } from './ink.js'
 import { pierPrint } from './postcards.js'
+import { filmFrame } from './film-marks.js'
 
 export const placeIcon = ['home', 'anchor', 'bag', 'sun', 'heart', 'pin', 'book', 'sound', 'compass', 'wave']
 export const siteIcon = (name) => placeIcon[PLACES.indexOf(name)] || 'pin'
@@ -44,37 +45,9 @@ export function playState(w, paused) {
 // This is a historical read model. Do not read or mutate current plans, live
 // whereabouts, knowledge, private reasons or persistent mail from this view.
 export function reels(w, id) {
-  const allowed = new Set([
-    'activity',
-    'project',
-    'opportunity',
-    'item',
-    'public',
-    'travel',
-    'social',
-    'rest',
-    'postcard',
-    'discovery',
-  ])
   return visibleEvents(w, 'all')
-    .filter(
-      (ev) =>
-        ev.shot &&
-        allowed.has(ev.kind) &&
-        (ev.actor === id ||
-          (['social', 'discovery', 'activity'].includes(ev.kind) && ev.shot.people.includes(id))),
-    )
-    .map((ev) => {
-      const { id, actor, at, detail, verb, place, island, kind, shot } = ev
-      const frame = { id, actor, at, detail: shot.summary ?? detail, verb, place, island, kind, shot }
-      if (ev.tableMoment) frame.tableMoment = ev.tableMoment
-      if (ev.recalledId != null) frame.recalledId = ev.recalledId
-      if (kind === 'postcard' && place === '码头') {
-        const issued = w.people[actor]?.card?.issued?.find((item) => item.edition === id)
-        if (issued) frame.print = picture(issued)
-      }
-      return frame
-    })
+    .map((ev) => filmFrame(w, id, ev))
+    .filter(Boolean)
 }
 
 export function watchState(w, event) {

@@ -2,6 +2,7 @@ import { DAY, clamp, dayOf, islandOf, midnight, pick, prepend, record, remember,
 import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
+import { rememberGiftUse } from './gifts.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -242,7 +243,11 @@ function publish(w, p, item, source) {
   const event = record(w, p.id, 'public', '留下制作笔记', detail, {
     public: true, cause: source, item: item.id, milestone: true, thread: workBeat(p, 'publish', item),
   })
-  prepend(w.notices, { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name }, 32)
+  const spec = practice(item.theme)
+  const excerpt = candid
+    ? '中途' + spec.snag + '。后来我' + spec.fix + '。'
+    : '开头我' + p.project.steps[0] + '。最后，' + spec.test + '。'
+  prepend(w.notices, { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name, excerpt }, 32)
 }
 
 function addressObstacle(w, p, spec) {
@@ -394,6 +399,7 @@ export function workOnProject(w, p) {
     addressObstacle(w, p, spec)
     return
   }
+  let supplied
   if (project.input == null) {
     let item = p.bag.find(i => i.kind === 'material' && i.theme === project.theme)
     if (!item) {
@@ -408,6 +414,7 @@ export function workOnProject(w, p) {
     }
     p.bag.splice(p.bag.indexOf(item), 1)
     project.input = item.id
+    if (item.giftFrom === -1) supplied = item
   }
   const t = p.traits
   const skill = p.skills[project.theme]
@@ -447,12 +454,13 @@ export function workOnProject(w, p) {
   const ideas = spec.ideas.includes(step)
   p.activity = step
   const verb = ideas ? '推敲方案' : spec.hands.includes(step) ? '动手试做' : '调整细节'
-  const prefix = before === 0 ? '《' + project.title + '》开工了。用上' + spec.material + '，'
+  const prefix = before === 0 ? '《' + project.title + '》开工了。用上' + (supplied ? w.me.name + '带来的' : '') + spec.material + '，'
     : before < project.target / 2 && project.progress >= project.target / 2 ? '《' + project.title + '》过半了。' : ''
   const e = record(w, p.id, 'project', verb, prefix + step + '。', {
-    cause: project.source, item: project.input, activity: p.activity,
+    cause: supplied?.giftEvent ?? project.source, item: project.input, activity: p.activity,
     thread: before === 0 ? workBeat(p, 'craft') : null,
   })
+  if (supplied) rememberGiftUse(w, p, supplied, e)
   project.source = e.id
 }
 
