@@ -1,5 +1,7 @@
 import { AXES, ITEMS, PROBES, assess, predict } from './identity.js'
 import { deriveHabits } from './habits.js'
+import { validateInk } from './ink.js'
+import { DEMO_INK } from './sketches.js'
 import { INTERESTS, OPPORTUNITIES, VALUES } from './world.js'
 
 export const COATS = ['#cf5528', '#458487', '#536797', '#f1ae38', '#8e687d', '#467053', '#d7cab3', '#373952']
@@ -41,6 +43,7 @@ export function blank(now = Date.now()) {
     answers: {},
     overrides: {},
     probes: {},
+    ink: [],
     count: 3,
     custom: false,
     branches: ALIASES.map((name, i) => ({ name, island: ISLANDS[i + 1], opportunity: OPPORTUNITIES[i] })),
@@ -50,6 +53,7 @@ export function blank(now = Date.now()) {
 export function sample() {
   const a = blank()
   a.name = '小满'
+  a.ink = structuredClone(DEMO_INK)
   a.startMinute = 8 * 60 + 20
   a.interests = ['绘画', '阅读', '航海']
   a.values = ['自由', '好奇', '亲密']
@@ -129,6 +133,7 @@ export function checkDraft(a, final = false, latest = dateString()) {
       'answers',
       'overrides',
       'probes',
+      'ink',
       'count',
       'custom',
       'branches',
@@ -144,6 +149,7 @@ export function checkDraft(a, final = false, latest = dateString()) {
       COATS.includes(l.coat),
   )
   requireThat(validAnswers(a.answers, ITEMS) && validAnswers(a.probes, PROBES))
+  requireThat(!Object.hasOwn(a, 'ink') || validateInk(a.ink), '请核对出发日的明信片，最多留八笔。')
   requireThat(
     isObj(a.overrides) &&
       Object.entries(a.overrides).every(([k, v]) => AXES.some((x) => x.id === k) && int(v, 0, 100)),
@@ -267,6 +273,7 @@ export function seal(draft, seed, latest = dateString()) {
     values: a.values,
     interests: a.interests,
     habits: deriveHabits(a, report),
+    ink: a.ink ?? [],
     traits,
     type,
   }

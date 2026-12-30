@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Model, TAU, clamp, randomSource } from './scenery-kit.js'
+import { pierPost } from './scenery-post.js'
 import {
   sites,
   paletteFor,
@@ -573,8 +574,9 @@ export function islandScene(seed, material, time, night, dusk, software = false,
   const furniture = new Model(),
     rocks = new Model()
   const rain = drizzle(time)
+  const post = pierPost(material)
   rain.visible = false
-  group.add(ground, ocean(time, night, dusk, random, weather), pier(material), rain)
+  group.add(ground, ocean(time, night, dusk, random, weather), pier(material), post.frame, rain)
   for (const s of sites) {
     if (!s.w) continue
     const mesh = villageModel(s, palette, material)
@@ -766,5 +768,13 @@ export function islandScene(seed, material, time, night, dusk, software = false,
       mesh.rotation.z = 0.23 * Math.sin(a * 3)
     }
   }
-  return { group, rain, buildings, occluders: [...buildings, ...trees, ...props], obstacles, animate }
+  return {
+    group,
+    rain,
+    post,
+    buildings,
+    occluders: [...buildings, ...trees, ...props, post.frame],
+    obstacles,
+    animate,
+  }
 }

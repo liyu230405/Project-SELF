@@ -98,7 +98,7 @@ function library() {
       return `<div class="library-row"><span>其他版本 · 仅可备份原文</span>
       ${tool('exportLegacy', '备份原文', 'save', r.id)}</div>`
     if (r.draft)
-      return `<div class="library-row">${row('copyOldDraft', r.draft, '早期捏人草稿 · 只读原件', 'pen')}
+      return `<div class="library-row">${row('copyOldDraft', r.draft, '早期捏人草稿 · 只读原件', 'pen', r.id)}
       ${tool('exportLegacy', '备份原文', 'save', r.id)}</div>`
     return `<div class="library-row">${row('historical', r.name, r.date + ' · 其他版本 · 查看起点', 'book', r.id)}
               ${tool('exportArchive', '导出原档', 'save', r.id)}</div>`
@@ -135,12 +135,16 @@ function help() {
     `<p>你是岛上的 Myself。还有几位自己，带着相同的过去，在别处开始了新生活。你们能互相影响，各自决定要过怎样的日子。</p>
     <h3>捏人 · 出发前</h3>
     <p>选定 Checkpoint，记录截至那天的习惯、看重的事和经历。可做 56 道原创情境题，对照 8 道盲测，亲手校准。无需填满，随时可以回来看草稿。</p>
+    <h3>候船室的明信片</h3>
+    <p>开船前可以画几笔，也可以留白。上岛后在背包里翻开纸袋，给自己的原件添几笔，或在自己岛的码头夹一份摹本。别人也许会带走一张，甚至借用你画里的一种颜色。</p>
+    <p>去别的岛时，看看码头的小画板。把摹本放到光下，找找你们共同的笔迹。画只在这份游戏内流转。用键盘时，聚焦画纸后按空格落笔，方向键作画，再按空格收笔。</p>
     <h3>认识彼此</h3>
     <p>出发后真实一分钟就是岛上一分钟。点地面或按 WASD 走路，按 F 与身旁的人和物互动。也可以按 G 选地点，乘船去别处，看留言、写信、送礼或邀约。</p>
     <p>按 Q、E 旋转视角，用滚轮缩放，按空格回正。按 M 看海图，按 P 回看人生，按 Esc 返回。</p>
     <p>片段是给玩家看的。Myself 不会因此得到地址、联络权或别人的记忆。关掉游戏后，他们的日子照样过，回来时才按实际经过的时间补算。</p>
     <h3>离线与隐私</h3>
     <p>不联网，不需要真实姓名。资料和导出的 JSON 都是明文。请不要向他人发送私人存档。换设备、清理浏览器或移动文件前请导出。建议只开一个窗口。</p>
+    <p>内测期间请连同存档保留当时的游戏文件。遇到不同的生活规则，原档可用原版本继续。本版只取共同起点，另开一份生活。</p>
     <p>SELF 使用原创偏好题和本地角色规则。结果用于游戏，不是人格诊断，也不代表现实中的预测。</p>`,
     btn('close', '知道了', 'check', 'primary'),
   )
@@ -362,7 +366,7 @@ async function command(a, v, node) {
       return offerDownload(db.legacyText(v))
     case 'copyOldDraft': {
       if (db.readDraft()) return notify('当前还有一份捏人草稿。完成后再来取这份早期草稿。')
-      const { data } = db.oldDraft()
+      const { data } = db.oldDraft(v)
       return confirmation(
         '用这份草稿捏人？',
         '<p>将在本版建立副本。原草稿仍保留在早期版本。</p>',

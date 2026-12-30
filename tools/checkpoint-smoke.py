@@ -16,7 +16,7 @@ SITE = "http://127.0.0.1:4730/"
 NEXT = SITE + "CHECKPOINT.html"
 ALPHA = SITE + "SELF.html"
 SLOT = "self.checkpoint.v2.voyage."
-DRAFT = "self.checkpoint.v2.draft"
+DRAFT = "self.checkpoint.v3.draft"
 LEGACY = "self.archipelago.v4.1.local"
 EPOCH = 1798617600  # A fixed wall clock. Time in the game should start on the chosen date.
 
@@ -139,6 +139,16 @@ def custom(game):
     expect(p.locator("#notice")).to_contain_text("不同的名字")
     game.field("branches.1.island").fill("篱下")
     click("forward")
+    board = p.locator("#departure-paper .ink-board")
+    expect(board).to_be_visible()
+    board.focus()
+    for key in ("Space", "ArrowRight", "ArrowUp", "Space"):
+        board.press(key)
+    expect(p.locator(".ink-count")).to_contain_text("1 / 8")
+    click("chapter", 5)
+    click("forward")
+    expect(p.locator(".ink-count")).to_contain_text("1 / 8")
+    click("forward")
     expect(game.modal.locator(".launch-list li")).to_have_count(8)
     expect(game.modal.locator(".launch-list")).to_contain_text("工坊留有待修的小船")
     click("confirm")
@@ -146,6 +156,7 @@ def custom(game):
     check(game.raw(DRAFT) is None, "Departed draft was not cleared")
     record = next(r for r in game.records() if r["draft"]["name"] == "江<&>棠")
     draft = record["draft"]
+    check(len(draft["ink"]) == 1 and len(draft["ink"][0]["points"]) > 1, "Departure ink lost")
     check(len(draft["answers"]) == 56 and len(draft["probes"]) == 8, "Missing choices")
     check(draft["memories"][0]["shift"] == 15 and draft["overrides"]["social"] == 100, "Calibration lost")
     click("cinema")
@@ -312,6 +323,89 @@ def recovery(game):
     check(game.raw(key) == "changed-in-another-window", "Concurrent repair overwritten")
 
 
+def drawing(game):
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("cardDesk")
+    click("cardPencil")
+    click("cardTurn")
+    box = p.locator("#card-draw .ink-board").bounding_box()
+    x, y = box["x"], box["y"]
+    p.mouse.move(x+72, y+110)
+    p.mouse.down()
+    p.mouse.move(x+145, y+98, steps=10)
+    p.mouse.move(x+226, y+110, steps=10)
+    p.mouse.up()
+    p.locator(".ink-undo").click()
+    expect(p.locator('[data-a="cardProof"]')).to_be_disabled()
+    p.locator(".ink-redo").click()
+    check(game.records()[0]["pencil"]["turn"], "Paper orientation lost")
+    click("close")
+    click("gameMenu")
+    click("leave")
+    click("resume")
+    click("bag")
+    click("cardDesk")
+    click("cardPencil")
+    expect(p.locator(".ink-count")).to_contain_text("1 / 24")
+    check(not game.records()[0]["log"], "An uncommitted sketch changed an original")
+    click("cardProof")
+    click("cardRevise")
+    click("cardProof")
+    click("cardCommit")
+    click("cardPublish")
+    p.fill("#print-title", "一弯<眉>")
+    click("cardIssue")
+    expect(game.modal).to_contain_text("一弯<眉>")
+    expect(p.locator("dialog 眉")).to_have_count(0)
+    click("cardWithdraw")
+    click("cardPublish")
+    click("cardIssue")
+    click("close")
+    click("gameMenu")
+    click("leave")
+    before = game.records()[0]
+    check("pencil" not in before, "Committed sketch still marked as pending")
+    check([e["action"]["type"] for e in before["log"]] ==
+          ["drawCard", "issueCard", "pullCard", "issueCard"], "Wrong edition history")
+    p.clock.set_fixed_time(EPOCH + 86400)
+    click("resume")
+    click("cinema")
+    click("filmIndex", 2)
+    click("filmPaper")
+    click("newer")
+    expect(p.locator(".still-print svg")).to_be_visible()
+    click("returnHere")
+    click("bag")
+    click("cardDesk")
+    expect(game.modal.locator('[data-a="myPrint"]')).to_have_count(0)
+    click("close")
+    check(game.records()[0]["log"] == before["log"], "Watching issued a print or an action")
+    click("cross")
+    click("sail", 3)
+    click("here")
+    click("pierBoard")
+    click("cardTake")
+    click("cardCompare")
+    p.locator(".ink-stack").click()
+    expect(p.locator(".ink-help")).to_contain_text("相同的 1 笔")
+    p.locator("#rotate-light").click()
+    expect(p.locator("#rotate-light")).to_have_text("对齐底稿")
+    click("close")
+    click("contacts")
+    expect(game.modal).to_contain_text("没有通信地址")
+    click("close")
+    click("gameMenu")
+    click("leave")
+    click("resume")
+    click("here")
+    click("pierBoard")
+    expect(game.modal.locator('[data-a="cardTake"]')).to_have_count(0)
+    expect(game.modal).to_contain_text("纸袋里也有一份")
+    check(game.records()[0]["log"][-1]["action"]["type"] == "copyCard", "Held impression lost")
+
+
 def historical(game):
     p, click = game.page, game.click
     click("sample")
@@ -399,6 +493,9 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 390, 844) as game:
+                        drawing(game)
+                        print("✓ sealed line, editable sketch, two issues, film, in-person copy, overlay and reload")
                     with isolated(browser, 390, 844) as game:
                         historical(game)
                         print("✓ versioned rules, read-only origin, independent copies of older drafts and saves")

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { AXES, ITEMS, PROBES, assess, predict } from '../next/identity.js'
 import { blank, calendar, checkDraft, dateString, portrait, seal, validDate } from '../next/origin.js'
 import {
-  FORMAT, MAX_TEXT, PREFIX, RULES, archivedOrigin, baseWorld, intervene, minutesAt, pack, parseRecord, restore, startRecord, vault,
+  FORMAT, MAX_TEXT, PREFIX, DRAFT, RULES, archivedOrigin, baseWorld, intervene, minutesAt, pack, parseRecord, restore, startRecord, vault,
 } from '../next/vault.js'
 import { OPPORTUNITIES, advance } from '../next/world.js'
 
@@ -549,7 +549,7 @@ test('仅能备份或清理当前仍损坏的条目。原文变化、窗口已�
   const r = session()
   db.write(r, baseWorld(r), epoch)
   db.saveDraft(draft(), null)
-  for (const [id, key] of [['draft', PREFIX + 'draft'], [r.id, PREFIX + 'voyage.' + r.id]]) {
+  for (const [id, key] of [['draft', DRAFT], [r.id, PREFIX + 'voyage.' + r.id]]) {
     const valid = storage.getItem(key)
     assert.throws(() => db.backupBad(id))
     assert.throws(() => db.discardBad(id, valid))

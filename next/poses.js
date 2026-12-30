@@ -7,6 +7,10 @@ export function poseFor(activity = '', place = '', verb = '') {
   // Exhibition and project titles may themselves contain action words.
   if (/^(打开|制作|收回|收好|留下第一件展品)/.test(activity)) return 'idle'
   if (place === '住处' && /^(起床|拉开窗帘)$/.test(activity)) return 'wake'
+  if (activity === '在明信片上画画') return 'drawCard'
+  if (activity === '翻看明信片') return 'viewCard'
+  if (place === '码头' && activity === '夹好明信片') return 'pinCard'
+  if (place === '码头' && activity === '收起明信片') return 'pullCard'
   if (/^记下.+计划$/.test(activity)) return 'write'
   if (/^吃(早|午|晚)?饭$|^吃(早|午|晚)餐$/.test(activity)) return 'eat'
   if (/^等.+来见面$|等一位朋友|在岸边等雾散/.test(activity)) return 'wait'

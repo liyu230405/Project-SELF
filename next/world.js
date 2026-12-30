@@ -7,6 +7,8 @@ import {
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
 import { stepOuting } from './visits.js'
+import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
+import { decideCard, noticePrint } from './sketch-life.js'
 import { workBeat } from './threads.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { bookingFit, bookingStyle, trouble, visitGallery } from './companions.js'
@@ -61,7 +63,8 @@ export function createWorld(checkpoint, starts, seed = 42) {
     },
     people: entries.map((s, id) => newSelf(cp, s, id)),
   }
-  storeItem(w.me, newItem(w, w.me, 'work', '绘画', '手绘的出发日明信片'))
+  if (cp.ink) handOut(w)
+  storeItem(w.me, newItem(w, w.me, 'work', '绘画', '印着港口风景的书签'))
   record(w, -1, 'travel', '抵达码头', '把出发日的明信片收进口袋。海图上标着' + entries.length + '座别的岛，暂时还没有谁的地址。')
   for (const p of w.people) {
     p.chronotype = Math.floor(roll(w, p.id, 1) * 81) - 40
@@ -472,6 +475,7 @@ function dueAppointment(w, date) {
 
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
+  if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
   if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
   if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
   switch (a.type) {
@@ -725,7 +729,7 @@ function decide(w, p) {
     }
     duration = 18
   } else if (inTransit) {
-    duration = stepOuting(w, p, { weatherAt, keepPromise })
+    duration = stepOuting(w, p, { weatherAt, keepPromise, onPier:noticePrint })
   } else if (p.location !== p.island) {
     goHome(w, p)
     duration = 25
@@ -736,7 +740,9 @@ function decide(w, p) {
     const t = p.traits
     const desire = (day.weekend ? 0.16 : 0.25) + t.persistence * 0.0022 + t.order * 0.001 + p.mood * 0.001 +
       valueWeight(p, '成就') * 0.09 + valueWeight(p, '创造') * 0.07 - day.work * 0.052
-    if (p.energy >= 29 && p.series && w.min >= p.series.nextAt &&
+    const sketch = decideCard(w,p)
+    if (sketch) duration = sketch
+    else if (p.energy >= 29 && p.series && w.min >= p.series.nextAt &&
       roll(w, p.id, 524) < 0.25 + t.order * 0.003 + t.persistence * 0.002) {
       workOnDisplay(w, p)
       duration += 22

@@ -60,7 +60,7 @@ function retainStep(w, event) {
 
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
-  return [w.personal, w.milestones, w.origins, ...stories]
+  return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], ...stories]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -85,6 +85,9 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
     else if (old.participants.includes(-1)) prepend(w.personal, old, 160)
+    // At most two autonomous editions, choices to share or withdraw, and
+    // one borrowed color per author. Other arrivals cannot age them out.
+    else if (old.kind === 'postcard' && old.milestone) prepend(w.cardArchive ??= [], old, 64)
     else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
   }

@@ -1,4 +1,5 @@
 import { createCinema } from './cinema.js'
+import { createPostOffice } from './post-office.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
@@ -128,7 +129,7 @@ export function openIsland(app, record, w, api) {
       notify('收到一条新消息，去「来往」看看。')
     refresh()
   }
-  function perform(action) {
+  function perform(action, quiet = false) {
     tick()
     const result = intervene(record, w, action)
     if (result.ok) {
@@ -137,7 +138,7 @@ export function openIsland(app, record, w, api) {
       $('#first-steps').replaceChildren()
       refresh()
     }
-    if (result.message) notify(result.message)
+    if (result.message && !quiet) notify(result.message)
     return result
   }
   const selected = (place) => {
@@ -164,6 +165,7 @@ export function openIsland(app, record, w, api) {
         return
       }
     } else updateHUD()
+    if (meta.card && place === '码头' && atSite()) return office.pier()
     if (focus !== null) {
       if (here().some((p) => p.id === focus)) person(focus)
       else notify('走近时，对方已经离开了。')
@@ -291,7 +293,7 @@ export function openIsland(app, record, w, api) {
       ${atOpenDay(w) ? row('openDays', '开放日 · ' + openDay(w).activity, '今天 ' + hours(openDay(w)), 'calendar') : ''}
       ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
-      ${me.place === '码头' ? row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
+      ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? almanacRow() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
@@ -302,7 +304,7 @@ export function openIsland(app, record, w, api) {
   function bag() {
     dialog(
       '我的背包',
-      `<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
+      `${office.bagLink()}<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
         me.bag
           .map((item) =>
             row(
@@ -522,6 +524,17 @@ export function openIsland(app, record, w, api) {
       btn('close', '继续生活', 'right', 'primary'),
     )
   }
+  const office = createPostOffice(w, record, {
+    perform,
+    stamp,
+    atSite,
+    save() {
+      pendingSave = true
+      const ok = persist()
+      updateHUD()
+      return ok
+    },
+  })
   const cinema = createCinema(w, record, {
     stamp,
     save() {
@@ -553,8 +566,9 @@ export function openIsland(app, record, w, api) {
       controls = count ? link('contacts', '查看来信', 'mail') : link('cinema', '看一段生活', 'film')
     } else if (!record.log.length && w.min <= 1) {
       title = '你好，' + cp.name
-      body = '你独自抵达了' + me.island + '。另有 ' + w.people.length + ' 位自己，也在别处开始今天。'
-      controls = link('here', '看看码头', 'anchor') + link('cinema', '他们在做什么？', 'film')
+      body =
+        '你独自抵达了' + me.island + '。另外 ' + w.people.length + ' 个自己，带着一样的明信片去了别的岛。'
+      controls = link('cardDesk', '翻开明信片', 'pen') + link('cinema', '看看他们', 'film')
     } else return
     $('#first-steps').innerHTML =
       `<article><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
@@ -585,7 +599,7 @@ export function openIsland(app, record, w, api) {
   function command(a, v) {
     const id = +v
     if (a === 'cinema') $('#first-steps').replaceChildren()
-    if (cinema.command(a, v) || playback) return
+    if (cinema.command(a, v) || playback || office.command(a, v)) return
     switch (a) {
       case 'dismiss':
         $('#first-steps').replaceChildren()
@@ -788,6 +802,7 @@ export function openIsland(app, record, w, api) {
       clearInterval(gameClock)
       clearTimeout(refreshToken)
       cinema.destroy()
+      office.destroy()
       observer.disconnect()
       scene.destroy()
     },

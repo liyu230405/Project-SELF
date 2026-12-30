@@ -21,13 +21,19 @@ function bench(m) {
     for (const z of [0.244, 0.684]) m.post(walnut, x, 0.575, z, 0.014, 0.014, 0.006, 6)
 }
 
-function writing(desk, part, paint) {
+function writing(desk, part, paint, postcard = false) {
   part(desk, 0, 0, 0, (m) => {
     bench(m)
     m.soft(teal, 0, 0.589, 0.424, 0.63, 0.045, 0.412)
     m.box(linen, 0, 0.617, 0.424, 0.591, 0.024, 0.383)
-    m.box(walnut, 0, 0.63, 0.424, 0.009, 0.006, 0.38)
-    if (paint) {
+    if (!postcard) m.box(walnut, 0, 0.63, 0.424, 0.009, 0.006, 0.38)
+    if (postcard) {
+      // The original is private. Show the act of drawing and the palette,
+      // never a made-up sketch or marks borrowed from a different edition.
+      m.soft(linen, 0.413, 0.59, 0.505, 0.159, 0.031, 0.335)
+      for (let i = 0; i < 4; i++)
+        m.post([red, brass, teal, ink][i], 0.41, 0.611, 0.388 + i * 0.079, 0.029, 0.029, 0.022, 10)
+    } else if (paint) {
       for (let i = 0; i < 6; i++)
         m.orb(
           i % 2 ? teal : 0x83b2b9,
@@ -49,9 +55,11 @@ function writing(desk, part, paint) {
     m.post(red, -0.44, 0.661, 0.56, 0.083, 0.067, 0.179)
     for (let i = -1; i <= 1; i++)
       m.post(i ? brass : teal, -0.434 + i * 0.041, 0.788, 0.56, 0.012, 0.012, 0.21, 6, 0, 0.09, -i * 0.19)
-    m.box(walnut, 0.421, 0.59, 0.54, 0.07, 0.023, 0.34, 0.29)
-    for (let i = 0; i < 4; i++)
-      m.box(linen, 0.39 + i * 0.018, 0.604, 0.444 + i * 0.051, 0.028, 0.004, 0.008, 0.29)
+    if (!postcard) {
+      m.box(walnut, 0.421, 0.59, 0.54, 0.07, 0.023, 0.34, 0.29)
+      for (let i = 0; i < 4; i++)
+        m.box(linen, 0.39 + i * 0.018, 0.604, 0.444 + i * 0.051, 0.028, 0.004, 0.008, 0.29)
+    }
   })
   const pencil = part(desk, 0, 0, 0, (m) => {
     m.post(paint ? teal : brass, 0, 0.158, 0, 0.015, 0.015, 0.241, 7)
@@ -61,12 +69,45 @@ function writing(desk, part, paint) {
   pencil.rotation.z = -0.47
   return (t, left, right, head) => {
     const stroke = Math.sin(7.94 * t) * 0.023
-    const x = 0.08 + 0.048 * Math.sin(2.9 * t) + stroke
+    const x = postcard ? 0.044 + 0.119 * Math.sin(t * 2.04) : 0.08 + 0.048 * Math.sin(2.9 * t) + stroke
     pencil.position.set(x, 0.634, 0.343 + 0.029 * Math.cos(2.8 * t) + stroke * 0.52)
     pencil.rotation.x = -0.137 + 0.105 * Math.sin(t * 3.91)
     right.set(x + 0.047, 0.703, pencil.position.z - 0.015)
     left.set(-0.203, 0.681, 0.302)
     head.rotation.set(0.224 + 0.032 * Math.sin(3 * t), 0.127 * Math.sin(t * 1.7), -0.087)
+  }
+}
+
+function holdCard(group, part, pose) {
+  const clip = pose === 'pinCard'
+  const pull = pose === 'pullCard'
+  // Only the paper back is seen here. A posted impression belongs to the
+  // board and is managed separately from the animated hands.
+  const card =
+    !clip &&
+    part(group, 0, 0.68, 0.35, (m) => {
+      m.box(linen, 0, 0, 0, 0.369, 0.231, 0.017)
+      m.box(walnut, 0, -0.112, 0, 0.369, 0.008, 0.018)
+    })
+  return (t, left, right, head) => {
+    if (clip || pull) {
+      const press = T.MathUtils.smoothstep(t, 0.1, 0.73)
+      const grip = pull ? 1 - press : press * (1 - T.MathUtils.smoothstep(t, 1.53, 2.33))
+      left.set(-0.17 - 0.023 * grip, 0.629 + grip * 0.371, 0.313 + grip * 0.083)
+      right.set(0.144, 0.652 + 0.043 * grip, 0.321)
+      head.rotation.set(0.078 - 0.178 * grip, -0.168 + 0.036 * Math.sin(t * 2.4), -0.076 * grip)
+      if (pull) {
+        card.position.set(-0.06 * grip, 0.68 + 0.199 * grip, 0.359 + 0.032 * grip)
+        card.rotation.set(0.267, 0.179 * grip, 0.162 * grip)
+      }
+      return
+    }
+    const tilt = 0.194 * Math.sin(t * 2.13)
+    card.position.y = 0.706 + 0.027 * Math.sin(t * 2.71)
+    card.rotation.set(0.379, tilt, tilt * 0.57)
+    left.set(-0.166, card.position.y - 0.043 - tilt * 0.1, 0.319 + tilt * 0.15)
+    right.set(0.162, card.position.y - 0.043 + tilt * 0.1, 0.319 - tilt * 0.15)
+    head.rotation.set(0.143 + 0.038 * Math.sin(t * 2.8), tilt * 0.54, -0.044)
   }
 }
 
@@ -315,6 +356,7 @@ export function actionRig(pose, root, part) {
   const make = {
     write: () => writing(props, part, false),
     paint: () => writing(props, part, true),
+    drawCard: () => writing(props, part, true, true),
     plane: () => carpentry(props, part, false),
     hammer: () => carpentry(props, part, true),
     read: () => reading(props, part),
@@ -326,6 +368,7 @@ export function actionRig(pose, root, part) {
     type: () => laptop(props, part),
   }
   let perform = make[pose]?.()
+  if (['pinCard', 'pullCard', 'viewCard'].includes(pose)) perform = holdCard(props, part, pose)
   if (['seeds', 'cards', 'carving', 'shavings'].includes(pose)) perform = inspect(props, part, pose)
   if (pose === 'timber') {
     const piece = part(props, 0, 0.638, 0.331, (m) => {

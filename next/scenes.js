@@ -1,6 +1,8 @@
 import { calendar } from './origin.js'
 import { PLACES, visibleEvents, weatherAt } from './world.js'
 import { e, ic, avatar } from './ui.js'
+import { inkArt } from './ink.js'
+import { pierPrint } from './postcards.js'
 
 export const placeIcon = ['home', 'anchor', 'bag', 'sun', 'heart', 'pin', 'book', 'sound', 'compass', 'wave']
 export const siteIcon = (name) => placeIcon[PLACES.indexOf(name)] || 'pin'
@@ -14,10 +16,14 @@ export function selfLook(w, id) {
 export function localPeople(w) {
   return w.people.filter((p) => p.location === w.me.island && p.place !== '住处')
 }
+function picture(print) {
+  return print ? { edition: print.edition, ink: structuredClone(print.ink) } : null
+}
 export function playState(w, paused) {
   return {
     mode: 'play',
     paused,
+    print: picture(pierPrint(w, w.me)),
     weather: weatherAt(w, w.me.island),
     seed: (w.seed + w.islands.indexOf(w.me.island) * 37) >>> 0,
     island: w.me.island,
@@ -47,17 +53,24 @@ export function reels(w, id) {
     'travel',
     'social',
     'rest',
+    'postcard',
+    'discovery',
   ])
   return visibleEvents(w, 'all')
     .filter(
       (ev) =>
         ev.shot &&
         allowed.has(ev.kind) &&
-        (ev.actor === id || (ev.kind === 'social' && ev.shot.people.includes(id))),
+        (ev.actor === id || (['social', 'discovery'].includes(ev.kind) && ev.shot.people.includes(id))),
     )
     .map((ev) => {
       const { id, actor, at, detail, verb, place, island, kind, shot } = ev
-      return { id, actor, at, detail, verb, place, island, kind, shot }
+      const frame = { id, actor, at, detail, verb, place, island, kind, shot }
+      if (kind === 'postcard' && place === '码头') {
+        const issued = w.people[actor]?.card?.issued?.find((item) => item.edition === id)
+        if (issued) frame.print = picture(issued)
+      }
+      return frame
     })
 }
 
@@ -73,6 +86,7 @@ export function watchState(w, event) {
   return {
     mode: 'watch',
     paused: false,
+    print: picture(event.print),
     direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
@@ -116,7 +130,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
         ui.innerHTML = `<div class="scene-still night">${ic('moon', 60)}<span>住处 · 灯已熄</span></div>`
         return
       }
-      ui.innerHTML = `<div class="scene-still">${state.people.map((p) => `<div class="portrait">${avatar(p.look)}</div>`).join('')}<span>${e(state.place)} · ${e(state.people[0]?.activity)}</span></div>`
+      ui.innerHTML = `<div class="scene-still">${state.print ? `<div class="still-print">${inkArt(state.print.ink)}</div>` : ''}${state.people.map((p) => `<div class="portrait">${avatar(p.look)}</div>`).join('')}<span>${e(state.place)} · ${e(state.people[0]?.activity)}</span></div>`
       return
     }
     ui.innerHTML = `<div class="chart">${mapInk}${PLACES.map((place, i) => {

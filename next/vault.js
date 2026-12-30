@@ -1,5 +1,6 @@
 import { createWorld, advance, act, PLACES, validStep } from './world.js'
 import { INTENTS } from './letters.js'
+import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -9,14 +10,14 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 export const FORMAT = 'self.checkpoint/session-1'
 // The container and simulation evolve independently. Change this identifier
 // when a new decision can reinterpret a previously successful intervention.
-export const RULES = 'isles-visits-3'
+export const RULES = 'isles-paper-4'
 // The unversioned client would treat a new "rules" field as corruption.
 // Keep every new write, including unfinished drafts, out of its namespace.
 export const PREFIX = 'self.checkpoint.v2.'
 const PREVIOUS = 'self.checkpoint.v1.'
 const PREVIOUS_SLOT = PREVIOUS + 'voyage.'
 const SLOT = PREFIX + 'voyage.'
-const DRAFT = PREFIX + 'draft'
+export const DRAFT = 'self.checkpoint.v3.draft'
 const MAX_LOG = 25000
 // String.length counts UTF-16 code units. A JSON file written by this app
 // needs at most three UTF-8 bytes per unit, even for non-BMP characters.
@@ -59,6 +60,7 @@ const recordKeys = [
   'draft',
   'log',
   'markers',
+  'pencil',
 ]
 const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z']
 
@@ -95,6 +97,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (CARD_ACTIONS.includes(a?.type)) {
+    requireThat(validCardAction(a), '明信片的笔迹或版次不完整。')
+    return
+  }
   requireThat(obj(a) && Object.hasOwn(a, 'type') && allowed.has(a.type), '存档中有不认识的操作。')
   requireThat(Object.keys(a).every((k) => actionKeys.includes(k)))
   if (a.type === 'stepAway') requireThat(validStep(a) && Object.keys(a).length === 3)
@@ -132,13 +138,28 @@ function checkRecord(r, now, creating = false) {
         r.markers.every((id) => id === null || (Number.isSafeInteger(id) && id > 0)),
     )
   }
-  let at = 0
+  let at = 0,
+    version = 0,
+    left = EXTRA_INK
   for (const entry of r.log) {
     requireThat(obj(entry) && Number.isSafeInteger(entry.min) && entry.min >= at && entry.min <= r.min)
     requireThat(Object.keys(entry).every((k) => k === 'min' || k === 'action'))
     checkAction(entry.action, r.draft.count)
+    if (entry.action.type === 'drawCard') {
+      requireThat(entry.action.version === version++, '原件的版次不符。')
+      left -= entry.action.strokes.length
+      requireThat(left >= 0, '原件的笔迹太多。')
+    }
     at = entry.min
   }
+  if ('pencil' in r)
+    requireThat(
+      r.pencil?.type === 'drawCard' &&
+        validCardAction(r.pencil) &&
+        r.pencil.version === version &&
+        r.pencil.strokes.length <= left,
+      '未落定的画稿与原件不符。',
+    )
 }
 
 function decode(text) {
@@ -183,9 +204,34 @@ export function baseWorld(record) {
 // pack() checks the exact serialized snapshot again before it can be written.
 const sizes = new WeakMap()
 
+// An unconfirmed pencil draft survives a reload but never enters the
+// intervention log or the world until its author explicitly commits it.
+export function holdPencil(record, w, turn, strokes) {
+  sameRules(record)
+  const c = w.me.card
+  if (Array.isArray(strokes) && strokes.length === 0) {
+    delete record.pencil
+    sizes.delete(record)
+    return
+  }
+  const pencil = { type: 'drawCard', version: c.version, turn, strokes: structuredClone(strokes) }
+  requireThat(validCardAction(pencil) && strokes.length <= c.left, '原件放不下这份草图。')
+  const length = JSON.stringify({
+    ...record,
+    pencil,
+    revision: record.id,
+    min: Number.MAX_SAFE_INTEGER,
+    last: Number.MAX_SAFE_INTEGER,
+  }).length
+  requireThat(length < MAX_TEXT, '行动记录空间不足，未保存这笔草稿。')
+  record.pencil = pencil
+  sizes.delete(record)
+}
+
 // Deliberately outside the timeline of player actions. A bookmark can
 // change the order of the viewer's choices, never a character's memory.
 export function markFrame(record, owner, id) {
+  sameRules(record)
   requireThat(Number.isInteger(owner) && owner >= 0 && owner < record.draft.count)
   requireThat(id === null || (Number.isSafeInteger(id) && id > 0))
   const markers = record.markers?.slice() ?? Array(record.draft.count).fill(null)
@@ -224,13 +270,15 @@ export function intervene(record, w, action) {
     '行动时间早于已记录的历史。',
   )
   const entry = { min: w.min, action: copy }
-  const length = sizeAfter(record, entry)
+  const drawing = action.type === 'drawCard' && record.pencil
+  const length = sizeAfter(drawing ? { ...record, pencil: undefined } : record, entry)
   requireThat(
     record.log.length < MAX_LOG && length < MAX_TEXT,
     '行动记录已满。这次没有行动，仍可导出已有记录。',
   )
   const result = act(w, copy)
   if (result.ok) {
+    if (drawing) delete record.pencil
     record.log.push(entry)
     sizes.set(record, { log: record.log, count: record.log.length, length })
   }
@@ -343,23 +391,29 @@ export function vault(storage) {
       requireThat(otherRules(ref, raw), '档案已更新，请重新打开。')
       return raw
     }
-    requireThat(typeof ref === 'string' && /^v1\.(?:draft|[a-f0-9]{24})$/.test(ref))
-    const key = ref === 'v1.draft' ? PREVIOUS + 'draft' : PREVIOUS_SLOT + ref.slice(3)
+    requireThat(typeof ref === 'string' && /^(?:v2\.draft|v1\.(?:draft|[a-f0-9]{24}))$/.test(ref))
+    const key =
+      ref === 'v2.draft'
+        ? PREFIX + 'draft'
+        : ref === 'v1.draft'
+          ? PREVIOUS + 'draft'
+          : PREVIOUS_SLOT + ref.slice(3)
     const text = storage.getItem(key)
     requireThat(text !== null, '原档已移走。')
     return text
   }
-  function oldDraft() {
-    return draftFrom(legacyText('v1.draft'))
+  function oldDraft(id = 'v1.draft') {
+    requireThat(id === 'v1.draft' || id === 'v2.draft')
+    return draftFrom(legacyText(id))
   }
   function list() {
     const out = []
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i)
-      if (k === PREVIOUS + 'draft') {
-        const row = { id: 'v1.draft', archived: true, last: 0 }
+      if (k === PREVIOUS + 'draft' || k === PREFIX + 'draft') {
+        const row = { id: k === PREVIOUS + 'draft' ? 'v1.draft' : 'v2.draft', archived: true, last: 0 }
         try {
-          row.draft = oldDraft().data.name || '未署名'
+          row.draft = oldDraft(row.id).data.name || '未署名'
         } catch {
           row.raw = true
         }

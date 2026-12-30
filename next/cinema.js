@@ -22,7 +22,8 @@ export function programme(w, owner, marker = null) {
     if (pick && !featured.includes(pick)) featured.push(pick)
   }
   const after = marker == null ? [] : shots.filter((s) => s.id > marker)
-  return { owner, shots, days, works, featured, origin, after, marker }
+  const paper = shots.filter((s) => s.kind === 'postcard')
+  return { owner, shots, days, works, featured, origin, after, marker, paper }
 }
 
 export function createCinema(w, record, { show, save, stamp }) {
@@ -86,7 +87,7 @@ export function createCinema(w, record, { show, save, stamp }) {
   function index(id, day = null) {
     pause()
     page = programme(w, id, at(id))
-    const { works, featured, origin, days, marker, after } = page
+    const { works, featured, origin, days, marker, after, paper } = page
     const dates = Array.from(days.keys()).reverse()
     const number = day ?? dates[0]
     const more = works.filter((w) => !featured.includes(w))
@@ -115,6 +116,7 @@ export function createCinema(w, record, { show, save, stamp }) {
       name(id) + '的生活',
       `${actions}${pin}
       <h3>一件事的后来</h3>
+      ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       <p class="quiet">近期可按日翻看，更久以前只保留选段。片段只记录发生过的动作。</p>`,
@@ -269,6 +271,9 @@ export function createCinema(w, record, { show, save, stamp }) {
       }
       case 'filmIndex':
         index(id)
+        break
+      case 'filmPaper':
+        launch(page.owner, page.paper, 0, '候船室的那张纸', true)
         break
       case 'filmFirst': {
         const i = page.shots.indexOf(page.origin)

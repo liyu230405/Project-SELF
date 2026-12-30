@@ -1,10 +1,11 @@
 import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
 import { deriveHabits, HABITS, habitSummary } from './habits.js'
+import { inkArt, mountInk } from './ink.js'
 import { INTERESTS, VALUES, OPPORTUNITIES } from './world.js'
 import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
 import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify } from './ui.js'
 
-const chapters = ['出发前的我', '往日与选择', '性格手记', '情境盲测', '核对自己', '分岔']
+const chapters = ['出发前的我', '往日与选择', '性格手记', '情境盲测', '核对自己', '分岔', '候船']
 const groups = [...new Set(ITEMS.map((q) => q.group))]
 const num = (n) => String(n).padStart(2, '0')
 const section = (name, text) => `<header class="section-name"><h1>${e(name)}</h1><p>${e(text)}</p></header>`
@@ -292,11 +293,23 @@ function branches(d) {
         <span>留待相遇的 ${d.count} 位自己<small>同一天，同一段过去。每个人都会在不同的地方靠岸。开船去发现他们，也可以先悄悄看看他们的生活。</small></span>
       </div>`
     }</div>
-    <p class="quiet">${ic('lock', 16)} 本机明文保存。封存时，只有这份档案被带入共同的过去。此后每个人分别记住自己的经历。</p>`
+    <p class="quiet">${ic('lock', 16)} 本机明文保存。到候船室，给出发日的自己留一张明信片。封存后每个人分别记住自己的经历。</p>`
   )
 }
 
+function waitingRoom(d) {
+  return `<article class="waiting-room">
+    <small>${ic('boat', 20)}${e(d.date)}　/　${hm(d.startMinute)}　·　候船室</small>
+    <h1>船还没开。</h1>
+    <p>窗台上有一盒铅笔，一张空白明信片。<br>我想，先在纸上画一道线。</p>
+    <div id="departure-paper"></div>
+    <p class="quiet">每位自己都会带着这张底稿登船。以后有人会接着画，有人会夹在码头给路过的人看。也可以空着出发。</p>
+  </article>`
+}
+
 export function openJournal(app, d, api) {
+  d.ink ??= []
+  let drawing
   let chapter = 0,
     normal = 0,
     probe = 0,
@@ -339,12 +352,16 @@ export function openJournal(app, d, api) {
         return review(d, true)
       case 5:
         return branches(d)
+      case 6:
+        return waitingRoom(d)
     }
   }
   function draw(stay = false) {
+    drawing?.destroy()
+    drawing = null
     const y = stay ? $('.chapter', root)?.scrollTop : 0
     const open = stay ? [...root.querySelectorAll('[data-axis][open]')].map((t) => t.dataset.axis) : []
-    const actions = ['写下经历', '开始答题', '进入盲测', '核对画像', '设定分岔', '封存并启程']
+    const actions = ['写下经历', '开始答题', '进入盲测', '核对画像', '设定分岔', '去候船室', '封存并启程']
     root.innerHTML = `<div class="journal-box">
       <aside><header>${brand}</header>
         <h2>捏人手记</h2>
@@ -363,7 +380,7 @@ export function openJournal(app, d, api) {
       <div class="journal-main">
         <header class="spread">
           ${link('exitDraft', '返回扉页', 'left')}
-          <small>CHECKPOINT　 /　${num(chapter + 1)} — 06</small>
+          <small>CHECKPOINT　 /　${num(chapter + 1)} — ${num(chapters.length)}</small>
           ${tool('help', '了解玩法与隐私', 'info')}
         </header>
         <div class="chapter" tabindex="-1">${view()}</div>
@@ -371,13 +388,25 @@ export function openJournal(app, d, api) {
           ${chapter === 0 ? link('why', '关于捏人', 'info') : link('chapter', '上一步', 'left', chapter - 1)}
           <div class="inline">
           ${chapter === 2 ? link('chapter', '直接核对', '', 4) : ''}
-          ${btn('forward', actions[chapter], chapter === 5 ? 'boat' : 'right', 'primary')}
+          ${btn('forward', actions[chapter], chapter === 6 ? 'boat' : 'right', 'primary')}
           </div>
         </footer>
       </div>
     </div>`
     for (const id of open) $('[data-axis="' + id + '"]', root)?.setAttribute('open', '')
     $('.chapter', root).scrollTop = y || 0
+    const current = $('[aria-current="step"]', root)
+    if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (chapter === 6) {
+      drawing = mountInk($('#departure-paper'), {
+        draft: d.ink,
+        onChange(strokes) {
+          d.ink = strokes
+          dirty = true
+          flush()
+        },
+      })
+    }
     status()
   }
   function go(n) {
@@ -395,19 +424,24 @@ export function openJournal(app, d, api) {
     }
     draw()
   }
-  function confirm() {
+  function checkDeparture() {
     try {
       checkDraft(d, true)
     } catch (err) {
       if (!d.name.trim() || !validDate(d.date)) go(0)
       else if (d.memories.some((m) => !m.title.trim() || !validDate(m.date) || m.date > d.date)) go(1)
-      else if (!d.custom) {
+      else {
         d.custom = true
-        draw(true)
+        if (chapter === 5) draw(true)
+        else go(5)
       }
       notify(err.message)
-      return
+      return false
     }
+    return true
+  }
+  function confirm() {
+    if (!checkDeparture()) return
     const report = portrait(d)
     const unfilled = report.axes.filter((x) => !x.answered && !x.corrected && !report.shifts[x.id]).length
     api.confirm(
@@ -417,6 +451,12 @@ export function openJournal(app, d, api) {
       <p>${e(d.date)} ${hm(d.startMinute)}<br>${report.answered} 道回答 · ${d.memories.length} 段经历<br>${d.count} 位自己与我同时出发</p>
     </div></div>
     <p class="launch-place">我将在 ${e(d.island)} 靠岸。</p>
+    <div class="launch-paper">
+      ${inkArt(d.ink)}
+      <span>${d.ink.length ? '出发前的 ' + d.ink.length + ' 笔' : '留白的明信片'}
+        <small>每个人都带走一张，以后可以独自续画，也可将摹本留在游戏里的码头。</small>
+      </span>
+    </div>
     ${
       d.custom
         ? '<ul class="launch-list">' +
@@ -482,7 +522,8 @@ export function openJournal(app, d, api) {
       case 'forward':
         if (!chapter && (!d.name.trim() || !validDate(d.date)))
           return notify('请先填写称呼，并选择不晚于今天的出发日。')
-        if (chapter === 5) return confirm()
+        if (chapter === 5 && !checkDeparture()) return
+        if (chapter === 6) return confirm()
         return go(chapter + 1)
       case 'jumpQ':
         if (chapter === 3) probe = +v
@@ -583,8 +624,12 @@ export function openJournal(app, d, api) {
   return {
     command,
     flush,
-    destroy: () => controller.abort(),
+    destroy() {
+      drawing?.destroy()
+      controller.abort()
+    },
     key(event) {
+      if (event.defaultPrevented || event.target.closest('.ink-widget')) return
       if (event.key === 'Escape') return command('exitDraft')
       if (chapter !== 2 && chapter !== 3) return
       if (event.repeat) return
