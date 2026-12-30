@@ -5,6 +5,7 @@ import { createSillRoom } from './sill-room.js'
 import { isPot } from './sill.js'
 import { createFairDesk } from './fair-desk.js'
 import { createFairAlbum } from './fair-album.js'
+import { createBreakRoom } from './break-room.js'
 import { fairDesk } from './fair.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
@@ -141,12 +142,16 @@ export function openIsland(app, record, w, api) {
   }
   function perform(action, quiet = false) {
     tick()
+    return applyNow(action, quiet)
+  }
+  function applyNow(action, quiet = false) {
     const result = intervene(record, w, action)
     if (result.ok) {
       pendingSave = true
       if (!saveIssue) persist()
       $('#first-steps').replaceChildren()
       refresh()
+      if (me.breakWork?.source === w.seq) rests.tip()
     }
     if (result.message && !quiet) notify(result.message)
     return result
@@ -303,6 +308,7 @@ export function openIsland(app, record, w, api) {
     const people = here()
     const fair = atOpenDay(w) ? openDay(w) : null
     const content = `<p>${caption[me.place]}</p>
+      ${rests.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
       ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
@@ -429,13 +435,37 @@ export function openIsland(app, record, w, api) {
         .join('')}</div>`,
     )
   }
+  // At arrival the waiting person's note replaces the message source,
+  // but this is still the same agreed trip.
+  const cardKey = (a) =>
+    a.status === 'pending' ? a.target + ':' + a.source : [a.target, a.at, a.island, a.place].join(':')
   function appointment(a) {
     if (!a) return ''
+    const key = cardKey(a)
     return `<article class="appointment">
       <b>${e(audience(a.target))} · ${a.status === 'pending' ? '等待你的回复' : a.arrived ? '正在等你' : '约好了'}</b>
       <p>${stamp(a.at)} · ${e(a.island)} · ${e(a.place)}</p>
-      ${a.status === 'pending' ? `<div class="inline">${btn('accept', '我会去', 'check', 'primary', a.target) + btn('decline', '这次不了', '', 'secondary', a.target)}</div>` : link('toDate', '自己前往', 'compass', a.target)}
+      ${a.status === 'pending' ? `<div class="inline">${btn('accept', '我会去', 'check', 'primary', key) + btn('decline', '这次不了', '', 'secondary', key)}</div>` : link('toDate', '自己前往', 'compass', key)}
     </article>`
+  }
+  function answerCard(action, key) {
+    // Several days may have passed in a background tab. Bind each control
+    // to the exact invitation on the paper, even when the sender is the same.
+    tick()
+    const card = me.appointments.find((a) => cardKey(a) === key)
+    const route = action === 'toDate'
+    if (!card || card.status !== (route ? 'agreed' : 'pending')) {
+      return dialog(
+        '约定有了变化',
+        '<p>刚才看的那一约已经过去或有了变化。你没有回复，也没有动身。</p>',
+        btn('contacts', '重新查看来往', 'mail', 'secondary'),
+      )
+    }
+    closeDialog()
+    if (!route) return applyNow({ type: action, target: card.target })
+    if (me.island !== card.island && !applyNow({ type: 'travel', island: card.island, place: '码头' }).ok)
+      return
+    return changeSite(card.place)
   }
   function contacts() {
     lastMark = w.seq
@@ -492,6 +522,7 @@ export function openIsland(app, record, w, api) {
           ? appointment(me.appointments.find((a) => a.target === id)) +
             `
         ${boundary(id)}
+        ${rests.itemLink(id)}
         ${row('letter', '写封信', '问候、聊聊近况或说说自己想要的距离', 'pen', id)}
         ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
         ${near && !near.talkingUntil ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
@@ -564,6 +595,7 @@ export function openIsland(app, record, w, api) {
       <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
       ${album.entrance()}
+      ${rests.diaryLink()}
       <h3>最近发生的事</h3>${entries(list)}`,
     )
   }
@@ -584,6 +616,7 @@ export function openIsland(app, record, w, api) {
   const windows = createSillRoom(w, { perform, stamp, atSite, tick })
   const desk = createFairDesk(w, { perform, stamp, atSite, tick })
   const album = createFairAlbum(w)
+  const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -597,6 +630,7 @@ export function openIsland(app, record, w, api) {
   })
   const cinema = createCinema(w, record, {
     stamp,
+    backToBreak: (id) => rests.past(id),
     save() {
       pendingSave = true
       const ok = persist()
@@ -673,6 +707,7 @@ export function openIsland(app, record, w, api) {
     if (
       cinema.command(a, v) ||
       playback ||
+      rests.command(a, v) ||
       office.command(a, v) ||
       windows.command(a, v) ||
       album.command(a, v) ||
@@ -819,15 +854,8 @@ export function openIsland(app, record, w, api) {
       }
       case 'accept':
       case 'decline':
-        closeDialog()
-        perform({ type: a, target: id })
-        break
-      case 'toDate': {
-        const date = me.appointments.find((x) => x.target === id)
-        if (!date) return contacts()
-        if (me.island !== date.island) perform({ type: 'travel', island: date.island, place: '码头' })
-        return changeSite(date.place)
-      }
+      case 'toDate':
+        return answerCard(a, v)
       case 'diary':
         return diary()
       case 'origin':

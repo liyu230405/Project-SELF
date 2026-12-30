@@ -3,6 +3,7 @@ import { Model } from './scenery-kit.js'
 import { actionRig } from './scenery-actions.js'
 import { tendWindow } from './scenery-sill.js'
 import { fairRig } from './scenery-fair.js'
+import { seatedBreak } from './scenery-break.js'
 
 const ink = 0x392c37,
   ivory = 0xfff6d8,
@@ -179,10 +180,10 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     draw(m)
     // Close-ups at the window or worktable catch warm lamplight after
     // dark. The street and other performers keep their ambient light.
-    if (pose === 'sill' || pose === 'fair')
+    if (pose === 'sill' || pose === 'fair' || pose === 'break')
       for (const p of m.parts) {
-        if (p.color === skin) p.glow = 0.19
-        else if (p.color === coat) p.glow = 0.107
+        if (p.color === skin) p.glow = pose === 'break' ? 0.326 : 0.19
+        else if (p.color === coat) p.glow = pose === 'break' ? 0.185 : 0.107
       }
     const mesh = m.mesh(material)
     mesh.castShadow = false
@@ -201,6 +202,10 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     m.rod(ink, [-0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
     m.rod(ink, [0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
   })
+  if (pose === 'break' && shot?.breakPose) {
+    const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
+    return seatedBreak(shot.breakPose, { root, body, head, eyes, mouth, skin, coat, part, arms })
+  }
   if (pose === 'wake') return morningWindow(root, body, head, eyes, skin, coat, part)
   if (pose === 'sill' && shot?.sill) {
     const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))

@@ -6,6 +6,7 @@ import { sites } from './scenery-village.js'
 import { makePerson, removePerson } from './scenery-people.js'
 import { directShot, poseFor, sillOnScreen } from './poses.js'
 import { liveSill, sillHeight } from './scenery-sill.js'
+import { breakLayout } from './scenery-break.js'
 import { nearbyDoor, proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
 
 const placeAt = (name) => sites.find((s) => s.name === name) ?? sites[0]
@@ -319,7 +320,7 @@ export function createDiorama(container, opts = {}) {
       p.look,
       self ? '' : p.place,
       pose,
-      pose === 'sill' || pose === 'fair' ? shotKey : '',
+      pose === 'sill' || pose === 'fair' || pose === 'break' ? shotKey : '',
     ])
     let actor = actors.get(p.id)
     if (actor?.key === key) return actor
@@ -375,13 +376,14 @@ export function createDiorama(container, opts = {}) {
             next.sillAction,
             next.sill,
             next.fairPage,
+            next.breakPose,
           ])
         : ''
     const newShot = key && (reset || key !== shotKey)
     shotKey = key
     if (!key) shot = null
     else if (newShot) shot = directShot(next)
-    state = { ...next, print: null, sill: null, fairPage: null }
+    state = { ...next, print: null, sill: null, fairPage: null, breakPose: null }
     if (state.paused || reset) clearMotion()
     if (reset || previous.paused !== state.paused) stamp = 0
     if (reset) {
@@ -419,13 +421,15 @@ export function createDiorama(container, opts = {}) {
     }
     if (newShot) {
       azimuth = wantedAngle =
-        shot.action === 'sill'
-          ? 0.239
-          : shot.action === 'wake'
-            ? -0.124
-            : byBoard(shot.action)
-              ? -0.174
-              : (shots[next.place]?.[0] ?? -0.21)
+        shot.action === 'break'
+          ? breakLayout(shot.breakPose).angle
+          : shot.action === 'sill'
+            ? 0.239
+            : shot.action === 'wake'
+              ? -0.124
+              : byBoard(shot.action)
+                ? -0.174
+                : (shots[next.place]?.[0] ?? -0.21)
       shotStart = time.value
       snap = true
     }
@@ -514,6 +518,14 @@ export function createDiorama(container, opts = {}) {
           const anchor = island.post.frame.position
           setPosition(actor, anchor.x + 1.139, anchor.z + 0.35)
           actor.facing = actor.root.rotation.y = -1.173
+        }
+        if (shot && actor.pose === 'break') {
+          const seat = breakLayout(shot.breakPose)
+          if (seat.indoor) {
+            actor.root.position.copy(island.cottage.position)
+            actor.root.position.y += seat.floor
+          } else setPosition(actor, x + seat.dx, z + seat.dz)
+          actor.facing = actor.root.rotation.y = 0
         }
         if (shot && (actor.pose === 'wake' || actor.pose === 'sill')) {
           actor.root.position.copy(island.cottage.position)
@@ -671,17 +683,21 @@ export function createDiorama(container, opts = {}) {
 
   // Long subtitles and landscape phones leave different amounts of room
   // for the hands. Measure on resize or cut, never per animation frame.
-  function frameWindow(aspect, fair) {
+  function frameWindow(aspect, fair, seat) {
     const cinema = container.parentElement?.querySelector('#cinema')
     const header = cinema?.querySelector('.cinema-head')
     const top = header ? header.offsetTop + header.offsetHeight : 0
     const bottom = cinema?.querySelector('.subtitle')?.offsetTop || height
     const room = Math.max(height * 0.31, bottom - top - 12)
-    const span = fair
-      ? Math.max(2.08, 1.41 / aspect, (1.6 * height) / room)
-      : Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
-    const elevation = fair ? 0.344 : 0.194
-    const y = (fair ? 0.93 : -0.025) + ((top + bottom - height) * span) / (2 * height * Math.cos(elevation))
+    const span = seat
+      ? Math.max(2.1, seat.width / aspect, (seat.height * height) / room)
+      : fair
+        ? Math.max(2.08, 1.41 / aspect, (1.6 * height) / room)
+        : Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
+    const elevation = seat?.elevation ?? (fair ? 0.344 : 0.194)
+    const y =
+      (seat?.y ?? (fair ? 0.93 : -0.025)) +
+      ((top + bottom - height) * span) / (2 * height * Math.cos(elevation))
     return { span, elevation, y }
   }
 
@@ -693,8 +709,9 @@ export function createDiorama(container, opts = {}) {
     const waking = shot?.action === 'wake'
     const tending = shot?.action === 'sill'
     const fair = shot?.action === 'fair'
-    const close = tending || fair
-    if (close && !windowFrame) windowFrame = frameWindow(aspect, fair)
+    const seat = shot?.action === 'break' ? breakLayout(shot.breakPose) : null
+    const close = tending || fair || !!seat
+    if (close && !windowFrame) windowFrame = frameWindow(aspect, fair, seat)
     const posting = byBoard(shot?.action)
     const follow = 1 - Math.exp(-dt * 10)
     azimuth += (wantedAngle - azimuth) * follow
@@ -736,7 +753,8 @@ export function createDiorama(container, opts = {}) {
         destination.set(anchor.x + 0.374, 1.224, anchor.z + 0.102)
       } else if ((waking || close || shot.action === 'walk') && actors.size) {
         const p = actors.get(shot.cast.find((p) => p.pose === shot.action).id).root.position
-        if (fair)
+        if (seat) destination.set(p.x + seat.x, p.y + windowFrame.y, p.z + seat.z)
+        else if (fair)
           destination.set(p.x + 0.36 * Math.sin(azimuth), p.y + windowFrame.y, p.z + 0.36 * Math.cos(azimuth))
         else if (tending) destination.set(p.x, p.y + windowFrame.y, p.z + 0.22)
         else destination.set(p.x, p.y + (waking ? -0.18 : 0.51), p.z)
@@ -775,50 +793,53 @@ export function createDiorama(container, opts = {}) {
     // its box. Only cut an object once a ray hits an actual visible surface.
     mask.ray.direction.copy(center).sub(camera.position).normalize()
     mask.far = camera.position.distanceTo(center)
-    const samples = fair
-      ? [
-          [0, 1.11],
-          [-0.34, 0.71, 0.4],
-          [0.34, 0.71, 0.4],
-          [0, 0.72, 0.4],
-          [-0.44, 0.5, 0.77],
-          [0.44, 0.5, 0.77],
-          [0, 0.5, 0.77],
-          [-0.22, 0.36, 0.9],
-          [0.22, 0.36, 0.9],
-          [0, 0.36, 0.9],
-        ]
-      : waking
-        ? [[0, 0]]
-        : watch
-          ? [
-              [0, 1.11],
-              [0, 0.36],
-              [-0.27, 0.78],
-              [0.27, 0.78],
-              [0, 0.09],
-            ]
-          : [
-              [0, 1.11],
-              [0, 0.36],
-            ]
+    const samples = seat
+      ? seat.samples
+      : fair
+        ? [
+            [0, 1.11],
+            [-0.34, 0.71, 0.4],
+            [0.34, 0.71, 0.4],
+            [0, 0.72, 0.4],
+            [-0.44, 0.5, 0.77],
+            [0.44, 0.5, 0.77],
+            [0, 0.5, 0.77],
+            [-0.22, 0.36, 0.9],
+            [0.22, 0.36, 0.9],
+            [0, 0.36, 0.9],
+          ]
+        : waking
+          ? [[0, 0]]
+          : watch
+            ? [
+                [0, 1.11],
+                [0, 0.36],
+                [-0.27, 0.78],
+                [0.27, 0.78],
+                [0, 0.09],
+              ]
+            : [
+                [0, 1.11],
+                [0, 0.36],
+              ]
     for (const prop of island.occluders) {
       const fade =
-        !tending &&
-        subject.some((actor) =>
-          samples.some(([dx, dy, dz = 0]) => {
-            const origin = mask.ray.origin
-              .copy(actor.root.position)
-              .addScaledVector(mask.ray.direction, -mask.far)
-            origin.y += dy
-            origin.x += dx * Math.cos(azimuth) + dz * Math.sin(azimuth)
-            origin.z += dz * Math.cos(azimuth) - dx * Math.sin(azimuth)
-            if (!mask.ray.intersectsBox(prop.userData.box)) return false
-            maskHits.length = 0
-            prop.raycast(mask, maskHits)
-            return maskHits.length > 0
-          }),
-        )
+        (seat?.indoor && prop === island.cottage) ||
+        (!tending &&
+          subject.some((actor) =>
+            samples.some(([dx, dy, dz = 0]) => {
+              const origin = mask.ray.origin
+                .copy(actor.root.position)
+                .addScaledVector(mask.ray.direction, -mask.far)
+              origin.y += dy
+              origin.x += dx * Math.cos(azimuth) + dz * Math.sin(azimuth)
+              origin.z += dz * Math.cos(azimuth) - dx * Math.sin(azimuth)
+              if (!mask.ray.intersectsBox(prop.userData.box)) return false
+              maskHits.length = 0
+              prop.raycast(mask, maskHits)
+              return maskHits.length > 0
+            }),
+          ))
       prop.visible = !(watch && fade)
       prop.material = fade ? cutaway : sleeping && prop.userData.place === state.place ? dark : painted
       prop.renderOrder = fade ? 3 : 0
@@ -908,7 +929,9 @@ export function createDiorama(container, opts = {}) {
     for (const actor of actors.values()) advance(actor, dt)
     if (closed) return
     separatePeople()
-    island.animate(time.value, shot?.action === 'sleep' ? state.place : null, !!shot, shot?.action === 'fair')
+    const hideWindow =
+      shot?.action === 'sleep' || (shot?.action === 'break' && breakLayout(shot.breakPose).indoor)
+    island.animate(time.value, hideWindow ? state.place : null, shot?.action)
     marker.scale.setScalar(1 + Math.sin(time.value * 6) * 0.13)
     positionCamera(dt)
     positionLabels()

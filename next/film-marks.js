@@ -1,4 +1,5 @@
 import { sceneAt } from './events.js'
+import { breakPose } from './break-frame.js'
 
 // These private caches follow the currently loaded world, never a save id,
 // seed or person. Neither cache is part of the simulation or event archive.
@@ -24,6 +25,7 @@ export function filmFrame(w, owner, event) {
   if (shot.summary !== undefined) screen.summary = shot.summary
   const frame = { id, actor, at, verb, place, island, kind, detail, shot: screen }
   if (event.sillOrigin) frame.sillOrigin = true
+  if (actor === owner && breakPose(event)) frame.breakPose = event.breakPose
   if (kind === 'fair' && event.fairPage && event.fairPage.at === at && event.fairPage.place === place &&
       event.fairPage.island === island) frame.fairPage = structuredClone(event.fairPage)
   if (kind === 'social' && event.tableMoment) {

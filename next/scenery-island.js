@@ -462,12 +462,14 @@ function evening(group, night, lamps) {
   lights.add(beam)
   const down = new T.Vector3(0, -1, 0),
     aim = new T.Vector3()
-  return (time, darkPlace) => {
+  return (time, darkPlace, seated) => {
     lights.visible = night.value > 0.01
     if (!lights.visible) return
     for (const w of windows) w.path.visible = w.halo.visible = w.place !== darkPlace
-    pool.opacity = night.value * 0.46
-    halo.opacity = night.value * (0.77 + 0.044 * Math.sin(time * 2.64))
+    // The lamps down the path project over an empty chair in a low shot.
+    const strength = night.value * (seated ? 0.28 : 1)
+    pool.opacity = strength * 0.46
+    halo.opacity = strength * (0.77 + 0.044 * Math.sin(time * 2.64))
     aim.set(Math.sin(time * 0.37), -0.425, Math.cos(time * 0.37)).normalize()
     beam.position.copy(source).addScaledVector(aim, 6)
     beam.quaternion.setFromUnitVectors(down, aim)
@@ -543,15 +545,15 @@ function drizzle(time) {
   const rain = new T.LineSegments(
     geometry,
     new T.ShaderMaterial({
-      uniforms: { time },
+      uniforms: { time, shelter: { value: 20 } },
       transparent: true,
       depthWrite: false,
-      vertexShader: `uniform float time; attribute float tip;
+      vertexShader: `uniform float time, shelter; attribute float tip;
       void main() {
         vec3 p=position;
         p.y=mod(p.y-time*6.62,10.)+tip;
         p.x-=p.y*.24;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        gl_Position=p.z>shelter ? vec4(2.,2.,2.,1.) : projectionMatrix*modelViewMatrix*vec4(p,1.);
       }`,
       fragmentShader: `void main(){ gl_FragColor=vec4(.89,.97,1.,.34); }`,
     }),
@@ -748,11 +750,16 @@ export function islandScene(seed, material, time, night, dusk, software = false,
   const groundDetails = furniture.mesh(material)
   group.add(groundDetails, rocks.mesh(material))
   if (software) bakeGroundShadows(group, ground)
-  function animate(t, darkPlace, closeUp, worktable = false) {
+  const home = sites.find((s) => s.name === '住处')
+  function animate(t, darkPlace, action) {
+    const closeUp = !!action,
+      seated = action === 'break'
     // The low plants are one decorative batch. A random bush near a
-    // doorway can poke through the reading ledge in the fair close-up.
-    groundDetails.visible = !worktable
-    glow(t, darkPlace)
+    // doorway can poke through a reading ledge or the long table.
+    groundDetails.visible = action !== 'fair' && !seated
+    // Leave the rain outside the cutaway, visible behind the back window.
+    rain.material.uniforms.shelter.value = seated && darkPlace === home.name ? home.z - home.d / 2 : 20
+    glow(t, darkPlace, seated)
     for (const [i, mesh] of fleet.entries()) {
       mesh.position.y = 0.031 + 0.052 * (weather.breeze?.value ?? 1) * Math.sin(i + t * 1.42)
       mesh.rotation.z = 0.048 * Math.sin(i + t * 1.49)

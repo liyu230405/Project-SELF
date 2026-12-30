@@ -4,6 +4,7 @@ import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { FAIR_ACTIONS, validFairAction } from './fair.js'
+import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
 import { checkChapters, currentEdition, supportsEdition, useEdition } from './editions.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
@@ -107,6 +108,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (AFTER_ACTIONS.includes(a?.type)) {
+    requireThat(validAfterAction(a) && (!('target' in a) || a.target < count), '这次歇息的记录不完整。')
+    return
+  }
   if (FAIR_ACTIONS.includes(a?.type)) {
     requireThat(validFairAction(a), '开放日手记里的动作或样式不对。')
     return

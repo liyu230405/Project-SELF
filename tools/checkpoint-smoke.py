@@ -758,6 +758,202 @@ def another_fair(game):
           "Reuse relied on the anonymous mark instead of my own work")
 
 
+def rest_after_work(game):
+    """Keep the sample's fictional history and habits, use a fixed arrival for both paths."""
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    data["seed"] = 0
+    data["draft"].update(date="2023-01-03", startMinute=500, count=3)
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.reload()
+    click("resume")
+    click("places")
+    click("go", "工坊")
+    click("collect")
+    click("bag")
+    click("item")
+    click("make")
+    click("breakPick")
+    expect(game.modal).to_contain_text("长桌边")
+    click("close")
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("seek")
+    click("close")
+    click("diary")
+    click("breakDiary")
+    click("breakPick")
+    expect(game.modal).to_contain_text("先乘船回")
+    click("sail", 0)
+    click("places")
+    click("go", "住处")
+    before = game.records()[0]["log"]
+    click("breakPreview")
+    expect(game.modal).to_contain_text("只写进自己的手记")
+    check(game.records()[0]["log"] == before, "Preview committed a seat")
+    click("sitDown")
+    expect(game.modal).to_contain_text("窗边安静")
+    click("myBreakFilm")
+    expect(p.locator("#cinema")).to_contain_text("回看那天的我")
+    expect(p.locator("#cinema [data-a='filmMark']")).to_have_count(0)
+    click("backToBreak")
+    log = game.records()[0]["log"]
+    check(len(log) == len(before) + 1 and log[-1]["action"]["type"] == "sitDown",
+          "A private note should not include a letter or a watch entry")
+
+
+def ask_after_work(game):
+    p, click = game.page, game.click
+    rest_after_work(game)
+    click("breakRecipients")
+    click("breakDraft", 0)
+    wording = game.modal.locator(".letter-proof p").inner_text()
+    expect(game.modal).to_contain_text("愿意写两句给我吗")
+    click("breakSend", 0)
+    expect(game.modal).to_contain_text(wording)
+    expect(game.modal).to_contain_text("对方可以不答")
+    before = game.records()[0]["log"]
+    check(before[-1]["action"]["type"] == "askBreak", "Missing optional question")
+    return_later(game, 12)
+    click("contacts")
+    click("person", 0)
+    click("breakThread")
+    expect(game.modal).to_contain_text("这回我们选得不一样")
+    expect(game.modal).to_contain_text("我坐到长桌边")
+    expect(game.modal).not_to_contain_text("面包店")
+    click("close")
+    click("cinema")
+    click("filmIndex", 0)
+    click("breakFilm")
+    expect(p.locator("#cinema")).to_contain_text("面包店")
+    expect(p.locator("#cinema")).to_contain_text("想遇到人")
+    click("filmMark")
+    click("returnHere")
+    click("gameMenu")
+    saved = json.loads(game.backup("backup"))
+    check(saved["log"] == before and saved["markers"][0] is not None,
+          "A bookmarked rest must not add to the player's knowledge")
+    return_later(game, 96)
+    click("diary")
+    click("breakDiary")
+    click("breakPast")
+    click("breakThread")
+    expect(game.modal).to_contain_text(wording)
+    expect(game.modal).to_contain_text("挑了个靠门的座位")
+
+
+def reply_after_work(game):
+    p, click = game.page, game.click
+    rest_after_work(game)
+    click("close")
+    click("contacts")
+    click("person", 0)
+    click("letter", 0)
+    p.fill("#letter", "我做了枚书签，给你捎个好。")
+    click("send")
+    return_later(game, 38)
+    click("contacts")
+    click("person", 0)
+    click("breakThread")
+    expect(game.modal).to_contain_text("愿意写两句给我吗")
+    expect(game.modal.locator('[data-a="breakDraft"]')).to_have_count(0)
+    before = game.records()[0]["log"]
+    click("breakClose")
+    expect(game.modal).to_contain_text("不会替你回信")
+    click("breakThread")
+    click("breakDecline")
+    expect(game.modal).to_contain_text("那一刻留给自己")
+    click("breakThread")
+    check(game.records()[0]["log"] == before, "Previewing a decline sent a message")
+    click("close")
+    click("places")
+    click("go", "工坊")
+    click("collect")
+    click("bag")
+    click("item")
+    click("make")
+    click("places")
+    click("go", "面包店")
+    click("breakPreview")
+    click("sitDown")
+    click("breakRecipients")
+    expect(game.modal).to_contain_text("答复对方的问句")
+    click("breakDraft", 0)
+    wording = game.modal.locator(".letter-proof p").inner_text()
+    expect(game.modal).to_contain_text("这回刚好一样")
+    click("breakSend", 0)
+    expect(game.modal).to_contain_text(wording)
+    check(game.records()[0]["log"][-1]["action"]["type"] == "answerBreak", "Answer not recorded")
+    return_later(game, 96)
+    click("diary")
+    click("breakDiary")
+    click("breakThreads")
+    click("breakThread", 0)
+    expect(game.modal).to_contain_text(wording)
+    click("breakDiary")
+    click("breakPast")
+    click("myBreakFilm")
+    expect(p.locator("#cinema")).to_contain_text("面包店")
+    click("older")
+    expect(p.locator("#cinema")).to_contain_text("窗边")
+    click("backToBreak")
+    expect(game.modal).to_contain_text("窗边的片刻")
+
+
+def stale_appointment(game):
+    # Hold the same pending card on screen across several days in a suspended tab.
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    record = game.records()[0]
+    record["draft"].update(date="2023-01-03", overrides={"social": 85, "empathy": 65, "autonomy": 15})
+    record["seed"] = 0
+    before = [{"min": 0, "action": a} for a in (
+        {"type": "travel", "island": "南栖"}, {"type": "greet", "target": 0},
+        {"type": "travel", "island": "白鹭屿"})]
+    record["log"] = before
+    first, next_invite = 1510, 8590
+    key = SLOT + record["id"]
+    for a in ("accept", "decline"):
+        p.goto(SITE)
+        p.clock.set_fixed_time(EPOCH + 60 * first)
+        game.set_raw(key, json.dumps(record, ensure_ascii=False))
+        p.goto(NEXT)
+        click("resume")
+        click("contacts")
+        expect(game.modal.locator(".appointment").first).to_contain_text("面包店")
+        p.clock.set_fixed_time(EPOCH + 60 * next_invite)
+        click(a)
+        expect(game.modal).to_contain_text("约定有了变化")
+        expect(game.modal.locator("[data-a='accept'], [data-a='decline']")).to_have_count(0)
+        check(game.records()[0]["log"] == before, "Answered a different invitation from a stale card")
+        click("contacts")
+        expect(game.modal.locator(".appointment").first).to_contain_text("电台")
+        click(a)
+        check(game.records()[0]["log"][-1]["action"]["type"] == a, "Fresh card failed")
+    # Re-open the original profile to test a trip that has expired.
+    p.goto(SITE)
+    p.clock.set_fixed_time(EPOCH + 60 * first)
+    game.set_raw(key, json.dumps(record, ensure_ascii=False))
+    p.goto(NEXT)
+    click("resume")
+    click("contacts")
+    click("accept")
+    click("contacts")
+    agreed = game.records()[0]["log"]
+    p.clock.set_fixed_time(EPOCH + 60 * next_invite)
+    click("toDate")
+    expect(game.modal).to_contain_text("没有动身")
+    check(game.records()[0]["log"] == agreed, "A stale destination caused travel")
+
+
 def run():
     with sync_playwright() as pw:
         executable = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -766,6 +962,15 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 390, 844) as game:
+                        stale_appointment(game)
+                        print("✓ background tab, old invitation, no accidental agreement, refusal or travel")
+                    with isolated(browser, 320, 680) as game:
+                        ask_after_work(game)
+                        print("✓ private rest, voluntary letter, independent decision, bookmark and receipt")
+                    with isolated(browser, 390, 844) as game:
+                        reply_after_work(game)
+                        print("✓ incoming question, decline preview, second seat, own reply and personal reruns")
                     with isolated(browser, 390, 844) as game:
                         drawing(game)
                         print("✓ sealed line, editable sketch, two issues, film, in-person copy, overlay and reload")

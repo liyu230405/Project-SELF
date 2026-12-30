@@ -3,6 +3,7 @@ import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { rememberGiftUse } from './gifts.js'
+import { BREAK, since } from './editions.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -521,6 +522,7 @@ const distractions = {
 // person or turn an empty seat into a refusal.
 function lookForCompany(w, p, id, detail) {
   const e = record(w, p.id, 'activity', p.activity, detail)
+  if (id === 'unwind' && since(w, BREAK)) e.breakPose = 'wish'
   p.routine.company = { id, at: e.at, source: e.id, island: p.location, place: p.place, activity: p.activity }
   p.tableQuestion = { topic: id, source: e.id, at: e.at }
 }
@@ -564,6 +566,7 @@ function unwind(w, p) {
     : recovered ? '收起工具，安静地坐了一会儿，肩背总算放松了。'
     : '把手里的活搁一搁，独自在窗边慢慢喝完一杯水。'
   const e = record(w, p.id, 'rest', p.activity, detail)
+  if (since(w, BREAK)) e.breakPose = distracted ? 'cost' : recovered ? 'helped' : 'water'
   if (distracted) p.mood = clamp(p.mood - 5)
   if (recovered) p.energy = clamp(p.energy + 5)
   if (distracted || recovered) learnHabit(p, 'unwind', e, -1, distracted ? 'cost' : 'helped')

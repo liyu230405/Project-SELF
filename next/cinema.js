@@ -4,6 +4,7 @@ import { markFrame } from './vault.js'
 import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
+import { myBreakFrames } from './break-frame.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
@@ -50,6 +51,7 @@ export function programme(w, owner, marker = null) {
   const paper = shots.filter((s) => s.kind === 'postcard')
   const plant = shots.filter((s) => s.sill || s.sillOrigin)
   const fair = shots.filter((s) => s.fairPage)
+  const pauses = shots.filter((s) => s.breakPose)
   const plantTitle = plant.some((s) => s.sill)
     ? '窗台上的一盆苗'
     : plant.some((s) => s.place === '菜园')
@@ -71,12 +73,13 @@ export function programme(w, owner, marker = null) {
     plant,
     plantTitle,
     fair,
+    pauses,
     conversations,
     bookmarked,
   }
 }
 
-export function createCinema(w, record, { show, save, stamp }) {
+export function createCinema(w, record, { show, save, stamp, backToBreak }) {
   const holder = $('#cinema')
   const caption = (shot) => stamp(shot.at) + ' · ' + shot.verb
   const name = (id) => w.people[id].name
@@ -169,6 +172,7 @@ export function createCinema(w, record, { show, save, stamp }) {
       ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
       ${page.plant.length ? row('filmPlant', page.plantTitle, caption(page.plant.at(-1)), 'sprout') : ''}
       ${page.fair.length ? row('fairFilm', '开放日的手记', caption(page.fair.at(-1)), 'calendar') : ''}
+      ${page.pauses.length ? row('breakFilm', '忙了一阵以后', caption(page.pauses.at(-1)), 'sun') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -253,15 +257,16 @@ export function createCinema(w, record, { show, save, stamp }) {
     current = shot
     if (list.length === 1 || index === list.length - 1 || session.remaining <= 1) session.auto = false
     const startOver = index === list.length - 1
+    const mine = owner === -1
     holder.innerHTML = `<header class="cinema-head">
-      ${btn('filmList', '换个人', 'left', 'secondary')}
-      <div><span>旁观　/　${e(name(owner))}</span><small>岛上的我不会获得这段见闻</small></div>
-      ${btn('returnHere', '回到我身边', 'close', 'secondary')}</header>
+      ${mine ? btn('backToBreak', '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
+      <div>${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我不会获得这段见闻</small>`}</div>
+      ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
       <article class="subtitle">
         <div class="film-strip">
-        ${btn('filmIndex', '选片', 'book', 'link', owner)}
+        ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
         <small>${e(title || stamp(shot.at))}</small>
-        ${btn('filmMark', at(owner) === shot.id ? '已标记' : '放书签', at(owner) === shot.id ? 'marked' : 'bookmark', 'link')}
+        ${mine ? ic('sun', 18) : btn('filmMark', at(owner) === shot.id ? '已标记' : '放书签', at(owner) === shot.id ? 'marked' : 'bookmark', 'link')}
         </div>
         <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
         ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
@@ -278,7 +283,9 @@ export function createCinema(w, record, { show, save, stamp }) {
                   session.auto ? '暂停' : startOver ? '重看' : '连看',
                   session.auto ? 'pause' : startOver ? 'reset' : 'play',
                 )
-              : btn('filmThisDay', '按日看', 'calendar', '', dateOf(shot).day)
+              : mine
+                ? ''
+                : btn('filmThisDay', '按日看', 'calendar', '', dateOf(shot).day)
           }</div>
         ${btn('newer', '后来', 'next', '', 0, startOver ? 'disabled' : '')}
         </footer>
@@ -372,6 +379,23 @@ export function createCinema(w, record, { show, save, stamp }) {
       case 'fairFilm':
         launch(page.owner, page.fair, 0, '开放日的手记')
         break
+      case 'breakFilm':
+        launch(page.owner, page.pauses, 0, '忙了一阵以后')
+        break
+      case 'myBreakFilm': {
+        if (current) break
+        const frames = myBreakFrames(w)
+        const index = frames.findIndex((frame) => frame.id === id)
+        if (index >= 0) launch(-1, frames, index, '忙了一阵以后')
+        break
+      }
+      case 'backToBreak': {
+        if (current?.actor !== -1) break
+        const previous = current.id
+        exit()
+        backToBreak(previous)
+        break
+      }
       case 'fairZoom':
         if (current?.fairPage) {
           pause()
@@ -438,6 +462,7 @@ export function createCinema(w, record, { show, save, stamp }) {
       }
       case 'filmReplace':
       case 'filmMark': {
+        if (!session || session.owner === -1) break
         pause()
         const { owner } = session
         changeMark(owner, at(owner) === current.id ? null : current.id, false, a === 'filmReplace')

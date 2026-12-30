@@ -101,10 +101,22 @@ function retainFair(w, old) {
   if (pages.length > 7) pages.splice(1, 1)
 }
 
+function retainBreak(w, old) {
+  const archive = w.breakArchive ??= {}
+  const scenes = archive[old.actor] ??= []
+  scenes.push(old)
+  if (scenes.length <= 8) return
+  // Keep the first time each side was chosen and the more recent days.
+  // A change of seat alone says nothing about what caused it.
+  const firstOther = scenes.find(e => e.place !== scenes[0].place)
+  scenes.splice(scenes[1] === firstOther ? 2 : 1, 1)
+}
+
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
   return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
-    w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {})]
+    w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
+    ...Object.values(w.breakArchive ?? {})]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -140,6 +152,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     // and two later observations. A decision against a pot matters too.
     else if (old.kind === 'sill' || old.sillOrigin) prepend(w.sillArchive ??= [], old, 40)
     else if (old.kind === 'fair' && old.fairPage) retainFair(w, old)
+    else if (old.breakPose) retainBreak(w, old)
     else if (old.tableMoment && old.participants.length === 2) retainExchange(w, old)
     else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)

@@ -35,6 +35,8 @@ const css = (
       'fair-art',
       'fair-album',
       'fair-desk',
+      'break-art',
+      'break-room',
     ].map((n) => text('next/' + n + '.css')),
   )
 )

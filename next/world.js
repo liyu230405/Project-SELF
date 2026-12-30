@@ -11,7 +11,10 @@ import { readPage } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, currentEdition, since, useEdition } from './editions.js'
+import {
+  AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
+} from './afterwork.js'
 import { stepOuting } from './visits.js'
 import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
@@ -275,8 +278,9 @@ function send(w, p, kind, detail, cause, incoming = true) {
 }
 
 function reply(w, p) {
-  const { text, source, topic, pause, silent } = p.mail
-  p.mail = null
+  const { text, source, topic, pause, silent, posted } = p.mail
+  p.mail = p.postbag?.shift() ?? null
+  if (!p.postbag?.length) delete p.postbag
   const b = bond(w, p, -1)
   // Only an opened letter can affect the recipient. A null deadline means
   // an explicit request for silence until the sender chooses to reopen.
@@ -289,10 +293,12 @@ function reply(w, p) {
   // Keep the correspondence in the shared event history, without letting
   // frequent notes evict the rest of this person's short-term memories.
   if (w.min - (b.lastMailMemory ?? -DAY) >= DAY) {
-    remember(p, { id: source, at: b.lastLetter, kind: 'message' }, '收到' + w.me.name + '的来信。')
+    remember(p, { id: source, at: posted ?? b.lastLetter, kind: 'message' }, '收到' + w.me.name + '的来信。')
     b.lastMailMemory = w.min
   }
-  if (silent || w.min < (b.replyAfter ?? 0)) return null
+  // Earlier letters can still be read, but a second envelope may carry a
+  // request for silence. Do not answer over it, even on the same morning.
+  if (silent || p.mail || w.min < (b.replyAfter ?? 0)) return null
 
   const t = p.traits
   const reserved = t.autonomy > 74 && b.trust < 45
@@ -334,16 +340,27 @@ function write(w, p, a) {
   const text = cleanText(a.text)
   if (!text) return reject('信纸还是空的。')
   if ('intent' in a && (typeof a.intent !== 'string' || !Object.hasOwn(INTENTS, a.intent))) return reject('请检查这封信的用意。')
-  if (p.mail) return reject('上一封信还在等对方拆开。')
+  if (!since(w, BREAK) && p.mail) return reject('上一封信还在等对方拆开。')
   if (w.min - (p.relationships[-1]?.lastLetter ?? -DAY) < 5) return reject('刚刚才寄过信，过几分钟再写吧。')
   const letter = readLetter(text, a.intent, contactPause(w, p.id), w.min)
-  const event = send(w, p, 'message', text, p.relationships[-1]?.source, false)
+  // A free-form note never quotes a private last-read pointer.
+  const cause = since(w, BREAK) ? null : p.relationships[-1]?.source
+  const event = send(w, p, 'message', text, cause, false)
   if (a.intent) event.intent = a.intent
   w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
+  if (p.mail) p.mail.posted ??= p.relationships[-1].lastLetter
   bond(w, p, -1).lastLetter = w.min
   const delivery = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
   const delay = Math.max(delivery, (p.talkingUntil ?? w.min) - w.min)
-  p.mail = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
+  const envelope = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
+  if (since(w, BREAK)) envelope.posted = w.min
+  if (p.mail) {
+    // The sender can see their own last posting time, never whether anyone
+    // has opened a previous envelope. A burst is limited to one per 5 min.
+    ;(p.postbag ??= []).push(envelope)
+    return respond('已寄给' + p.name + '。', 'sent')
+  }
+  p.mail = envelope
   if (!delay && !p.sleeping) {
     const answer = reply(w, p)
     if (answer) return respond(p.name + '回信说：“' + answer + '”', 'sent')
@@ -503,6 +520,17 @@ function dueAppointment(w, date) {
 
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
+  if (!since(w, BREAK)) return perform(w, a)
+  if (AFTER_ACTIONS.includes(a.type)) return afterAction(w, a, send)
+  const result = perform(w, a)
+  if (result.ok) {
+    if (a.type === 'write') cancelForPause(w, a.target)
+    if (['make', 'drawCard', 'placePot', 'fairPage'].includes(a.type)) markWork(w, a)
+  }
+  return result
+}
+
+function perform(w, a) {
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
   if (since(w, SILL) && SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
   if (since(w, FAIR) && FAIR_ACTIONS.includes(a.type)) return fairAction(w, a)
@@ -677,6 +705,8 @@ function checkBulletin(w, p) {
   }
 }
 
+const breakIO = { send, affect, bond }
+
 function reachOut(w, p) {
   const b = p.relationships[-1]
   if (!b || !known(w, p) || p.mail || p.invitation || appointment(w, p) || w.min - b.last < 180 ||
@@ -697,6 +727,7 @@ function reachOut(w, p) {
   }
   const help = b.usedGift
   const note = !help && w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
+  if (!help && !note && since(w, BREAK) && askOrSkip(w, p, b, breakIO)) return
   const detail = help ? '你带来的' + help.name + '，我用在《' + help.title + '》上了。想让你也知道。'
     : note ? '我把《' + note.title + '》的做法写在公开留言册里了。写完才发现，原来已经走了这么远。'
     : pick([
@@ -734,6 +765,7 @@ function sleepUntilMorning(w, p) {
 }
 
 function decide(w, p) {
+  const beforeDecision = w.seq
   if (p.routine.day !== dayOf(w)) p.routine = planDay(w, p)
   const day = p.routine
   const inTransit = day.outing && day.outing.at <= w.min
@@ -793,11 +825,13 @@ function decide(w, p) {
       duration += 28
     } else takeBreak(w, p)
   }
+  if (since(w, BREAK)) noticeBreak(w, p, beforeDecision)
   if (since(w, SILL)) tendSill(w, p)
   if (p.place !== '住处') {
     if (!meetingFriend && !tryTableTalk(w, p)) encounter(w, p)
     if (!p.talkingUntil) checkBulletin(w, p)
   }
+  if (since(w, BREAK)) settle(w, p, breakIO)
   if (!p.talkingUntil) reachOut(w, p)
   const deadline = Math.min(day.bed, day.outing?.at ?? Infinity, day.meals[0] > w.min ? day.meals[0] : Infinity)
   p.nextAt = inTransit ? Math.min(deadline, w.min + duration)
@@ -824,10 +858,14 @@ export function advance(w, minutes) {
     finishTableTalks(w, affect, suggestVisit)
     for (const p of w.people) {
       if (p.nextAt === next) decide(w, p)
-      if (p.mail && p.mail.due === next) {
-        if (p.sleeping) p.mail.due = p.nextAt
-        else if (p.talkingUntil) p.mail.due = p.talkingUntil
-        else reply(w, p)
+      // Letters can arrive out of order. Read in posting order at the
+      // first free moment, without creating a decision or waking the reader.
+      while (p.mail && p.mail.due <= next) {
+        if (p.sleeping || p.talkingUntil) {
+          p.mail.due = p.sleeping ? p.nextAt : p.talkingUntil
+          break
+        }
+        reply(w, p)
       }
       if (!p.sleeping && !p.talkingUntil && p.invitation) {
         answerInvite(w, p, p.invitation)

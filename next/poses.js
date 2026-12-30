@@ -1,4 +1,5 @@
 import { fairKit } from './fair-kit.js'
+import { seatPose } from './break-frame.js'
 
 // This module deliberately accepts only information present in the recorded
 // shot. A person's current project, inventory or whereabouts are not evidence
@@ -154,9 +155,29 @@ function pageOnScreen({ mode, direction, place, people, island, fairPage: page }
   )
 }
 
+// These are separate moments in one person's day. A wish for company
+// has no second performer. Never infer a result from text or a later chat.
+function breakOnScreen({ mode, people, place, direction, breakPose }) {
+  if (!breakPose || mode !== 'watch' || !direction || people?.length !== 1) return null
+  const lead = people[0]
+  if (
+    !lead ||
+    lead.id !== direction.actor ||
+    lead.place !== place ||
+    lead.activity !== direction.activity ||
+    direction.activity !== direction.verb
+  )
+    return null
+  return seatPose({ ...direction, place, breakPose })
+}
+
 export function directShot(state) {
   const { people = [], place, direction = {} } = state
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
+  const breakPose = breakOnScreen(state)
+  if (breakPose) {
+    return { action: 'break', cast: [{ ...lead, place, pose: 'break' }], breakPose }
+  }
   if (pageOnScreen(state)) {
     return { action: 'fair', cast: [{ ...lead, place, pose: 'fair' }], fairPage: state.fairPage }
   }

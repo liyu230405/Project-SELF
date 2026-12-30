@@ -1,4 +1,6 @@
 import { calendar } from './origin.js'
+import { breakPose } from './break-frame.js'
+import { breakArt } from './break-art.js'
 import { PLACES, visibleEvents, weatherAt } from './world.js'
 import { e, ic, avatar } from './ui.js'
 import { inkArt } from './ink.js'
@@ -70,6 +72,7 @@ export function watchState(w, event) {
     sill: event.kind === 'sill' && event.sill ? structuredClone(event.sill) : null,
     sillAction: event.kind === 'sill' ? event.sillAction : null,
     fairPage: event.kind === 'fair' && event.fairPage ? structuredClone(event.fairPage) : null,
+    breakPose: breakPose(event),
     direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
@@ -109,7 +112,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
     const top = head.getBoundingClientRect().bottom
     const bottom = sub.getBoundingClientRect().top
     const bounds = ui.getBoundingClientRect()
-    const ratio = current.fairPage ? 480 / 216 : 460 / 310
+    const ratio = current.fairPage ? 480 / 216 : current.breakPose ? 500 / 316 : 460 / 310
     const height = Math.max(0, bottom - top - 20)
     still.style.width = Math.min(580, bounds.width * 0.88, height * ratio) + 'px'
     still.style.top = (top + bottom) / 2 - bounds.top + 'px'
@@ -132,6 +135,16 @@ export function makeMap(surface, { onArrive, onPerson }) {
     current = state
     composition.disconnect()
     if (state.mode === 'watch') {
+      if (state.breakPose) {
+        const { seed, minute, weather, breakPose: pose } = state
+        const look = state.people.find((p) => p.id === state.direction.actor)?.look
+        return showStill(
+          breakArt(
+            { seed, minute, weather, pose, look, resting: true },
+            { id: 'film-seat', label: state.direction.verb },
+          ),
+        )
+      }
       if (state.fairPage) {
         return showStill(fairArt(state.fairPage, { id: 'film-map-page', label: '开放日手记' }))
       }
