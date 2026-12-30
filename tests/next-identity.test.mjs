@@ -116,12 +116,42 @@ test('不从空白、越界、原型链、无关字段或错误类型推断作�
 test('一次轻微反向不会被夸大，多次反向可回看，证据不丢失', () => {
   const light = assess({ walk: 0, unwind: 1 })
   assert.equal(light.conflicts.length, 0)
+  assert.match(row(light, 'social').notes[0], /独处.*社交/)
   const result = assess({ walk: 0, commute: 1, unwind: 1 })
   assert.equal(result.conflicts.length, 1)
   assert.equal(result.traits.social, 50)
   assert.deepEqual(row(result, 'social').evidence, ['walk', 'unwind', 'commute'])
-  assert.ok(result.conflicts[0].ids.every(id => row(result, 'social').evidence.includes(id)))
+  assert.deepEqual(result.conflicts[0].ids, ['walk', 'unwind', 'commute'])
   assert.equal(assess({ walk: 0, thought: 2 }).traits.social + assess({ walk: 1, thought: 2 }).traits.social, 100)
+})
+
+test('混合跳答后，反转选项保留覆盖度、翻转分数，回看所列原题能独立复现每处分歧', () => {
+  let checks = 0
+  for (let round = 1; round <= 32; round++) {
+    const answers = {}
+    const opposite = {}
+    ITEMS.forEach((q, i) => {
+      const x = (i + 1) * round + Math.floor(i / 5)
+      if (x % 7 === 0) return
+      answers[q.id] = x % q.choices.length
+      opposite[q.id] = q.choices.length - 1 - answers[q.id]
+    })
+    const forward = assess(answers)
+    const backward = assess(opposite)
+    for (const a of forward.axes) {
+      const b = row(backward, a.id)
+      assert.equal(a.score + b.score, 100)
+      assert.equal(a.confidence, b.confidence)
+      assert.ok(0 <= a.confidence && a.confidence <= a.coverage && a.coverage <= 100)
+      assert.deepEqual(a.evidence, b.evidence)
+    }
+    for (const conflict of forward.conflicts) {
+      const subset = Object.fromEntries(conflict.ids.map(id => [id, answers[id]]))
+      assert.deepEqual(assess(subset).conflicts, [conflict])
+      checks++
+    }
+  }
+  assert.ok(checks > 0)
 })
 
 test('同步反向的完整回答可到达所有十六种组合，二级偏好不借用四维字母', () => {
