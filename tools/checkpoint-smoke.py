@@ -583,6 +583,79 @@ def blank_fixture(game, seed=3, **choices):
     expect(p.locator("#game-day")).to_contain_text("第 1 天")
 
 
+def introduction_fixture(game, seed, minute, **choices):
+    """Fictional contact cards, three minutes apart. Play every subsequent action through the UI."""
+    p, click = game.page, game.click
+    blank_fixture(game, seed, startMinute=540, name="初冬", interests=[], **choices)
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    draft = data["draft"]
+    for i, branch in enumerate(draft["branches"][:draft["count"]]):
+        for action in [dict(type="travel", island=branch["island"], place="码头"),
+                       dict(type="seek"), dict(type="write", target=i, text="我是初冬，写来问个好。")]:
+            data["log"].append(dict(min=i * 3, action=action))
+    data["min"] = 3 * draft["count"]
+    data["log"].append(dict(min=data["min"], action=dict(type="travel", island=draft["island"], place="码头")))
+    data["last"] = 1000 * (EPOCH + 60 * data["min"])
+    p.goto(SITE)
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.clock.set_fixed_time(EPOCH + 60 * minute)
+    p.goto(NEXT)
+    click("resume")
+    return len(data["log"])
+
+
+def clipping_returns(game):
+    p, click = game.page, game.click
+    start = introduction_fixture(game, 2, 183 * 1440)
+    log = lambda: game.records()[0]["log"][start:]
+    expect(p.locator("#game-day")).to_contain_text("第 184 天")
+    click("diary")
+    click("myLines")
+    click("savedPages", 1)
+    expect(game.modal).to_contain_text("无人岛志")
+    expect(game.modal).not_to_contain_text("同一扇门")
+    expect(game.modal.locator('[data-a="readLetterPage"]')).to_have_count(0)
+    check(not log(), "Opening mail counted as reading a sheet")
+    click("visitBook")
+    click("pages")
+    expect(game.modal).to_contain_text("来信提过的页")
+    click("readLetterPage")
+    expect(game.modal).to_contain_text("同一扇门")
+    expect(game.modal.locator("svg.word-art")).to_be_visible()
+    click("clipPlan")
+    click("readPage")
+    check([e["action"]["type"] for e in log()] == ["travel", "readPage"], "Preview changed the notebook")
+    click("clipPlan")
+    click("copyLine")
+    expect(game.modal).to_contain_text("已夹在手记里")
+    game.modal.locator('[data-a="clipPlan"]').last.click()
+    expect(game.modal).to_contain_text("换掉原来的摘句")
+    expect(game.modal.locator(".clip-before")).to_contain_text("同一扇门")
+    expect(game.modal.locator(".clip-before")).to_contain_text("发表")
+    expect(game.modal.locator(".clipping")).to_contain_text("没再被那处长句绊住")
+    click("copyLine")
+    click("savedPages")
+    click("removeLinePlan")
+    click("savedPages")
+    check([e["action"]["type"] for e in log()] == ["travel", "readPage", "copyLine", "copyLine"],
+          "Previewing removal rewrote history")
+    click("close")
+    p.reload()
+    click("resume")
+    click("diary")
+    click("myLines")
+    click("savedPages", 1)
+    expect(game.modal.locator("blockquote")).to_contain_text("没再被那处长句绊住")
+    click("removeLinePlan")
+    click("putLineBack")
+    expect(game.modal.locator("blockquote")).to_have_count(0)
+    click("readLetterPage")
+    expect(game.modal).to_contain_text("同一扇门")
+    check([e["action"]["type"] for e in log()][4:] == ["putLineBack"], "Reopening the same page added a receipt")
+
+
 def return_later(game, hours):
     p, click = game.page, game.click
     if game.modal.count():
@@ -1247,6 +1320,9 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 600) as game:
+                        clipping_returns(game)
+                        print("✓ first letter after 183 days, travel to original page, preview, change and put back a line")
                     with isolated(browser, 320, 600) as game:
                         overlapping_visits(game)
                         print("✓ two signatures on an old calendar, personal choice and two separate meetings")

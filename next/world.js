@@ -8,11 +8,11 @@ import {
 import { INTENTS, contactPause, mailPause, readLetter } from './letters.js'
 import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
-import { readPage } from './bulletin.js'
+import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, currentEdition, since, useEdition } from './editions.js'
 import {
   AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
 } from './afterwork.js'
@@ -362,6 +362,7 @@ function write(w, p, a) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (!since(w, BREAK)) return perform(w, a)
+  if (since(w,NOTES) && CLIPPING_ACTIONS.includes(a.type)) return clippingAction(w,a)
   if (since(w,MEETING) && MEETING_ACTIONS.includes(a.type))
     return a.type === 'joinVisit' ? joinVisit(w,a) : meetingAction(w,a)
   if (AFTER_ACTIONS.includes(a.type)) return afterAction(w, a, send)
@@ -601,6 +602,7 @@ function reachOut(w, p) {
   if (note) b.lastSharedNote = note.id
   if (note && modern) b.sharedNoteAt = w.min
   const e = send(w, p, 'message', detail, help?.id ?? note?.id ?? null)
+  if (note && since(w,NOTES)) keepLeaf(w,note,e)
   if (help) delete b.usedGift
   affect(w, p, -1, e, 0)
 }

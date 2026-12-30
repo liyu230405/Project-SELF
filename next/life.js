@@ -3,7 +3,7 @@ import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { rememberGiftUse } from './gifts.js'
-import { BREAK, since } from './editions.js'
+import { BREAK, NOTES, since } from './editions.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -248,7 +248,12 @@ function publish(w, p, item, source) {
   const excerpt = candid
     ? '中途' + spec.snag + '。后来我' + spec.fix + '。'
     : '开头我' + p.project.steps[0] + '。最后，' + spec.test + '。'
-  prepend(w.notices, { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name, excerpt }, 32)
+  const page = { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name, excerpt }
+  if (since(w, NOTES)) {
+    page.serial = item.workId
+    if (!candid) page.excerpt = '我先' + p.project.steps[0] + '。最后，' + spec.test + '。'
+  }
+  prepend(w.notices, page, 32)
 }
 
 function addressObstacle(w, p, spec) {

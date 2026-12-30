@@ -1,0 +1,30 @@
+.word-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 425px;
+  margin-inline: auto;
+  pointer-events: none;
+  user-select: none;
+}
+.word-art .word-light {
+  opacity: 0.22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word-art .word-open .word-light {
+    animation: word-unfold 400ms ease-out;
+  }
+  .word-art[data-fold='open'] .word-inlay {
+    animation: word-inlay 270ms ease-out;
+  }
+}
+@keyframes word-unfold {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes word-inlay {
+  from {
+    transform: translateY(5px);
+  }
+}

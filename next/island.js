@@ -1,6 +1,6 @@
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
-import { localPages, rereadPage } from './bulletin.js'
+import { createNotebook } from './notebook.js'
 import { createSillRoom } from './sill-room.js'
 import { isPot } from './sill.js'
 import { createFairDesk } from './fair-desk.js'
@@ -324,49 +324,12 @@ export function openIsland(app, record, w, api) {
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? almanacRow() : ''}
-      ${['码头', '图书馆'].includes(me.place) ? row('pages', '翻翻本岛留言册', localPages(w).length + ' 页公开的制作笔记', 'book') : ''}
+      ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
-  }
-  function browse() {
-    const pages = localPages(w)
-    dialog(
-      me.island + '的留言册',
-      '<p>这座岛上有人完成了作品，愿意分享的几步做法就留在这里。读过的会记在手记里。</p>' +
-        (pages
-          .map((n) =>
-            row(
-              'readPage',
-              '《' + n.title + '》',
-              n.by + ' · ' + stamp(n.at) + (n.read ? ' · 已读' : ''),
-              'book',
-              n.id,
-            ),
-          )
-          .join('') || empty('翻过扉页，后面还没有人写字。')),
-      link('here', '合上留言册', 'left'),
-    )
-  }
-  function readPage(id) {
-    tick()
-    let page = rereadPage(w, id)
-    if (!page) {
-      const result = perform({ type: 'readPage', item: id }, true)
-      if (!result.ok) {
-        notify(result.message)
-        return browse()
-      }
-      page = rereadPage(w, id)
-    }
-    if (!page) return browse()
-    dialog(
-      '《' + page.title + '》',
-      `<article class="print"><small>${stamp(page.at)} · ${e(page.by)}</small><p>${e(page.excerpt)}</p></article>`,
-      link('pages', '翻看其他页', 'left') + btn('diary', '我的手记', 'book', 'secondary'),
-    )
   }
   function bag() {
     dialog(
@@ -535,6 +498,7 @@ export function openIsland(app, record, w, api) {
           ? agenda.personal(id) +
             `
         ${address.note(id)}
+        ${notebook.personLink(id)}
         ${rests.itemLink(id)}
         ${row('letter', '写封信', '问候、聊聊过去或说说自己想要的距离', 'pen', id)}
         ${!paper && !card ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
@@ -595,6 +559,7 @@ export function openIsland(app, record, w, api) {
       ${album.entrance()}
       ${rests.diaryLink()}
       ${agenda.diaryLink()}
+      ${notebook.indexLink()}
       <h3>最近发生的事</h3>${entries(list)}`,
     )
   }
@@ -616,6 +581,7 @@ export function openIsland(app, record, w, api) {
   const desk = createFairDesk(w, { perform, stamp, atSite, tick })
   const album = createFairAlbum(w)
   const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
+  const notebook = createNotebook(w, { tick, applyNow, atSite, stamp, changeSite })
   const address = createAddressBook(w, { tick, applyNow, stamp, person })
   const agenda = createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person })
   const office = createPostOffice(w, record, {
@@ -718,6 +684,7 @@ export function openIsland(app, record, w, api) {
       playback ||
       rests.command(a, v) ||
       agenda.command(a, v) ||
+      notebook.command(a, v) ||
       address.command(a, v) ||
       office.command(a, v) ||
       windows.command(a, v) ||
@@ -777,10 +744,6 @@ export function openIsland(app, record, w, api) {
       }
       case 'bag':
         return bag()
-      case 'pages':
-        return browse()
-      case 'readPage':
-        return readPage(id)
       case 'item':
         return item(id)
       case 'make': {

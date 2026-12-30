@@ -40,6 +40,8 @@ const css = (
       'address-book',
       'agenda',
       'meet-art',
+      'notebook',
+      'word-art',
     ].map((n) => text('next/' + n + '.css')),
   )
 )
