@@ -12,6 +12,7 @@ import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
 import { BREAD_ACTIONS, validBreadAction } from './bread.js'
 import { validChestAction } from './chest.js'
 import { carryOverReplies } from './gift-memory.js'
+import { bindLeaves, captureLeaves, changeLeaves, checkFolds, finishLeaves } from './folds.js'
 import {
   BREAD,
   checkChapters,
@@ -100,6 +101,7 @@ const recordKeys = [
   'markers',
   'glimpses',
   'pencil',
+  'folds',
   'chapters',
 ]
 const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z', 'beacon']
@@ -215,6 +217,7 @@ function checkRecord(r, now, creating = false, continuing = false) {
   requireThat(r.epoch >= EARLIEST && r.last <= now + DAY, '请核对设备日期与存档时间。')
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
   checkChapters(r)
+  checkFolds(r)
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
   if ('bread' in r.draft)
     requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BREAD), '旧起点没有留下这项吃法。')
@@ -323,7 +326,9 @@ export function baseWorld(record) {
 function initialWorld(record) {
   checkChapters(record)
   const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
-  return createWorld(checkpoint, starts, record.seed, record.chapters?.[0].rules ?? record.rules)
+  const w = createWorld(checkpoint, starts, record.seed, record.chapters?.[0].rules ?? record.rules)
+  bindLeaves(w, record)
+  return w
 }
 
 // The log normally only grows by appending one action. Count its serialized
@@ -354,6 +359,17 @@ const LANDING =
     ),
   )
 const landingRoom = (w) => (w?.me.away ? LANDING : 0)
+
+// No intervention, clock tick, read receipt or extra text in the save.
+// Taking a page out must still be possible at the very edge of capacity.
+export function editFolds(record, w, edit) {
+  sameRules(record)
+  changeLeaves(w, record, edit, (folds) => {
+    if (record.folds && JSON.stringify(folds).length <= JSON.stringify(record.folds).length) return
+    requireThat(reservedLength({ ...record, folds }) + landingRoom(w) < MAX_TEXT, '记录空间不足，夹页未变。')
+  })
+  sizes.delete(record)
+}
 
 // An unconfirmed pencil draft survives a reload but never enters the
 // intervention log or the world until its author explicitly commits it.
@@ -517,11 +533,14 @@ function changeEdition(w, rules, entries, count) {
 
 async function replay(record, now, yieldFrame) {
   const w = initialWorld(record)
+  checkFolds(record)
+  const leaves = record.folds?.leaves ?? []
   if (record.markers) beginFilmMarks(w, record.markers, record.min)
   const target = minutesAt(record, now)
   let started = performance.now()
   const chapters = record.chapters ?? []
   let part = 0,
+    leaf = 0,
     actions = 0
   async function report() {
     await yieldFrame(w.min, target, actions, record.log.length)
@@ -537,10 +556,22 @@ async function replay(record, now, yieldFrame) {
     }
   }
   for (let i = 0; i <= record.log.length; i++) {
-    while (chapters[part]?.count === i) {
-      await runUntil(chapters[part].min)
-      part++
-      changeEdition(w, chapters[part]?.rules ?? record.rules, record.log, i)
+    // At equal count and minute a continuation takes effect first. A
+    // later chapter with no intervening actions can still be days away.
+    while (chapters[part]?.count === i || leaves[leaf]?.count === i) {
+      if (
+        chapters[part]?.count === i &&
+        (leaves[leaf]?.count !== i || chapters[part].min <= leaves[leaf].min)
+      ) {
+        await runUntil(chapters[part].min)
+        part++
+        changeEdition(w, chapters[part]?.rules ?? record.rules, record.log, i)
+      } else {
+        await runUntil(leaves[leaf].min)
+        const ids = []
+        while (leaves[leaf]?.count === i && leaves[leaf].min === w.min) ids.push(leaves[leaf++].id)
+        captureLeaves(w, ids)
+      }
     }
     const entry = record.log[i]
     if (!entry || w.min !== entry.min) await runUntil(entry ? entry.min : target)
@@ -554,6 +585,7 @@ async function replay(record, now, yieldFrame) {
       if (actions % 512 === 0 || (actions % 32 === 0 && performance.now() - started > 50)) await report()
     }
   }
+  finishLeaves(w, record)
   if (record.markers) record.markers = finishFilmMarks(w)
   return w
 }
@@ -583,6 +615,7 @@ export async function continueRecord(text, now = Date.now(), yieldFrame = async 
 }
 
 export function pack(record, world, now = Date.now()) {
+  if (record.folds) finishLeaves(world, record)
   requireThat(
     safeTime(record.min) && world.min >= record.min && safeTime(record.last) && record.last >= record.epoch,
     '存档时间不能倒退。',

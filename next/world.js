@@ -227,10 +227,10 @@ function make(w, a) {
   p.bag.splice(p.bag.indexOf(input), 1)
   const item = newItem(w, p, 'work', input.theme, spec.small, input.id)
   storeItem(p, item)
-  tagHandwork(w, item, input)
   p.activity = '制作' + item.name
   const detail = '用' + input.name + '做了一件' + item.name + '，放进背包里。'
-  record(w, -1, 'item', '动手制作', detail, { item: item.id })
+  const event = record(w, -1, 'item', '动手制作', detail, { item: item.id })
+  tagHandwork(w, item, input, event)
   return respond(detail)
 }
 

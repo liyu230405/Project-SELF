@@ -1,5 +1,7 @@
 import { createPocket } from './pocket.js'
 import { createChestRoom } from './chest-room.js'
+import { createFoldRoom } from './fold-room.js'
+import { diaryWindow, contactWindow } from './diary.js'
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
 import { createNotebook } from './notebook.js'
@@ -498,15 +500,7 @@ export function openIsland(app, record, w, api) {
     const choosing = card?.overlap && near && w.min >= card.at
     const busy = near && (near.talkingUntil || near.withFriendUntil > w.min)
     const contact = first != null ? stamp(first) + ' 第一次见面' : '还没当面见过'
-    const lines = p
-      ? visibleEvents(w)
-          .filter(
-            (x) =>
-              x.participants.includes(id) &&
-              ['message', 'meeting', 'discovery', 'social', 'item', 'conversation'].includes(x.kind),
-          )
-          .slice(0, 24)
-      : []
+    const lines = p ? contactWindow(visibleEvents(w), id) : []
     dialog(
       p?.name || '熟悉的身影',
       `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
@@ -524,17 +518,18 @@ export function openIsland(app, record, w, api) {
         ${!paper && !card ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
         ${near && !busy ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
         ${address.settingsLink(id)}
-        ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
+        ${lines.length ? '<h3>最近的来往</h3>' + entries(lines, id) : ''}`
           : ''
       }`,
       p ? link('contacts', '所有来往', 'left') : '',
     )
   }
-  function entries(list) {
+  function entries(list, id = -1) {
+    const clip = folds.entryButtons(id)
     return list
       .map(
         (x) => `<article class="entry">
-      <small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small><b>${e(x.verb)}${x.withdrawn ? ' · 已收回' : ''}</b>
+      <div class="entry-when"><small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small>${clip(x)}</div><b>${e(x.verb)}${x.withdrawn ? ' · 已收回' : ''}</b>
       <p>${e(x.detail)}</p></article>`,
       )
       .join('')
@@ -569,13 +564,15 @@ export function openIsland(app, record, w, api) {
     if (!broadcast) address.observe(id)
   }
   function diary() {
+    tick()
     const c = day()
-    const list = visibleEvents(w).slice(0, 65)
+    const list = diaryWindow(visibleEvents(w))
     dialog(
       '我的手记',
       `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${me.away ? '散步中' : e(me.place)}</p>
       <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
+      ${folds.indexLink()}
       ${album.entrance()}
       ${rests.diaryLink()}
       ${table.diaryLink()}
@@ -623,30 +620,29 @@ export function openIsland(app, record, w, api) {
   const talk = createTalkSheet(w, { tick, applyNow, atSite, stamp })
   const address = createAddressBook(w, { tick, applyNow, stamp, person })
   const agenda = createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person, talk })
-  const office = createPostOffice(w, record, {
-    perform,
-    stamp,
+  function savePaper() {
+    pendingSave = true
+    const ok = persist()
+    updateHUD()
+    return ok
+  }
+  const folds = createFoldRoom(w, record, { stamp, tick, save: savePaper, diary, person })
+  const office = createPostOffice(w, record, { perform, stamp, atSite, save: savePaper })
+  const chest = createChestRoom(w, record, {
     atSite,
-    save() {
-      pendingSave = true
-      const ok = persist()
-      updateHUD()
-      return ok
-    },
+    stamp,
+    audience,
+    tick,
+    applyNow,
+    unsaved: () => !!saveIssue,
   })
-  const chest = createChestRoom(w, record, { atSite, stamp, audience, tick, applyNow, unsaved: () => !!saveIssue })
   const pocket = createPocket(w, { stamp, audience, here, windows, office, table, chest })
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
     backToBread: table.diary,
     backToMeet: agenda.pages,
-    save() {
-      pendingSave = true
-      const ok = persist()
-      updateHUD()
-      return ok
-    },
+    save: savePaper,
     show(shot) {
       if (!!shot !== !!playback) $('#notice')?.classList.remove('show')
       playback = shot ? { current: shot } : null
@@ -727,6 +723,7 @@ export function openIsland(app, record, w, api) {
     if (
       cinema.command(a, v) ||
       playback ||
+      folds.command(a, v) ||
       chest.command(a, v) ||
       table.command(a, v) ||
       rests.command(a, v) ||
