@@ -4,6 +4,28 @@ import { markFrame } from './vault.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
+// The film only joins lines people actually spoke to each other. It cannot
+// look up a private friendship, a plan for tomorrow or an unsent question.
+function conversationsWith(shots, owner) {
+  const pairs = new Map()
+  for (const shot of shots) {
+    if (!shot.tableMoment || shot.shot.people.length !== 2) continue
+    const peer = shot.shot.people.find((other) => other !== owner)
+    if (!Number.isInteger(peer) || peer < 0) continue
+    if (!pairs.has(peer)) pairs.set(peer, [])
+    pairs.get(peer).push(shot)
+  }
+  const groups = []
+  for (const [peer, moments] of pairs) {
+    const here = new Set(moments.map((s) => s.id))
+    const first = moments.find((s) => here.has(s.recalledId))
+    const latest = moments.at(-1)
+    const use = new Set([moments[0].id, first?.id, first?.recalledId, latest.id, latest.recalledId])
+    groups.push({ peer, recalled: !!first, steps: moments.filter((s) => use.has(s.id)) })
+  }
+  return groups.sort((a, b) => b.steps.at(-1).id - a.steps.at(-1).id)
+}
+
 // The film catalogue contains only displayable snapshots. No plans, private
 // reasons, action handlers, message bodies or writable character references.
 export function programme(w, owner, marker = null) {
@@ -23,7 +45,8 @@ export function programme(w, owner, marker = null) {
   }
   const after = marker == null ? [] : shots.filter((s) => s.id > marker)
   const paper = shots.filter((s) => s.kind === 'postcard')
-  return { owner, shots, days, works, featured, origin, after, marker, paper }
+  const conversations = conversationsWith(shots, owner)
+  return { owner, shots, days, works, featured, origin, after, marker, paper, conversations }
 }
 
 export function createCinema(w, record, { show, save, stamp }) {
@@ -50,7 +73,7 @@ export function createCinema(w, record, { show, save, stamp }) {
         const last = list[0]
         const marker = at(p.id)
         const after = marker && list.filter((x) => x.id > marker)
-        const action = after?.length ? '︱ 有新的片段' : ''
+        const action = after?.length ? '︱ 书签后还有 ' + after.length + ' 段' : ''
         return `<div class="film-row">
         <button class="list-row" data-a="showFilm" data-v="${p.id}" ${last ? '' : 'disabled'}>
           ${portrait(p.id)}
@@ -87,7 +110,7 @@ export function createCinema(w, record, { show, save, stamp }) {
   function index(id, day = null) {
     pause()
     page = programme(w, id, at(id))
-    const { works, featured, origin, days, marker, after, paper } = page
+    const { works, featured, origin, days, marker, after, paper, conversations } = page
     const dates = Array.from(days.keys()).reverse()
     const number = day ?? dates[0]
     const more = works.filter((w) => !featured.includes(w))
@@ -119,6 +142,22 @@ export function createCinema(w, record, { show, save, stamp }) {
       ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
+      ${
+        conversations.length
+          ? '<h3>在长桌旁说过的话</h3>' +
+            conversations
+              .map(({ peer, steps, recalled }) =>
+                row(
+                  'filmTalk',
+                  '和' + name(peer) + (recalled ? '又聊起了那天的事' : '聊了十分钟'),
+                  steps.length + ' 幕　·　' + stamp(steps.at(-1).at),
+                  'user',
+                  peer,
+                ),
+              )
+              .join('')
+          : ''
+      }
       <p class="quiet">近期可按日翻看，更久以前只保留选段。片段只记录发生过的动作。</p>`,
       link('filmList', '换个人', 'left') + btn('showFilm', '最近一刻', 'play', 'primary', id),
       'film-library',
@@ -275,6 +314,11 @@ export function createCinema(w, record, { show, save, stamp }) {
       case 'filmPaper':
         launch(page.owner, page.paper, 0, '候船室的那张纸', true)
         break
+      case 'filmTalk': {
+        const topic = page.conversations.find((c) => c.peer === id)
+        if (topic) launch(page.owner, topic.steps, 0, '和' + name(id) + '说过的话', true)
+        break
+      }
       case 'filmFirst': {
         const i = page.shots.indexOf(page.origin)
         launch(id, page.shots, i)

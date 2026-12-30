@@ -7,6 +7,7 @@ import {
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
 import { stepOuting } from './visits.js'
+import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
 import { decideCard, noticePrint } from './sketch-life.js'
 import { workBeat } from './threads.js'
@@ -99,6 +100,7 @@ function affect(w, p, other, event, delta) {
 
 function introduction(w, p, viaCard) {
   if (!viaCard && !coPresent(w.me, p)) return reject('要当面打招呼，得先在同一处遇见。')
+  if (!viaCard && p.talkingUntil) return reject('对方正在谈话，稍后再来吧。')
   const familiar = known(w, p)
   if (viaCard && familiar) return reject('已经抄下这里的地址了。')
   if (!viaCard && w.min - (p.relationships[-1]?.lastHello ?? -DAY) < 5) return reject('刚刚才打过招呼，留一点时间给彼此吧。')
@@ -115,12 +117,21 @@ function introduction(w, p, viaCard) {
   const firstMeeting = w.me.relationships[p.id].firstMet == null
   w.me.relationships[p.id].firstMet ??= w.min
   const reserved = p.energy < 28 || p.traits.autonomy - p.traits.social > 38
-  const detail = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。' + (reserved
+  const reply = !reserved && !contactPause(w, p.id) && b.lastReply
+  const opening = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。'
+  const shared = reply?.memory
+  const detail = opening + (reserved
     ? '“你好。现在想自己待会儿，有事可以给我写信。”'
+    : shared ? '“看到你，我又想起回信里说的「' + shared + '」了。”'
+    : reply && firstMeeting ? '“一直在想，给你回信的时候要是能看到你的表情就好了。”'
     : !firstMeeting ? pick(['“又见面了。你也在这儿散步吗？”', '“今天过得怎么样？”', '“你好呀，正巧碰到你。”'], roll(w, p.id, 405))
-    : familiar ? '“原来是看过我卡片的人。很高兴见到你。”'
+    : familiar ? '“你好。终于当面见到了。”'
     : '“原来你也是从同一天出发的。我在' + p.island + '安顿下来了。”')
-  const e = record(w, -1, 'discovery', '当面打招呼', detail, { target: p.id, with: [p.id] })
+  const e = record(w, -1, 'discovery', '当面打招呼', detail, {
+    target: p.id, with: [p.id], cause: reply && (firstMeeting || shared) ? reply.id : null,
+  })
+  if (shared) e.shot.summary = opening + '聊起两人信里提过的一件往事。'
+  if (reply) delete b.lastReply
   const increase = w.min - b.lastHello < 120 ? 0 : reserved ? 1 : 5
   b.lastHello = w.min
   b.meetings++
@@ -206,6 +217,7 @@ function make(w, a) {
 
 function give(w, p, a) {
   if (!coPresent(w.me, p)) return reject('要当面送出这份心意。')
+  if (p.talkingUntil) return reject('对方正在谈话，稍后再来吧。')
   const item = w.me.bag.find(i => String(i.id) === String(a.item))
   if (!item) return reject('背包里没有这件东西。')
   if (w.min - (p.relationships[-1]?.lastGift ?? -DAY) < 60) return reject('刚送过一件了，等一小时再送吧。')
@@ -272,7 +284,7 @@ function reply(w, p) {
 
   const t = p.traits
   const reserved = t.autonomy > 74 && b.trust < 45
-  let message
+  let message, memory
   if (topic === 'space') {
     message = '好，这七天我不主动写信，也不约你。'
   } else if (topic === 'resume') {
@@ -286,6 +298,7 @@ function reply(w, p) {
   } else if (topic === 'memory' && w.checkpoint.memories?.length) {
     const memories = w.checkpoint.memories
     const m = memories.find(m => text.includes(m.title)) ?? pick(memories, roll(w, p.id, 420))
+    memory = m.title
     message = '读到你的信，我先想起的是「' + m.title + '」。'
   } else if (topic === 'listen') {
     message = habitScore(p, 'setback') > 54 ? '我把你的信读了两遍。你愿意再讲讲的话，我在听。'
@@ -301,6 +314,7 @@ function reply(w, p) {
   }
   b.replyAfter = reserved ? midnight(w) + DAY : w.min + 180
   b.source = send(w, p, 'message', message, source).id
+  b.lastReply = memory ? { id: b.source, memory } : { id: b.source }
   return message
 }
 
@@ -315,7 +329,8 @@ function write(w, p, a) {
   if (a.intent) event.intent = a.intent
   w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
   bond(w, p, -1).lastLetter = w.min
-  const delay = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
+  const delivery = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
+  const delay = Math.max(delivery, (p.talkingUntil ?? w.min) - w.min)
   p.mail = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
   if (!delay && !p.sleeping) {
     const answer = reply(w, p)
@@ -362,7 +377,7 @@ function invite(w, p, a) {
   const where = when(w, at) + '，在' + island + '的' + place
   const e = send(w, p, 'meeting', where + '见一面，好吗？', b.source, false)
   const request = { island, place, at, source: e.id }
-  if (p.sleeping) {
+  if (p.sleeping || p.talkingUntil) {
     p.invitation = request
     return respond('邀约已投进信箱，等对方看过以后再答复。', 'sent')
   }
@@ -378,6 +393,7 @@ function answerInvite(w, p, { island, place, at, source }) {
   const uncertainty = roll(w, p.id, 431) * 60
   const hour = (at + w.startMinute) % DAY
   const inconvenient = at <= w.min || hour < 420 || hour >= 1320 || p.energy < 22 ||
+    (p.talkingUntil && at <= p.talkingUntil) ||
     (p.promise && Math.abs(p.promise.at - at) < 90) ||
     (p.routine.outing && Math.abs(p.routine.outing.at - at) < 60)
   if (b.missed > 1 || uncertainty > score + 9) {
@@ -555,6 +571,7 @@ function keepPromise(w, p) {
     host.name + '和' + guest.name + '聊起《' + v.title + '》。两人把各自想试的办法画在了同一张纸上。', {
       with: [guest.id], target: guest.id, cause: v.source, milestone: true,
     })
+  recallTableTalk(w, host, guest, e)
   affect(w, host, guest.id, e, 8).meetings++
   affect(w, guest, host.id, e, 7).meetings++
   learnHabit(host, 'booking', e, 1, 'helped')
@@ -564,7 +581,7 @@ function keepPromise(w, p) {
 
 function encounter(w, p) {
   if (p.place === '住处' || p.sleeping) return
-  const others = w.people.filter(q => q !== p && !q.sleeping && q.promise?.at !== w.min && coPresent(p, q) &&
+  const others = w.people.filter(q => q !== p && availableToMeet(w,p,q) && !q.sleeping && q.promise?.at !== w.min && coPresent(p, q) &&
     w.min - (p.relationships[q.id]?.last ?? -DAY) > 180)
   if (!others.length) return
   const q = pick(others, roll(w, p.id, 500))
@@ -597,6 +614,7 @@ function encounter(w, p) {
     item: share ? item.id : null, milestone: first || !!helps || !!share,
   })
   if (!offer && !share) {
+    recallTableTalk(w, p, q, e)
     observeBreak(p, e)
     observeBreak(q, e)
   }
@@ -729,7 +747,9 @@ function decide(w, p) {
     }
     duration = 18
   } else if (inTransit) {
+    const trip = day.outing
     duration = stepOuting(w, p, { weatherAt, keepPromise, onPier:noticePrint })
+    seatAtTable(w, p, trip, duration)
   } else if (p.location !== p.island) {
     goHome(w, p)
     duration = 25
@@ -752,10 +772,10 @@ function decide(w, p) {
     } else takeBreak(w, p)
   }
   if (p.place !== '住处') {
-    if (!meetingFriend) encounter(w, p)
-    checkBulletin(w, p)
+    if (!meetingFriend && !tryTableTalk(w, p)) encounter(w, p)
+    if (!p.talkingUntil) checkBulletin(w, p)
   }
-  reachOut(w, p)
+  if (!p.talkingUntil) reachOut(w, p)
   const deadline = Math.min(day.bed, day.outing?.at ?? Infinity, day.meals[0] > w.min ? day.meals[0] : Infinity)
   p.nextAt = inTransit ? Math.min(deadline, w.min + duration)
     : deadline <= w.min + duration + 14 ? deadline : w.min + duration
@@ -773,17 +793,20 @@ export function advance(w, minutes) {
     let next = Infinity
     for (const p of w.people) next = Math.min(next, p.nextAt, p.mail?.due ?? Infinity)
     for (const date of w.me.appointments) next = Math.min(next, date.until ?? date.at)
+    for (const c of w.tableTalks ?? []) next = Math.min(next, c.at)
     if (next > end) break
     if (next <= w.min) throw Error('岛上的日程出现了无效时间。')
     w.min = next
     for (const date of [...w.me.appointments]) if ((date.until ?? date.at) === next) dueAppointment(w, date)
+    finishTableTalks(w, affect, suggestVisit)
     for (const p of w.people) {
       if (p.nextAt === next) decide(w, p)
       if (p.mail && p.mail.due === next) {
         if (p.sleeping) p.mail.due = p.nextAt
+        else if (p.talkingUntil) p.mail.due = p.talkingUntil
         else reply(w, p)
       }
-      if (!p.sleeping && p.invitation) {
+      if (!p.sleeping && !p.talkingUntil && p.invitation) {
         answerInvite(w, p, p.invitation)
         p.invitation = null
       }

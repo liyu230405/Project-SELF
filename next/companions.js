@@ -1,5 +1,6 @@
 import { coPresent, dayOf, prepend, record, roll } from './events.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
+import { availableToMeet } from './table-talk.js'
 
 // In this world "提前定下" means putting it on a later page of the
 // calendar. A preference tips a close decision, never a time conflict.
@@ -42,6 +43,7 @@ const company = (w, p) => roll(w, p.id, 532) < 0.05 + 0.009 * habitScore(p, 'sho
 export function visitGallery(w, p, site, inspire) {
   if (
     p.sleeping ||
+    p.talkingUntil ||
     p.away ||
     p.location !== site.island ||
     p.place !== site.place ||
@@ -56,6 +58,7 @@ export function visitGallery(w, p, site, inspire) {
         q !== p &&
         q.id !== site.maker &&
         !q.sleeping &&
+        availableToMeet(w, p, q) &&
         coPresent(p, q) &&
         p.relationships[q.id] &&
         q.relationships[p.id] &&

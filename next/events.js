@@ -58,9 +58,27 @@ function retainStep(w, event) {
   }
 }
 
+// An old question and the first time someone brought it back form a pair.
+// The most recent exchange stays long enough to be recalled at the next
+// meeting. Bounded by six events per unordered pair (at most 28 pairs).
+function retainExchange(w, event) {
+  const [a, b] = event.participants
+  const archive = w.conversationArchive ??= []
+  const thread = archive.find(list => list[0].participants.includes(a) && list[0].participants.includes(b))
+  if (!thread) {
+    archive.push([event])
+    return
+  }
+  thread.push(event)
+  if (thread.length <= 6) return
+  const recall = thread.find(e => e.recalledId != null)
+  const disposable = thread.findIndex((e, i) => i > 0 && e !== recall && e.id !== recall?.recalledId)
+  thread.splice(disposable, 1)
+}
+
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
-  return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], ...stories]
+  return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], ...stories, ...(w.conversationArchive ?? [])]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -88,6 +106,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     // At most two autonomous editions, choices to share or withdraw, and
     // one borrowed color per author. Other arrivals cannot age them out.
     else if (old.kind === 'postcard' && old.milestone) prepend(w.cardArchive ??= [], old, 64)
+    else if (old.tableMoment && old.participants.length === 2) retainExchange(w, old)
     else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
   }
@@ -114,6 +133,7 @@ function projectEvent(e, viewer, seen) {
   else if (e.thread) copy.thread = { ...e.thread }
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
+  if (copy.recalledId != null && !seen.has(copy.recalledId)) delete copy.recalledId
   return copy
 }
 
@@ -139,7 +159,8 @@ export function sceneAt(w, eventId, viewer = -1) {
   }
   const event = lookup(eventId)
   if (!event) return null
-  return projectEvent(event, viewer, new Set(event.cause && lookup(event.cause) ? [event.cause] : []))
+  const links = [event.cause, event.recalledId].filter(id => id != null && lookup(id))
+  return projectEvent(event, viewer, new Set(links))
 }
 
 export function who(w, target, viewer = -1) {

@@ -323,13 +323,13 @@ export function openIsland(app, record, w, api) {
   function item(id) {
     const x = me.bag.find((t) => t.id === id)
     if (!x) return bag()
-    const options = here().filter((p) => me.known.includes(p.id))
+    const options = here().filter((p) => me.known.includes(p.id) && !p.talkingUntil)
     dialog(
       x.name,
       `<p>${e(x.island)}　·　${stamp(x.at)}</p>
       <p>${x.kind === 'material' ? '在旅途中收集的材料。' : x.maker === -1 ? '亲手做的作品。' : '来自' + e(audience(x.maker)) + '的礼物。'}</p>
       ${x.kind === 'material' ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id) : ''}
-      ${options.map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id)).join('') || empty('当面认识以后，就可以试着把它送给对方。')}`,
+      ${options.map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id)).join('') || empty('见面时，可以把它送给身边有空的朋友。')}`,
       btn('bag', '返回背包', 'left', 'subtle'),
     )
   }
@@ -399,7 +399,7 @@ export function openIsland(app, record, w, api) {
             return row(
               'person',
               p.name,
-              event ? `${stamp(event.at)}　${event.detail.slice(0, 42)}` : p.island + ' · 已经认识',
+              event ? `${stamp(event.at)}　${event.detail.slice(0, 42)}` : p.island + ' · 已记下通信地址',
               'mail',
               id,
             )
@@ -432,7 +432,7 @@ export function openIsland(app, record, w, api) {
       `<div class="who">
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
       <p>${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}<small>${p ? '从 ' + cp.date + ' 一起出发' : '你们似乎在哪里见过。'}</small></p></div>
-      ${near ? row('hello', p ? '聊两句' : '打个招呼', '当面认识彼此', 'user', id) : ''}
+      ${near?.talkingUntil ? '<p class="note">正在和人说话，过会儿再来吧。</p>' : near ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : ''}
       ${
         p
           ? appointment(me.appointments.find((a) => a.target === id)) +
@@ -440,7 +440,7 @@ export function openIsland(app, record, w, api) {
         ${boundary(id)}
         ${row('letter', '写封信', '问候、聊聊近况或说说自己想要的距离', 'pen', id)}
         ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
-        ${near ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
+        ${near && !near.talkingUntil ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
         ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
           : ''
       }`,

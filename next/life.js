@@ -35,7 +35,7 @@ const practices = {
     hands: ['揉到面团能拉出一层薄膜', '把烤盘换到下层', '切开试烤的第一只，摸了摸内芯'],
     ideas: ['试着让盐味迟一点出现', '算了算低温发酵的时间', '给配方画了张温度曲线'],
     snag: '晾凉以后外皮太硬', fix: '把一小块熟面糊揉进下一批', test: '放凉再掰开，里面还有细密的小气孔',
-    off: '把昨天的面包边烤脆，撒上几粒盐',
+    off: '把切下的面包边烤脆，撒上几粒盐',
   },
   摄影: {
     place: '灯塔', material: '一张空白相纸', small: '海雾明信片',
@@ -476,7 +476,7 @@ export function planDay(w, p, day = dayOf(w)) {
   }
 }
 
-const breakfasts = ['切开一只热面包', '煎了个边缘焦脆的蛋', '把燕麦煮到冒泡', '用昨晚的米饭煮了粥']
+const breakfasts = ['切开一只热面包', '煎了个边缘焦脆的蛋', '把燕麦煮到冒泡', '揭开锅盖，舀了一碗热粥']
 const dishes = ['把番茄煨进一小锅面里', '用剩菜炒了一碗饭', '冲开一碗热汤，慢慢喝完', '烤了几片土豆，撒上一点盐', '给饭团裹上脆海苔']
 
 export function eat(w, p) {
@@ -514,6 +514,7 @@ const distractions = {
 function lookForCompany(w, p, id, detail) {
   const e = record(w, p.id, 'activity', p.activity, detail)
   p.routine.company = { id, at: e.at, source: e.id, island: p.location, place: p.place, activity: p.activity }
+  p.tableQuestion = { topic: id, source: e.id, at: e.at }
 }
 
 // Called on both sides of an ordinary conversation, before remembering it.
@@ -527,6 +528,7 @@ export function observeBreak(p, e) {
   if (!e.participants?.some(id => id !== p.id && e.shot?.people?.includes(id))) return null
   const lesson = learnHabit(p, aim.id, e, 1, 'helped')
   if (!lesson) return null
+  if (p.tableQuestion?.source === aim.source) delete p.tableQuestion
   delete p.routine.company
   if (e.actor === p.id) e.cause ??= aim.source
   if (aim.id === 'reading') e.detail += p.name + '翻到最后一页，跟对方聊起了书里的结尾。'

@@ -61,11 +61,14 @@ export function reels(w, id) {
       (ev) =>
         ev.shot &&
         allowed.has(ev.kind) &&
-        (ev.actor === id || (['social', 'discovery'].includes(ev.kind) && ev.shot.people.includes(id))),
+        (ev.actor === id ||
+          (['social', 'discovery', 'activity'].includes(ev.kind) && ev.shot.people.includes(id))),
     )
     .map((ev) => {
       const { id, actor, at, detail, verb, place, island, kind, shot } = ev
-      const frame = { id, actor, at, detail, verb, place, island, kind, shot }
+      const frame = { id, actor, at, detail: shot.summary ?? detail, verb, place, island, kind, shot }
+      if (ev.tableMoment) frame.tableMoment = ev.tableMoment
+      if (ev.recalledId != null) frame.recalledId = ev.recalledId
       if (kind === 'postcard' && place === '码头') {
         const issued = w.people[actor]?.card?.issued?.find((item) => item.edition === id)
         if (issued) frame.print = picture(issued)
