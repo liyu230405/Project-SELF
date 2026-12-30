@@ -796,6 +796,146 @@ def return_later(game, hours):
     expect(p.locator("#game-day")).to_be_visible()
 
 
+def failed_first_write(game):
+    """Fill a disposable profile, preserve the actual original, then free only the filler."""
+    p, click = game.page, game.click
+    blank_fixture(game, 3, startMinute=1140)
+    click("gameMenu")
+    click("leave")
+    original = game.records()[0]
+    key = SLOT + original["id"]
+    raw = game.raw(key)
+    # The browser's own QuotaExceededError, not a mocked game response.
+    filled = p.evaluate("""() => {
+        let limited=false, n=0
+        for (let length=262144;length>=64;length/=2) {
+            while (n<128) {
+                try {localStorage.setItem('fill-' + n,'草'.repeat(length));n++}
+                catch(e) {
+                    if (e.name !== 'QuotaExceededError') throw e
+                    limited=true
+                    break
+                }
+            }
+        }
+        return limited && n<128
+    }""")
+    check(filled, "A real browser storage limit was not reached")
+    p.locator("#import").set_input_files({
+        "name": "fictional.json", "mimeType": "application/json", "buffer": raw.encode("utf-8")
+    })
+    click("confirm")
+    badge = p.locator("#game-day .ledger")
+    expect(badge).to_contain_text("未保存")
+    expect(p.locator("#notice.show")).to_have_count(0, timeout=9000)
+    expect(badge).to_be_visible()
+    badge.click()
+    expect(game.modal).to_contain_text("只在此窗口")
+    expect(game.modal).to_contain_text("空间不足")
+    expect(game.modal).not_to_contain_text("行动后自动存档")
+    expect(game.modal).not_to_contain_text("本机独立存档")
+    click("saveNow")
+    expect(game.modal.locator('[data-a="saveNow"]')).to_be_focused()
+    click("close")
+    click("places")
+    click("go", "面包店")
+    click("breadTable")
+    click("breadPick", "save")
+    click("breadDo")
+    click("close")
+    badge.click()
+    copy = json.loads(game.backup("backup"))
+    check(copy["id"] != original["id"] and copy["log"][-1]["action"]["choice"] == "save",
+          "Export did not keep my in-memory decision")
+    check(game.raw(key) == raw and len(game.records()) == 1, "A failed import touched an existing slot")
+    p.evaluate("""() => Object.keys(localStorage).filter(k=>k.startsWith('fill-'))
+                  .forEach(k => localStorage.removeItem(k))""")
+    badge.click()
+    click("saveNow")
+    expect(badge).to_have_count(0)
+    saved = game.records()
+    check(len(saved) == 2 and game.raw(key) == raw, "Retry changed the original")
+    current = next(r for r in saved if r["id"] == copy["id"])
+    check(current["log"] == copy["log"], "Retry lost an in-memory action")
+    click("gameMenu")
+    expect(game.modal).to_contain_text("行动后自动存档")
+    click("leave")
+    click("library")
+    click("resume", copy["id"])
+    click("bag")
+    expect(game.modal).to_contain_text("留给早饭")
+    click("close")
+    click("gameMenu")
+    # A different window has resumed our copy while the save menu is open.
+    with p.context.new_page() as tab:
+        tab.clock.set_fixed_time(EPOCH)
+        tab.goto(NEXT)
+        sibling = Game(tab)
+        sibling.click("library")
+        sibling.click("resume", copy["id"])
+        revised = sibling.raw(SLOT + copy["id"])
+    p.bring_to_front()
+    game.modal.locator('[data-a="origin"]').focus()
+    p.clock.set_fixed_time(EPOCH + 60)
+    expect(game.modal).to_contain_text("只在此窗口")
+    expect(game.modal).to_contain_text("已在别处更新")
+    expect(game.modal.locator('[data-a="origin"]')).to_be_focused()
+    check(game.raw(SLOT + copy["id"]) == revised, "The old tab wrote over a newer revision")
+
+
+def last_place(game, webgl=False):
+    p, click = game.page, game.click
+    blank_fixture(game)
+    click("gameMenu")
+    click("leave")
+    d = game.records()[0]
+    d["log"] = [{"min": 0, "action": {"type": "travel", "place": "码头" if i % 2 else "图书馆"}}
+                for i in range(24999)]
+    raw = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+    game.set_raw(SLOT + d["id"], raw)
+    p.reload()
+    p.locator('[data-a="resume"]').first.click()
+    expect(p.locator("[data-progress]")).to_contain_text("/ 24999 笔")
+    expect(p.locator("[data-progress]")).not_to_contain_text("NaN")
+    game.modal.locator('footer [data-a="close"]').click()
+    expect(p.locator("#game-day")).to_have_count(0)
+    check(game.raw(SLOT + d["id"]) == raw, "Cancelling same-minute replay wrote into the original")
+    click("resume")
+    expect(p.locator("#here")).to_contain_text("图书馆")
+    badge = p.locator("#game-day .ledger")
+    expect(badge).to_contain_text("记录将满")
+    badge.click()
+    expect(game.modal).to_contain_text("最多再记 1 笔")
+    click("close")
+    if webgl:
+        check(p.locator("#isle canvas").count() == 1, "3D walk test used the flat map")
+        click("places")
+        click("go", "菜园")
+        expect(p.locator("#notice")).to_contain_text("还在原地", timeout=55000)
+        expect(p.locator("#here")).to_contain_text("图书馆")
+        check(len(game.records()[0]["log"]) == 24999, "The first step took the last spot")
+        click("viewMap")
+    click("places")
+    click("go", "菜园")
+    expect(game.modal).to_contain_text("菜园")
+    click("close")
+    expect(badge).to_contain_text("行动记录已满")
+    stored = game.records()[0]
+    check(len(stored["log"]) == 25000 and stored["log"][-1]["action"]["place"] == "菜园",
+          "Direct travel did not save the destination")
+    p.locator('[data-map]').filter(has_text="图书馆").first.click()
+    expect(p.locator("#here")).to_contain_text("菜园")
+    expect(p.locator("#notice")).to_contain_text("行动记录已满")
+    badge.click()
+    expect(game.modal).to_contain_text("仍能旁观")
+    check(json.loads(game.backup("backup"))["log"] == stored["log"], "Failed action was retained")
+    click("cinema")
+    click("peekNext")
+    expect(p.locator("#cinema")).to_be_visible()
+    click("returnHere")
+    check(len(game.records()[0]["log"]) == 25000, "Watching wrote to a full action log")
+
+
 def meal_draft(game):
     p, click = game.page, game.click
     click("new")
@@ -1791,6 +1931,12 @@ def run():
                     with isolated(browser, 365, 735) as game:
                         film_library(game)
                         print("✓ thirty-day diary, story replays, bookmark, observation boundaries")
+                    with isolated(browser, 320, 568) as game:
+                        failed_first_write(game)
+                        print("✓ real storage quota on import, persistent warning, backup, retry and original intact")
+                    with isolated(browser, 568, 320) as game:
+                        last_place(game)
+                        print("✓ real last journey, full actions refuse, private backup and passive viewing")
                     with isolated(browser, 320, 568) as game:
                         meal_draft(game)
                         print("✓ optional food habit, changing mind and continuing a copy of a v3 draft")

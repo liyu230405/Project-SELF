@@ -798,3 +798,57 @@ body:has(.game) > #notice {
 .letter-intent select {
   font-size: .91rem;
 }
+
+/* Keep a failed first write visible after the temporary notice goes
+   away. The badge follows the date so it doesn't cover a route or bag. */
+.day-plaque .ledger {
+  background: #ffeac4;
+  border: 1px solid #fff8e0;
+  color: #733e18;
+  align-self: flex-start;
+  padding: 8px 12px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  min-height: 36px;
+  gap: 6px;
+}
+.day-plaque .ledger.unsaved {
+  background: #983a24;
+  color: #fff9ee;
+}
+.day-plaque .ledger .icon {
+  color: currentColor;
+  width: 16px;
+}
+.day-plaque .ledger:hover {
+  background: #ffdfa6;
+}
+.day-plaque .ledger.unsaved:hover {
+  background: #763024;
+}
+@media (max-width: 945px) {
+  .day-plaque:has(.ledger) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+@media (max-height: 530px) and (min-width: 550px) {
+  .day-plaque:has(.ledger) {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .day-plaque:has(.ledger) button:not(.ledger) {
+    max-width: calc(100vw - 354px);
+  }
+  .day-plaque .ledger {
+    align-self: center;
+  }
+}
+@media (max-width: 360px) {
+  .day-plaque .ledger {
+    padding: 6px 8px;
+    font-size: 0.8rem;
+  }
+}

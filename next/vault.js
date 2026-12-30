@@ -45,6 +45,11 @@ const MAX_LOG = 25000
 // String.length counts UTF-16 code units. A JSON file written by this app
 // needs at most three UTF-8 bytes per unit, even for non-BMP characters.
 export const MAX_TEXT = 3000000
+// An imported copy must have space for a rule boundary even when its
+// source had only enough room to record a clock and save revision.
+// Only validated chapter metadata can use this extra space.
+const MAX_CHAPTER_TEXT = 2048
+export const MAX_FILE = MAX_TEXT + MAX_CHAPTER_TEXT
 const MINUTE = 60000
 const DAY = 1440 * MINUTE
 const EAST = 14 * 60 * MINUTE
@@ -54,6 +59,11 @@ export const nonce = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(16).padStart(8, '0')).join('')
 const validId = (id) => typeof id === 'string' && /^[0-9a-f]{24}$/.test(id)
 const safeTime = (t) => Number.isSafeInteger(t) && t >= 0 && t < LATEST
+export function storageProblem(err) {
+  if (err?.name === 'QuotaExceededError') return '本机空间不足。请先导出备份，再腾出空间重试。'
+  if (err?.name === 'SecurityError') return '浏览器没有开放本机存储。离开前请导出备份。'
+  return err?.message || '写入本机失败。离开前请导出备份。'
+}
 // UTC+14 is the latest possible civil day at the instant of departure.
 const lastDepartureDay = (epoch) => new Date(epoch + EAST).toISOString().slice(0, 10)
 const obj = (o) => o && typeof o === 'object' && !Array.isArray(o)
@@ -243,13 +253,35 @@ function checkRecord(r, now, creating = false, continuing = false) {
     )
 }
 
-function decode(text) {
-  requireThat(typeof text === 'string' && text.length < MAX_TEXT, '档案太大，无法载入。')
+function fits(text, data) {
+  if (text.length < MAX_TEXT) return true
+  if (
+    text.length >= MAX_FILE ||
+    data?.format !== FORMAT ||
+    !Array.isArray(data.chapters) ||
+    !Array.isArray(data.log)
+  )
+    return false
+  // Validate before stringifying anything supplied by an importer. The
+  // chapter list is strictly increasing and bounded by the known editions.
   try {
-    return JSON.parse(text)
+    checkChapters(data)
   } catch {
-    throw Error('文件不是有效的 JSON。')
+    return false
   }
+  const extra = JSON.stringify({ chapters: data.chapters }).length - 1
+  return extra <= MAX_CHAPTER_TEXT && text.length - extra < MAX_TEXT
+}
+function decode(text) {
+  requireThat(typeof text === 'string' && text.length < MAX_FILE, '档案太大，无法载入。')
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw Error(text.length >= MAX_TEXT ? '档案太大，无法载入。' : '文件不是有效的 JSON。')
+  }
+  requireThat(fits(text, data), '档案太大，无法载入。')
+  return data
 }
 
 export function parseRecord(text, now = Date.now()) {
@@ -291,13 +323,29 @@ function initialWorld(record) {
 // pack() checks the exact serialized snapshot again before it can be written.
 const sizes = new WeakMap()
 function reservedLength(record) {
+  const { chapters, ...contents } = record
   return JSON.stringify({
-    ...record,
+    ...contents,
     revision: record.id,
     min: Number.MAX_SAFE_INTEGER,
     last: Number.MAX_SAFE_INTEGER,
   }).length
 }
+
+// A walk can be interrupted by a letter, opening an album or closing
+// the browser. Keep one ordinary local arrival possible even then.
+const LANDING =
+  1 +
+  Math.max(
+    ...PLACES.map(
+      (place) =>
+        JSON.stringify({
+          min: Number.MAX_SAFE_INTEGER,
+          action: { type: 'travel', place },
+        }).length,
+    ),
+  )
+const landingRoom = (w) => (w?.me.away ? LANDING : 0)
 
 // An unconfirmed pencil draft survives a reload but never enters the
 // intervention log or the world until its author explicitly commits it.
@@ -312,7 +360,7 @@ export function holdPencil(record, w, turn, strokes) {
   const pencil = { type: 'drawCard', version: c.version, turn, strokes: structuredClone(strokes) }
   requireThat(validCardAction(pencil) && strokes.length <= c.left, '原件放不下这份草图。')
   const length = reservedLength({ ...record, pencil })
-  requireThat(length < MAX_TEXT, '行动记录空间不足，未保存这笔草稿。')
+  requireThat(length + landingRoom(w) < MAX_TEXT, '行动记录空间不足，未保存这笔草稿。')
   record.pencil = pencil
   sizes.delete(record)
 }
@@ -326,28 +374,63 @@ export function markFrame(record, owner, id, w) {
   const markers = record.markers?.slice() ?? Array(record.draft.count).fill(null)
   markers[owner] = id
   const length = reservedLength({ ...record, markers })
-  requireThat(length < MAX_TEXT, '记录空间不足，尚未放入书签。')
+  requireThat(length + landingRoom(w) < MAX_TEXT, '记录空间不足，尚未放入书签。')
   requireThat(!w || setFilmMark(w, owner, id), '已无法回到这段片段。')
   record.markers = markers
   sizes.delete(record)
 }
 // Optional spectator metadata. The world, its rule log and its private
 // film marks are never derived from this list. A maximum of eight numbers.
-export function noteScreening(record, owner) {
+export function noteScreening(record, owner, w) {
   sameRules(record)
   requireThat(Number.isInteger(owner) && owner >= 0 && !Object.is(owner, -0) && owner < record.draft.count)
   if (record.glimpses?.includes(owner)) return false
   const glimpses = [...(record.glimpses ?? []), owner]
-  requireThat(reservedLength({ ...record, glimpses }) < MAX_TEXT, '档案已满，这次旁观无法记下。')
+  requireThat(
+    reservedLength({ ...record, glimpses }) + landingRoom(w) < MAX_TEXT,
+    '档案已满，这次旁观无法记下。',
+  )
   record.glimpses = glimpses
   sizes.delete(record)
   return true
 }
-function sizeAfter(record, entry) {
+function usage(record) {
   const old = sizes.get(record)
-  const length =
-    old?.log === record.log && old.count === record.log.length ? old.length : reservedLength(record)
-  return length + JSON.stringify(entry).length + (record.log.length ? 1 : 0)
+  if (old?.log === record.log && old.count === record.log.length) return old.length
+  const length = reservedLength(record)
+  sizes.set(record, { log: record.log, count: record.log.length, length })
+  return length
+}
+function entryLength(record, entry) {
+  return JSON.stringify(entry).length + Number(record.log.length > 0)
+}
+// This is the action ledger, separate from the browser's storage quota.
+// Counting the shortest possible command gives a lower bound, not a
+// promise that a particular trip or letter will fit.
+export function recordSpace(record, minute = record.min) {
+  const rows = Math.max(0, MAX_LOG - record.log.length)
+  const units = Math.max(0, MAX_TEXT - 1 - usage(record))
+  const at = Math.max(minute, record.log.at(-1)?.min ?? 0)
+  const minimum = entryLength(record, { min: at, action: { type: 'seek' } })
+  return {
+    rows,
+    units,
+    near: rows <= MAX_LOG / 20 || units <= MAX_TEXT / 20,
+    full: rows === 0 || units < minimum,
+  }
+}
+
+// Leaving the edge of a site is a real command. Don't spend a player's
+// last row on the first step when they meant to reach the next door.
+export function canWalk(record, at, action) {
+  const { rows, units } = recordSpace(record, at)
+  const leaving = entryLength(record, { min: at, action })
+  return rows >= 2 && units >= leaving + LANDING
+}
+function ledgerFull(message) {
+  const err = Error(message)
+  err.code = 'LEDGER_FULL'
+  throw err
 }
 
 export function intervene(record, w, action) {
@@ -370,12 +453,26 @@ export function intervene(record, w, action) {
     '行动时间早于已记录的历史。',
   )
   const entry = { min: w.min, action: copy }
+  if (copy.type === 'stepAway' && !canWalk(record, w.min, copy))
+    ledgerFull(
+      recordSpace(record, w.min).full
+        ? '行动记录已满。你还在原地，可以看手记或导出备份。'
+        : '步行要记下离开和到达。你还在原地，可以切到平面地图，直接去下一处。',
+    )
   const drawing = action.type === 'drawCard' && record.pencil
-  const length = sizeAfter(drawing ? { ...record, pencil: undefined } : record, entry)
-  requireThat(
-    record.log.length < MAX_LOG && length < MAX_TEXT,
-    '行动记录已满。这次没有行动，仍可导出已有记录。',
+  const length = usage(drawing ? { ...record, pencil: undefined } : record) + entryLength(record, entry)
+  if (record.log.length >= MAX_LOG || length >= MAX_TEXT)
+    ledgerFull(
+      recordSpace(record, w.min).full
+        ? '行动记录已满。这次没有行动，仍可导出已有记录。'
+        : '这次行动写不下，什么也没改。短一些的记录或许还放得下。',
+    )
+  if (
+    w.me.away &&
+    copy.type !== 'travel' &&
+    (record.log.length + 2 > MAX_LOG || length + LANDING >= MAX_TEXT)
   )
+    ledgerFull('得留一笔记下散步的终点。请先选个地方停下。')
   const result = act(w, copy)
   if (result.ok) {
     if (drawing) delete record.pencil
@@ -396,17 +493,19 @@ async function replay(record, now, yieldFrame) {
   const target = minutesAt(record, now)
   let started = performance.now()
   const chapters = record.chapters ?? []
-  let part = 0
+  let part = 0,
+    actions = 0
+  async function report() {
+    await yieldFrame(w.min, target, actions, record.log.length)
+    started = performance.now()
+  }
   async function runUntil(until) {
     requireThat(safeTime(until) && until >= w.min && until <= target, '行动时间与存档不一致。')
     while (w.min < until) {
       const before = w.min
-      advance(w, Math.min(until - w.min, 1440 * 3))
+      advance(w, Math.min(until - w.min, 1440))
       requireThat(w.min > before, '无法继续推进时间。')
-      if (performance.now() - started > 60) {
-        await yieldFrame(w.min, target)
-        started = performance.now()
-      }
+      if (performance.now() - started > 50) await report()
     }
   }
   for (let i = 0; i <= record.log.length; i++) {
@@ -421,6 +520,10 @@ async function replay(record, now, yieldFrame) {
       const action = structuredClone(entry.action)
       checkAction(action, record.draft.count)
       requireThat(act(w, action).ok, '行动记录与世界不一致。已停止读取，原档未变。')
+      // A crowded evening can contain many actions within one minute.
+      // Give cancellation and progress a chance even if time stands still.
+      actions++
+      if (actions % 512 === 0 || (actions % 32 === 0 && performance.now() - started > 50)) await report()
     }
   }
   if (record.markers) record.markers = finishFilmMarks(w)
@@ -463,7 +566,7 @@ export function pack(record, world, now = Date.now()) {
   }
   checkRecord(updated, now)
   const text = JSON.stringify(updated)
-  requireThat(text.length < MAX_TEXT, '档案超过容量上限，未覆盖之前的记录。')
+  requireThat(fits(text, updated), '档案超过容量上限，未覆盖之前的记录。')
   return text
 }
 
@@ -511,7 +614,7 @@ export function vault(storage) {
   }
   function otherRules(id, raw) {
     if (!validId(id) || typeof raw !== 'string') return false
-    if (raw.length >= MAX_TEXT) return true
+    if (raw.length >= MAX_FILE) return true
     try {
       const r = decode(raw)
       return (
@@ -522,7 +625,7 @@ export function vault(storage) {
         (r.format !== FORMAT || r.rules !== RULES)
       )
     } catch {
-      return false
+      return raw.length >= MAX_TEXT
     }
   }
   function legacyText(ref) {

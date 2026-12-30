@@ -368,7 +368,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     }
     if (ownScene(shot, owner)) {
       try {
-        if (noteScreening(record, owner) && !save()) notify('旁观暂留在这里，请导出备份。')
+        if (noteScreening(record, owner, w) && !save()) notify('旁观暂留在这里，请导出备份。')
       } catch (err) {
         notify(err.message)
       }

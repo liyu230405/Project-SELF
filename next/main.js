@@ -1,7 +1,7 @@
 import { $, e, ic, logo, btn, link, tool, row, dialog, closeDialog, notify } from './ui.js'
 import { blank, sample, hm } from './origin.js'
 import {
-  MAX_TEXT,
+  MAX_FILE,
   nonce,
   vault,
   startRecord,
@@ -12,6 +12,7 @@ import {
   archivedOrigin,
   canContinue,
   continueRecord,
+  storageProblem,
 } from './vault.js'
 import { openJournal } from './journal.js'
 import { openIsland } from './island.js'
@@ -153,6 +154,7 @@ function help() {
     <p>要是另一位自己也遇到这份晚饭，去「另一个我」里选片，看他如何处理最后一角。每个人的那一份只由本人决定。</p>
     <h3>离线与隐私</h3>
     <p>不联网，不需要真实姓名。资料和导出的 JSON 都是明文。请不要向他人发送私人存档。换设备、清理浏览器或移动文件前请导出。建议只开一个窗口。</p>
+    <p>日期旁出现「未保存」时，请先导出备份，在关闭窗口前重试保存。「记录将满」说的是这份人生还能记下多少行动。导出再导入也有同样的上限。记满后，仍能看别人的生活。</p>
     <p>内测期间请连同存档保留当时的游戏文件。标有「可接续进度」的档案能从副本继续。更早的版本可能只支持从共同起点重新出发。原档留给原版本。</p>
     <p>SELF 使用原创偏好题和本地角色规则。结果用于游戏，不是人格诊断，也不代表现实中的预测。</p>`,
     btn('close', '知道了', 'check', 'primary'),
@@ -196,33 +198,42 @@ function newGame() {
   else launchJournal(blank(), null)
 }
 function startSession(r, w, afterSave = null, passed = 0) {
-  let saved = false
-  try {
-    if (db) {
-      db.write(r, w)
-      saved = true
-      afterSave?.()
+  // Importing or opening a new copy can succeed in memory even when a
+  // browser is out of space. Retry against the same revision. Retire the
+  // source draft only once its voyage actually has a durable first copy.
+  let saveIssue = ''
+  const commit = () => {
+    db ??= vault(window.localStorage)
+    db.write(r, w)
+    const done = afterSave
+    afterSave = null
+    if (done) {
+      try {
+        done()
+      } catch {
+        notify('已保存出发的进度。捏人草稿仍在本机。')
+      }
     }
+    return true
+  }
+  try {
+    commit()
   } catch (err) {
-    failure(err)
+    saveIssue = storageProblem(err)
   }
   closeDialog()
   active?.destroy?.()
-  const commit = () => {
-    if (!db) return false
-    db.write(r, w)
-    return true
-  }
   active = openIsland(app, r, w, {
     leave: showTitle,
     commit,
+    saveIssue,
     confirm: confirmation,
     passed,
     download: () => offerDownload(pack(r, w)),
     help,
     updateVolume,
   })
-  if (!saved) notify('暂未写入本机，请通过菜单导出备份。')
+  if (saveIssue) notify('进度还没写入本机。请从菜单导出备份，或重试保存。')
 }
 
 async function resume(r, imported = false, priorText = null) {
@@ -231,10 +242,13 @@ async function resume(r, imported = false, priorText = null) {
   promptAfter = cancel
   dialog('翻开手记', '<p data-progress>正在整理离开后的日子…</p>', btn('close', '取消', '', 'subtle'))
   try {
-    const progress = async (min, end) => {
+    const progress = async (min, end, actions, total) => {
       if (controller.signal.aborted) throw Error('已取消读取。')
-      $('[data-progress]').textContent = '正在重现岛上的生活　' + Math.round((100 * min) / end) + '%'
+      $('[data-progress]').textContent =
+        (end ? '正在重现岛上的生活　' + Math.floor((100 * min) / end) + '%' : '正在翻阅手记') +
+        (total && actions < total ? '　·　' + actions + ' / ' + total + ' 笔' : '')
       await new Promise((resolve) => setTimeout(resolve, 0))
+      if (controller.signal.aborted) throw Error('已取消读取。')
     }
     const continuation = priorText !== null ? await continueRecord(priorText, Date.now(), progress) : null
     if (continuation) r = continuation.record
@@ -301,7 +315,7 @@ importInput.addEventListener('change', async () => {
   importInput.value = ''
   if (!file) return
   try {
-    if (file.size > 3 * MAX_TEXT) throw Error('文件太大，请核对新版存档。')
+    if (file.size > 3 * MAX_FILE) throw Error('文件太大，请核对新版存档。')
     const text = await file.text()
     const archive = archivedOrigin(text)
     if (archive) return showArchive(archive, text)

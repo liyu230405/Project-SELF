@@ -435,7 +435,8 @@ test('长中文档可导入，容量用尽时先拒绝行动，最后一份完�
     try {
       assert.ok(intervene(r, w, post).ok)
     } catch (err) {
-      assert.match(err.message, /记录已满/)
+      assert.equal(err.code, 'LEDGER_FULL')
+      assert.match(err.message, /记录已满|这次行动写不下/)
       assert.deepEqual([w.seq, w.me.lastPost, r.log.length], before)
       refused = true
       break

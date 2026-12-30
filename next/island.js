@@ -19,7 +19,7 @@ import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
 import { materialAt, practice } from './life.js'
 import { atOpenDay, openDay } from './visits.js'
 import { INTENTS } from './letters.js'
-import { intervene, minutesAt } from './vault.js'
+import { intervene, minutesAt, recordSpace, storageProblem } from './vault.js'
 import { createDiorama } from './diorama.js'
 import { makeMap, playState, watchState, siteIcon, selfLook, localPeople } from './scenes.js'
 import { review } from './journal.js'
@@ -51,8 +51,8 @@ export function openIsland(app, record, w, api) {
     going = '',
     walkingTo = null,
     playback = null
-  let pendingSave = false,
-    saveIssue = '',
+  let pendingSave = !!api.saveIssue,
+    saveIssue = api.saveIssue || '',
     lastMark = w.seq,
     lastSaved = record.min,
     gameClock,
@@ -95,9 +95,22 @@ export function openIsland(app, record, w, api) {
       lastSaved = w.min
       return true
     } catch (err) {
-      saveIssue = err.name === 'QuotaExceededError' ? '空间已满，请导出备份。' : err.message
+      saveIssue = storageProblem(err)
       return false
     }
+  }
+  function saveStatus() {
+    const { near, full } = recordSpace(record, w.min)
+    if (!saveIssue && !near) return ''
+    const text = saveIssue ? '未保存 · 请备份' : full ? '行动记录已满' : '记录将满'
+    return btn(
+      'gameMenu',
+      text,
+      'info',
+      saveIssue ? 'ledger unsaved' : 'ledger',
+      '',
+      `aria-label="${text}，查看存档"`,
+    )
   }
   function updateHUD() {
     const t = day()
@@ -105,7 +118,7 @@ export function openIsland(app, record, w, api) {
     $('#game-day').innerHTML = `<button data-a="diary" title="查看日期与手记">
         ${ic(t.minute >= 360 && t.minute < 1080 ? 'sun' : 'moon', 26)}
         <span><b><span class="island-title">${e(me.island)}</span><time>${t.time}</time></b><small>${e(FORMATTER.format(Date.parse(t.date)))} · 第 ${t.day} 天 · ${weather}</small></span>
-      </button>`
+      </button>${saveStatus()}`
     const people = here()
     const seeing = people.find((p) => currentVisit(w, p.id))
     $('#here').innerHTML = atSite()
@@ -115,11 +128,7 @@ export function openIsland(app, record, w, api) {
         : `<button data-a="here">
       ${ic(siteIcon(me.place), 24)}<span>${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
       : `<button data-a="places">${ic('pin', 24)}<span>散步中<small>找个地方停下</small></span>${ic('next', 17)}</button>`
-    $('#scene-nav').innerHTML = saveIssue
-      ? btn('gameMenu', '未保存 · 请备份', 'info', 'danger')
-      : going
-        ? `<span class="route">前往 ${e(going)}…</span>`
-        : ''
+    $('#scene-nav').innerHTML = going ? `<span class="route">前往 ${e(going)}…</span>` : ''
     $('.dock [data-a="contacts"]').classList.toggle(
       'new',
       me.appointments.some((a) => a.status === 'pending') ||
@@ -140,7 +149,20 @@ export function openIsland(app, record, w, api) {
     const before = w.seq
     advance(w, target - w.min)
     pendingSave = true
-    if (w.min !== lastSaved && !saveIssue) persist()
+    if (
+      w.min !== lastSaved &&
+      !saveIssue &&
+      !persist() &&
+      paper.open &&
+      paper.classList.contains('ledger-menu')
+    ) {
+      const focus = document.activeElement?.dataset.a
+      menu()
+      if (focus)
+        Array.from(paper.querySelectorAll('button'))
+          .find((b) => b.dataset.a === focus)
+          ?.focus()
+    }
     if (!playback && w.seq > before && w.events.some((x) => x.id > before && deliveredToMe(x)))
       notify('收到一条新消息，去「来往」看看。')
     refresh()
@@ -159,7 +181,13 @@ export function openIsland(app, record, w, api) {
     return applyNow(action, quiet)
   }
   function applyNow(action, quiet = false) {
-    const result = intervene(record, w, action)
+    let result
+    try {
+      result = intervene(record, w, action)
+    } catch (err) {
+      if (err.code !== 'LEDGER_FULL') throw err
+      result = { ok: false, message: err.message }
+    }
     if (result.ok) {
       pendingSave = true
       if (!saveIssue) persist()
@@ -579,17 +607,33 @@ export function openIsland(app, record, w, api) {
     )
   }
   function menu() {
+    const { rows, units, near, full } = recordSpace(record, w.min)
+    const usage = near
+      ? `<p class="warning">${
+          full
+            ? '行动记录已满。仍能旁观、看手记和导出备份。'
+            : '行动记录将满。最多再记 ' +
+              rows +
+              ' 笔，文字空间还剩约 ' +
+              units +
+              ' 个字符。步行一次常要记两笔。长信会多占些地方。'
+        }
+      导出能保留经历，重新导入仍有相同上限。</p>`
+      : ''
+    const backup = row('backup', '导出备份', '明文 JSON · 请妥善保管', 'save')
     dialog(
       '群岛生活',
-      `<small>本机独立存档　·　${e(cp.name)}　·　${stamp(w.min)}</small>
-      ${saveIssue ? `<p class="warning">${e(saveIssue)}</p>` : ''}
+      `<small>${saveIssue ? '最新进度只在此窗口' : '本机独立存档'}　·　${e(cp.name)}　·　${stamp(w.min)}</small>
+      ${saveIssue ? `<p role="alert" class="warning">还没保存。${e(saveIssue)}</p>` : ''}${usage}
+      ${saveIssue ? backup : ''}
       ${row('origin', '我的 Checkpoint', '捏人记录与校准结果', 'book')}
-      ${row('saveNow', '保存到本机', !saveIssue ? '行动后自动存档' : '未保存，请检查存储空间或导出', 'check')}
-      ${row('backup', '导出备份', '明文 JSON · 请妥善保管', 'save')}
+      ${row('saveNow', saveIssue ? '重试保存' : '保存到本机', saveIssue ? '成功后继续自动存档' : '行动后自动存档', 'check')}
+      ${saveIssue ? '' : backup}
       ${row('screen', '切换全屏', '', 'expand')}
       ${row('help', '玩法与隐私', '', 'info')}
       ${row('leave', '回到扉页', '离开后按实际经过的时间继续', 'fold')}`,
       btn('close', '继续生活', 'right', 'primary'),
+      'ledger-menu',
     )
   }
   const windows = createSillRoom(w, { perform, stamp, atSite, tick })
@@ -832,8 +876,13 @@ export function openIsland(app, record, w, api) {
           'archive',
         )
       case 'saveNow':
-        closeDialog()
-        notify(persist() ? '游戏已保存。' : saveIssue)
+        if (persist()) {
+          closeDialog()
+          notify('游戏已保存。')
+        } else {
+          menu()
+          $('#paper [data-a="saveNow"]')?.focus()
+        }
         updateHUD()
         break
       case 'backup':
