@@ -1,5 +1,6 @@
 import { createWorld, advance, act, PLACES, validStep } from './world.js'
 import { INTENTS } from './letters.js'
+import { validContact } from './correspondence.js'
 import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
@@ -108,6 +109,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (a?.type === 'setContact') {
+    requireThat(validContact(a) && a.target < count, '这次收信安排不完整。')
+    return
+  }
   if (AFTER_ACTIONS.includes(a?.type)) {
     requireThat(validAfterAction(a) && (!('target' in a) || a.target < count), '这次歇息的记录不完整。')
     return
@@ -298,6 +303,17 @@ function sizeAfter(record, entry) {
 
 export function intervene(record, w, action) {
   sameRules(record)
+  // structuredClone drops symbols, prototypes and non-enumerable fields.
+  // Reject a decorated command before a copy can turn it into a valid one.
+  requireThat(
+    obj(action) &&
+      [Object.prototype, null].includes(Object.getPrototypeOf(action)) &&
+      Reflect.ownKeys(action).every((key) => {
+        const descriptor = Object.getOwnPropertyDescriptor(action, key)
+        return typeof key === 'string' && descriptor.enumerable && Object.hasOwn(descriptor, 'value')
+      }),
+    '请核对这次操作。',
+  )
   const copy = structuredClone(action)
   checkAction(copy, record.draft.count)
   requireThat(

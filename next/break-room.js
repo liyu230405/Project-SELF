@@ -1,6 +1,6 @@
 import { $, btn, dialog, e, ic, link, notify, row, tool } from './ui.js'
 import { calendar } from './origin.js'
-import { contactPause } from './letters.js'
+import { mailPause } from './letters.js'
 import { weatherAt, who } from './world.js'
 import { breakStatus, recentBreak, declined } from './afterwork.js'
 import { breakArt } from './break-art.js'
@@ -241,7 +241,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
       return `<p class="quiet">到${stamp(q.expires)} 就把这回收好。对方可以不答。</p>
       ${link('breakClose', '不用等这次回信了', 'fold', id)}`
     if (info.canAsk) return row('breakDraft', '想再问问吗', '先看看这次要写的那句话', 'pen', id)
-    if (contactPause(w, id)) return '<small>已经暂停联络。往来的短笺仍在这里。</small>'
+    if (mailPause(w, id)) return '<small>已经暂停来信。往来的短笺仍在这里。</small>'
     if (q && info.nextAt > w.min) return '<small>同一个人，七天里只问这一回。还可以照常写信。</small>'
     return ''
   }

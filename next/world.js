@@ -5,13 +5,14 @@ import {
   INTERESTS, OPPORTUNITIES, PLACES, VALUES, eat, inspire, materialAt, newItem, planDay, observeBreak,
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
-import { INTENTS, contactPause, readLetter } from './letters.js'
+import { INTENTS, contactPause, mailPause, readLetter } from './letters.js'
+import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
 import { readPage } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, currentEdition, since, useEdition } from './editions.js'
 import {
   AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
 } from './afterwork.js'
@@ -21,21 +22,19 @@ import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
 import { decideCard, noticePrint } from './sketch-life.js'
 import { workBeat } from './threads.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
-import { bookingFit, bookingStyle, trouble, visitGallery } from './companions.js'
+import { bookingFit, trouble, visitGallery } from './companions.js'
+
+import { affect, bond, noteVisit, reject, respond, send } from './social.js'
+import {
+  appointment, propose, invite, answerInvite, respondToOffer, attend, dueAppointment,
+} from './appointments.js'
 
 export { INTENTS, contactPause, INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
 export { sceneAt, visibleEvents, who } from './events.js'
 
 const axes = ['social', 'abstraction', 'empathy', 'order', 'risk', 'persistence', 'autonomy', 'novelty']
-const respond = (message, outcome = 'done') => ({ ok: true, message, outcome })
-const reject = message => ({ ok: false, message })
 const cleanText = value => typeof value === 'string' ? value.trim().slice(0, 500) : ''
 const known = (w, p) => w.me.known.includes(p.id)
-const appointment = (w, p) => w.me.appointments.find(a => a.target === p.id)
-const noteVisit = (p, island) => {
-  if (!p.visited.includes(island)) p.visited.push(island)
-}
-
 function newSelf(cp, start, id) {
   return {
     id, name: start.name, island: start.island, location: start.island,
@@ -91,23 +90,6 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
   return w
 }
 
-function bond(w, p, other) {
-  return p.relationships[other] ??= {
-    trust: 28 + Math.round(p.traits.empathy * 0.14), since: w.min, meetings: 0,
-    last: -DAY, lastInvite: -DAY, lastLetter: -DAY, lastGift: -DAY, lastHello: -DAY,
-    source: null, missed: 0, declined: 0,
-  }
-}
-
-function affect(w, p, other, event, delta) {
-  const b = bond(w, p, other)
-  b.trust = clamp(b.trust + delta)
-  b.last = w.min
-  b.source = event.id
-  remember(p, event)
-  return b
-}
-
 function introduction(w, p, viaCard) {
   if (!viaCard && !coPresent(w.me, p)) return reject('要当面打招呼，得先在同一处遇见。')
   if (!viaCard && p.talkingUntil) return reject('对方正在谈话，稍后再来吧。')
@@ -127,7 +109,7 @@ function introduction(w, p, viaCard) {
   const firstMeeting = w.me.relationships[p.id].firstMet == null
   w.me.relationships[p.id].firstMet ??= w.min
   const reserved = p.energy < 28 || p.traits.autonomy - p.traits.social > 38 || w.min < b.aloneUntil
-  const reply = !reserved && !contactPause(w, p.id) && b.lastReply
+  const reply = !reserved && !mailPause(w, p.id) && b.lastReply
   const opening = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。'
   const shared = reply?.memory
   const detail = opening + (reserved
@@ -266,17 +248,6 @@ function post(w, a) {
   return respond('话留在电台了。有人听到时，也许会记住。')
 }
 
-// The contact address is the home pier. Correspondence never gives away a
-// sender's current whereabouts, thoughts, live project state or private log.
-function send(w, p, kind, detail, cause, incoming = true) {
-  const actor = incoming ? p.id : -1
-  const target = incoming ? -1 : p.id
-  const verb = kind === 'message' ? '寄出一封信' : '商量见面'
-  return record(w, actor, kind, verb, detail, {
-    target, with: [target], cause, remote: true, island: incoming ? p.island : w.me.home, place: '码头',
-  })
-}
-
 function reply(w, p) {
   const { text, source, topic, pause, silent, posted } = p.mail
   p.mail = p.postbag?.shift() ?? null
@@ -299,12 +270,16 @@ function reply(w, p) {
   // Earlier letters can still be read, but a second envelope may carry a
   // request for silence. Do not answer over it, even on the same morning.
   if (silent || p.mail || w.min < (b.replyAfter ?? 0)) return null
+  if (since(w,DISTANCE) && (source <= (w.me.relationships[p.id].suppressThrough ?? 0) ||
+      topic !== 'space' && mailPause(w,p.id))) return null
 
   const t = p.traits
   const reserved = t.autonomy > 74 && b.trust < 45
   let message, memory
   if (topic === 'space') {
     message = '好，这七天我不主动写信，也不约你。'
+  } else if (topic === 'visit' && since(w,DISTANCE)) {
+    message = '好，见面的事先放一放。'
   } else if (topic === 'resume') {
     message = '收到。等有话想说的时候，我再写给你。'
   } else if (topic === 'apology' && b.missed) {
@@ -313,9 +288,12 @@ function reply(w, p) {
     message = t.autonomy >= 50 ? '我想按自己的步子走。这件事请让我自己决定。' : '我会想想你的话，可我现在不能答应你。'
   } else if (reserved) {
     message = '信收到了。今天想自己待会儿，等我有话想说的时候再写。'
+    if (since(w,DISTANCE)) b.aloneUntil = Math.max(b.aloneUntil ?? 0, midnight(w) + DAY)
   } else if (topic === 'memory' && w.checkpoint.memories?.length) {
     const memories = w.checkpoint.memories
-    const m = memories.find(m => text.includes(m.title)) ?? pick(memories, roll(w, p.id, 420))
+    const mentions = memories.filter(m => text.includes(m.title))
+    if (since(w,DISTANCE)) mentions.sort((a,b) => b.title.length - a.title.length)
+    const m = mentions[0] ?? pick(memories, roll(w, p.id, 420))
     memory = m.title
     message = '读到你的信，我先想起的是「' + m.title + '」。'
   } else if (topic === 'listen') {
@@ -342,12 +320,14 @@ function write(w, p, a) {
   if ('intent' in a && (typeof a.intent !== 'string' || !Object.hasOwn(INTENTS, a.intent))) return reject('请检查这封信的用意。')
   if (!since(w, BREAK) && p.mail) return reject('上一封信还在等对方拆开。')
   if (w.min - (p.relationships[-1]?.lastLetter ?? -DAY) < 5) return reject('刚刚才寄过信，过几分钟再写吧。')
-  const letter = readLetter(text, a.intent, contactPause(w, p.id), w.min)
+  const plan = since(w,DISTANCE) ? prepareLetter(w,p.id,text,a.intent) : null
+  const letter = plan?.envelope ?? readLetter(text, a.intent, contactPause(w, p.id), w.min)
   // A free-form note never quotes a private last-read pointer.
   const cause = since(w, BREAK) ? null : p.relationships[-1]?.source
   const event = send(w, p, 'message', text, cause, false)
   if (a.intent) event.intent = a.intent
-  w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
+  if (plan) applyLetter(w,p.id,plan,event.id)
+  else w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
   if (p.mail) p.mail.posted ??= p.relationships[-1].lastLetter
   bond(w, p, -1).lastLetter = w.min
   const delivery = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
@@ -368,169 +348,20 @@ function write(w, p, a) {
   return respond('已寄给' + p.name + '。', 'sent')
 }
 
-function when(w, at) {
-  const n = at + w.startMinute
-  const d = dayOf(w, at) - dayOf(w)
-  const day = d === 0 ? '今天' : d === 1 ? '明天' : d + '天后'
-  return day + String(Math.floor(n / 60) % 24).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
-}
-
-function alternative(w, p) {
-  const at = midnight(w) + 975 + Math.floor(roll(w, p.id, 430) * 80)
-  const planAhead = habitScore(p, 'booking') > 50 && roll(w, p.id, 433) < (habitScore(p, 'booking') - 50) / 60
-  const free = at > w.min + 90 && !planAhead ? at : at + DAY
-  return p.promise && Math.abs(p.promise.at - free) < 90 ? free + 90 : free
-}
-
-function propose(w, p, cause, counter = false) {
-  const at = alternative(w, p)
-  const place = counter ? '海边' : p.project.place
-  const prefix = counter ? '这个时间不太合适。换到' : '想听听你对《' + p.project.title + '》的想法。'
-  const detail = prefix + when(w, at) + '，在' + p.island + '的' + place + '见，可以吗？'
-  const e = send(w, p, 'meeting', detail, cause)
-  w.me.appointments.push({ target: p.id, island: p.island, place, at, style: bookingStyle(w,at), status: 'pending', source: e.id })
-  affect(w, p, -1, e, 0).lastInvite = w.min
-  return respond(p.name + '：“' + detail + '”', 'countered')
-}
-
-function invite(w, p, a) {
-  const island = a.island ?? w.me.island
-  const place = a.place ?? (w.me.place === '住处' ? '码头' : w.me.place)
-  const at = a.at ?? w.min + 15
-  if (!w.islands.includes(island) || !PLACES.includes(place) || place === '住处') return reject('约在双方都能去的公共地点吧。')
-  if (!Number.isSafeInteger(at) || at <= w.min || at > w.min + 7 * DAY) return reject('请选择接下来七天里的时间。')
-  if (appointment(w, p) || p.invitation) return reject('已经有一份见面约定或邀约了。')
-  if (w.min - (p.relationships[-1]?.lastInvite ?? -DAY) < 90) return reject('刚商量过见面的事，给彼此留点时间。')
-  const b = bond(w, p, -1)
-  b.lastInvite = w.min
-  const where = when(w, at) + '，在' + island + '的' + place
-  const e = send(w, p, 'meeting', where + '见一面，好吗？', b.source, false)
-  const request = { island, place, at, source: e.id }
-  if (p.sleeping || p.talkingUntil) {
-    p.invitation = request
-    return respond('邀约已投进信箱，等对方看过以后再答复。', 'sent')
-  }
-  return answerInvite(w, p, request)
-}
-
-function answerInvite(w, p, { island, place, at, source }) {
-  const b = bond(w, p, -1)
-  const where = when(w, at) + '，在' + island + '的' + place
-  const t = p.traits
-  const score = b.trust * 0.55 + t.social * 0.3 + t.empathy * 0.2 - t.autonomy * 0.2 +
-    valueWeight(p, '亲密') * 10 + (coPresent(w.me, p) ? 12 : 0) - b.missed * 10 + bookingFit(p,bookingStyle(w,at))
-  const uncertainty = roll(w, p.id, 431) * 60
-  const hour = (at + w.startMinute) % DAY
-  const inconvenient = at <= w.min || hour < 420 || hour >= 1320 || p.energy < 22 ||
-    (p.talkingUntil && at <= p.talkingUntil) ||
-    (p.promise && Math.abs(p.promise.at - at) < 90) ||
-    (p.routine.outing && Math.abs(p.routine.outing.at - at) < 60)
-  if (b.missed > 1 || uncertainty > score + 9) {
-    const message = b.missed > 1 ? '前两回等了很久，暂时不想再约了。'
-      : t.autonomy > 60 ? '这次就不了，我想保留一段自己的时间。' : '最近有些事想先忙完，这回就不去了。'
-    const response = send(w, p, 'meeting', message, source)
-    affect(w, p, -1, response, 0)
-    return respond(p.name + '：“' + message + '”', 'declined')
-  }
-  if (inconvenient || uncertainty > score - 9) return propose(w, p, source, true)
-  const message = '好，' + where + '见。我会留出半小时。'
-  const response = send(w, p, 'meeting', message, source)
-  w.me.appointments.push({ target: p.id, island, place, at, style: bookingStyle(w,at), status: 'agreed', source: response.id })
-  affect(w, p, -1, response, 1)
-  return respond(p.name + '：“' + message + '”', 'accepted')
-}
-
-function closeAppointment(w, date) {
-  w.me.appointments.splice(w.me.appointments.indexOf(date), 1)
-}
-
-function respondToOffer(w, p, yes) {
-  const date = appointment(w, p)
-  if (!date || date.status !== 'pending') return reject('没有待回复的邀约。')
-  const detail = yes ? '好，' + when(w, date.at) + '在' + date.island + '的' + date.place + '见。' : '谢谢你想着我，这次先不了。'
-  const e = send(w, p, 'meeting', detail, date.source, false)
-  const b = affect(w, p, -1, e, yes ? 1 : 0)
-  if (yes) {
-    date.status = 'agreed'
-    date.source = e.id
-  } else {
-    b.declined++
-    closeAppointment(w, date)
-  }
-  return respond(yes ? '已约好。到时候记得自己赴约。' : '已婉拒这次邀请。')
-}
-
-function attend(w, date) {
-  const p = w.people[date.target]
-  const detail = p.name + '走过来打招呼。' + (p.project.obstacle
-    ? '聊起《' + p.project.title + '》中途出了什么岔子，约好下次再说进展。'
-    : '在' + date.place + '坐了一会儿，谈起各自离开起点后的日子。')
-  p.activity = '和' + w.me.name + '见面'
-  const e = record(w, p.id, 'meeting', '如约相见', detail, {
-    with: [-1], target: -1, cause: date.source, activity: p.activity, milestone: true,
-  })
-  const b = affect(w, p, -1, e, 11)
-  learnHabit(p, 'booking', e, date.style, 'helped')
-  w.me.relationships[p.id].firstMet ??= w.min
-  b.meetings++
-  b.missed = Math.max(0, b.missed - 1)
-  p.mood = clamp(p.mood + 8)
-  p.nextAt = w.min + 25
-  closeAppointment(w, date)
-  const gift = p.bag.find(i => i.kind === 'work' && i.maker === p.id)
-  if (gift && b.receivedGift && w.me.bag.length < 32 &&
-      roll(w, p.id, 432) < 0.18 + p.traits.empathy * 0.004 + b.trust * 0.003) {
-    transfer(p, w.me, gift)
-    b.receivedGift = null
-    const thanks = record(w, p.id, 'item', '留下一份回礼',
-      p.name + '递来《' + gift.name + '》。“上回收了你的礼物，这次带来一件我做的。”', {
-        with: [-1], target: -1, cause: e.id, item: gift.id,
-      })
-    affect(w, p, -1, thanks, 3)
-  }
-}
-
-function dueAppointment(w, date) {
-  const p = w.people[date.target]
-  if (date.status === 'pending') {
-    send(w, p, 'meeting', '没等到回复，今天我先按自己的安排走了。', date.source)
-    closeAppointment(w, date)
-  } else if (date.arrived) {
-    const e = send(w, p, 'meeting', '等了半小时，没能见到你。我先走了。', date.source)
-    const b = affect(w, p, -1, e, -9)
-    b.missed++
-    p.mood = clamp(p.mood - 7)
-    closeAppointment(w, date)
-  } else {
-    // Keep a promise even when a separate routine decision fell on this minute.
-    p.sleeping = false
-    const trip = p.routine.outing
-    if (trip && !trip.appointment && trip.at <= w.min + 55) p.routine.outing = null
-    p.location = date.island
-    noteVisit(p, date.island)
-    p.place = date.place
-    p.activity = '等' + w.me.name + '来见面'
-    date.arrived = true
-    date.until = w.min + 30
-    p.nextAt = date.until
-    if (coPresent(p, w.me)) attend(w, date)
-    else date.source = send(w, p, 'meeting', '我到' + date.island + '的' + date.place + '了，等你半小时。', date.source).id
-  }
-}
-
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (!since(w, BREAK)) return perform(w, a)
   if (AFTER_ACTIONS.includes(a.type)) return afterAction(w, a, send)
   const result = perform(w, a)
   if (result.ok) {
-    if (a.type === 'write') cancelForPause(w, a.target)
+    if (a.type === 'write' || a.type === 'setContact') cancelForPause(w, a.target)
     if (['make', 'drawCard', 'placePot', 'fairPage'].includes(a.type)) markWork(w, a)
   }
   return result
 }
 
 function perform(w, a) {
+  if (since(w,DISTANCE) && a.type === 'setContact') return changeContact(w,a)
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
   if (since(w, SILL) && SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
   if (since(w, FAIR) && FAIR_ACTIONS.includes(a.type)) return fairAction(w, a)
@@ -709,11 +540,14 @@ const breakIO = { send, affect, bond }
 
 function reachOut(w, p) {
   const b = p.relationships[-1]
+  const modern = since(w,DISTANCE)
   if (!b || !known(w, p) || p.mail || p.invitation || appointment(w, p) || w.min - b.last < 180 ||
-      b.quietUntil === null || w.min < (b.quietUntil ?? 0) || w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
+      (!modern && (b.quietUntil === null || w.min < (b.quietUntil ?? 0))) ||
+      w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
+  if (modern && w.min < (b.aloneUntil ?? 0)) return
   const t = p.traits
   const want = 0.008 + t.social * 0.0015 + valueWeight(p, '亲密') * 0.05 +
-    b.trust * 0.001 - t.autonomy * 0.0006 - b.declined * 0.025
+    b.trust * 0.001 - t.autonomy * 0.0006 - (modern ? 0 : b.declined * 0.025)
   if (roll(w, p.id, 510) > want) return
   p.routine.contacted = true
   // An apology can reopen the possibility of a visit. Only actually showing
@@ -721,12 +555,17 @@ function reachOut(w, p) {
   const apology = b.apology?.missed === b.missed ? b.apology : null
   const willing = apology ? w.min - apology.at >= DAY : b.missed < 2
   if (willing && w.min - b.lastInvite > 2 * DAY && roll(w, p.id, 511) < 0.25 + t.social * 0.003) {
+    if (modern && !willingToReceive(w,p)) return
     propose(w, p, apology?.source ?? null)
     delete b.apology
     return
   }
+  if (modern && mailPause(w,p.id)) return
   const help = b.usedGift
-  const note = !help && w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
+  const exchanged = Math.max(b.lastLetter,b.lastHello,b.lastAcceptedGift ?? -DAY,b.lastBreakLetter ?? -DAY,b.lastMeeting ?? -DAY)
+  const canShare = !modern || (wantsToWrite(w,p,'news',exchanged) && (b.sharedNoteAt == null ||
+    (exchanged > b.sharedNoteAt && w.min >= b.sharedNoteAt + 7 * DAY)))
+  const note = !help && canShare && w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
   if (!help && !note && since(w, BREAK) && askOrSkip(w, p, b, breakIO)) return
   const detail = help ? '你带来的' + help.name + '，我用在《' + help.title + '》上了。想让你也知道。'
     : note ? '我把《' + note.title + '》的做法写在公开留言册里了。写完才发现，原来已经走了这么远。'
@@ -736,6 +575,7 @@ function reachOut(w, p) {
       '总觉得我们会做一样的选择。今天忽然有点好奇，你那边过得怎样？',
     ], roll(w, p.id, 512))
   if (note) b.lastSharedNote = note.id
+  if (note && modern) b.sharedNoteAt = w.min
   const e = send(w, p, 'message', detail, help?.id ?? note?.id ?? null)
   if (help) delete b.usedGift
   affect(w, p, -1, e, 0)

@@ -11,11 +11,27 @@ export const INTENTS = Object.freeze({
 
 // This is the sender's own instruction, not a read receipt. Never inspect the
 // recipient's routine, willingness to reply, or relationship score here.
-export function contactPause(w, target) {
+function channelPause(w, target, key) {
   if (!Number.isInteger(target) || !w.me.known.includes(target)) return null
-  const pause = w.me.relationships[target]?.pause
+  const address = w.me.relationships[target]
+  // A previously issued all-contact pause continues on both channels.
+  // Never reinterpret the text of past letters during an upgrade.
+  const pause = address?.limits ? address.limits[key] : address?.pause
   if (!pause || (pause.until !== null && w.min >= pause.until)) return null
   return { intent: pause.intent, until: pause.until }
+}
+
+export const mailPause = (w, id) => channelPause(w, id, 'mail')
+export const visitPause = (w, id) => channelPause(w, id, 'visit')
+
+// Aggregate for the original public API. Use the matching channel when
+// deciding whether a specific letter or invitation can be sent.
+export function contactPause(w, id) {
+  const mail = mailPause(w, id)
+  const visit = visitPause(w, id)
+  if (!mail || !visit) return mail ?? visit
+  if (mail.until === null) return mail
+  return visit.until === null || visit.until > mail.until ? visit : mail
 }
 
 // Strip a greeting or polite preface only at the start of a clause. For

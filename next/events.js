@@ -168,7 +168,17 @@ function canSee(w, event, viewer) {
   // Radio, visits, bulletin pages and exhibits each record their own discovery.
   // Publishing makes a page available. It is not evidence that a past visitor
   // has read it, or that they heard every subsequent broadcast.
-  return viewer === 'all' || event.participants.includes(viewer)
+  if (viewer === 'all') return true
+  if (!event.participants.includes(viewer)) return false
+  // Some mail is still in transit. Being named on the envelope cannot
+  // grant the recipient its contents in the middle of a night's sleep.
+  if (viewer >= 0 && event.actor === -1 && event.target === viewer) {
+    const p = w.people[viewer]
+    if (event.kind === 'meeting' && p.invitation?.source === event.id) return false
+    if (event.kind === 'message' && (p.mail?.source === event.id ||
+        p.postbag?.some(letter => letter.source === event.id))) return false
+  }
+  return true
 }
 
 function projectEvent(e, viewer, seen) {
@@ -216,6 +226,8 @@ export function who(w, target, viewer = -1) {
   const full = viewer === 'all' || viewer === target
   const observer = person(w, viewer)
   if (!full && !(viewer === -1 ? w.me.known.includes(target) : observer.relationships[target])) return null
+  if (!full && target === -1 && (observer.mail || observer.invitation) && observer.relationships[-1].last < 0)
+    return null
   const here = full || coPresent(p, observer)
   return {
     id: target, name: p.name, known: true, island: p.id === -1 ? p.home : p.island,

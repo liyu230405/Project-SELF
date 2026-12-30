@@ -6,13 +6,15 @@ import { isPot } from './sill.js'
 import { createFairDesk } from './fair-desk.js'
 import { createFairAlbum } from './fair-album.js'
 import { createBreakRoom } from './break-room.js'
+import { createAddressBook } from './address-book.js'
+import { deliveredToMe, dateStatus, whileAway } from './returning.js'
 import { fairDesk } from './fair.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
 import { materialAt, practice } from './life.js'
 import { atOpenDay, openDay } from './visits.js'
-import { INTENTS, contactPause } from './letters.js'
+import { INTENTS, visitPause } from './letters.js'
 import { intervene, minutesAt } from './vault.js'
 import { createDiorama } from './diorama.js'
 import { makeMap, playState, watchState, siteIcon, selfLook, localPeople } from './scenes.js'
@@ -114,7 +116,7 @@ export function openIsland(app, record, w, api) {
     $('.dock [data-a="contacts"]').classList.toggle(
       'new',
       me.appointments.some((a) => a.status === 'pending') ||
-        w.events.some((x) => x.id > lastMark && x.target === -1),
+        w.events.some((x) => x.id > lastMark && deliveredToMe(x)),
     )
   }
   function updateScene() {
@@ -132,7 +134,7 @@ export function openIsland(app, record, w, api) {
     advance(w, target - w.min)
     pendingSave = true
     if (w.min !== lastSaved && !saveIssue) persist()
-    if (!playback && w.seq > before && w.events.some((x) => x.id > before && x.target === -1))
+    if (!playback && w.seq > before && w.events.some((x) => x.id > before && deliveredToMe(x)))
       notify('收到一条新消息，去「来往」看看。')
     refresh()
     if (!playback) {
@@ -443,7 +445,7 @@ export function openIsland(app, record, w, api) {
     if (!a) return ''
     const key = cardKey(a)
     return `<article class="appointment">
-      <b>${e(audience(a.target))} · ${a.status === 'pending' ? '等待你的回复' : a.arrived ? '正在等你' : '约好了'}</b>
+      <b>${e(audience(a.target))} · ${dateStatus(w, a)}</b>
       <p>${stamp(a.at)} · ${e(a.island)} · ${e(a.place)}</p>
       ${a.status === 'pending' ? `<div class="inline">${btn('accept', '我会去', 'check', 'primary', key) + btn('decline', '这次不了', '', 'secondary', key)}</div>` : link('toDate', '自己前往', 'compass', key)}
     </article>`
@@ -457,7 +459,7 @@ export function openIsland(app, record, w, api) {
     if (!card || card.status !== (route ? 'agreed' : 'pending')) {
       return dialog(
         '约定有了变化',
-        '<p>刚才看的那一约已经过去或有了变化。你没有回复，也没有动身。</p>',
+        '<p>刚才看的那一约已经过去或有了变化。' + (route ? '这次没有动身。' : '这次没有寄出回复。') + '</p>',
         btn('contacts', '重新查看来往', 'mail', 'secondary'),
       )
     }
@@ -481,7 +483,9 @@ export function openIsland(app, record, w, api) {
             return row(
               'person',
               p.name,
-              event ? `${stamp(event.at)}　${event.detail.slice(0, 42)}` : p.island + ' · 已记下通信地址',
+              event
+                ? `${stamp(event.at)}　${event.actor === -1 ? '我写道　' : ''}${event.detail.slice(0, 42)}`
+                : p.island + ' · 已记下通信地址',
               'mail',
               id,
             )
@@ -489,12 +493,6 @@ export function openIsland(app, record, w, api) {
           .join('') || empty('目前还没有通信地址。乘船到其他岛，在码头读署名卡片，或者亲自走到对方身边。')),
       btn('cross', '去海图看看', 'boat', 'primary'),
     )
-  }
-  function boundary(id) {
-    const state = contactPause(w, id)
-    if (!state) return ''
-    const until = state.until == null ? '等我主动恢复联络' : stamp(state.until) + ' 前'
-    return `<p class="note">我写信请对方先别主动来找我，${until}。之前的约定仍然保留。</p>`
   }
   function person(id) {
     const p = who(w, id)
@@ -521,11 +519,12 @@ export function openIsland(app, record, w, api) {
         p
           ? appointment(me.appointments.find((a) => a.target === id)) +
             `
-        ${boundary(id)}
+        ${address.note(id)}
         ${rests.itemLink(id)}
-        ${row('letter', '写封信', '问候、聊聊近况或说说自己想要的距离', 'pen', id)}
+        ${row('letter', '写封信', '问候、聊聊过去或说说自己想要的距离', 'pen', id)}
         ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
         ${near && !near.talkingUntil ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
+        ${address.settingsLink(id)}
         ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
           : ''
       }`,
@@ -547,8 +546,8 @@ export function openIsland(app, record, w, api) {
     if (!broadcast && !p) return contacts()
     dialog(
       broadcast ? '留在电台的话' : '写给' + p.name,
-      `${broadcast ? '' : boundary(id)}
-      <label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '可以问问他，最近在做什么。'}</b>
+      `${broadcast ? '' : address.note(id)}
+      <label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '写句问候，或聊聊共同经历过的一件事。'}</b>
       <textarea id="letter" rows="5" maxlength="500" placeholder="${broadcast ? '此时此刻，你想说点什么？' : '见字如面。'}"></textarea></label>
       ${
         broadcast
@@ -556,17 +555,19 @@ export function openIsland(app, record, w, api) {
             <select id="beacon"><option value="no">只播出这段话</option><option value="yes">附上来这座电台的路线</option></select></label>
             <small>听众自己决定来不来。附路线不会约定见面。</small>`
           : `<label class="field letter-intent"><b>想明确告诉他什么？</b>
-        <select id="intent"><option value="">只寄原文</option>
+        <select id="intent"><option value="">按信里的话理解</option>
         ${Object.entries(INTENTS)
           .map(([key, label]) => `<option value="${e(key)}">${e(label)}</option>`)
           .join('')}
         </select></label>
-        <small>选择联络边界不会取消已有约定。需要见面，请单独发出邀约。</small>`
+        <p id="mail-effect" role="status" aria-live="polite"></p>
+        <small>收信安排不会取消已有约定。需要见面，请单独发出邀约。</small>`
       }
       <p class="quiet">${broadcast ? '广播原文照播。只有你选择附上路线，它才会进入听众的出行考虑。' : '这里只用本地规则理解有限的话题，回信来自预写语句。'}</p>`,
       btn('send', broadcast ? '公开留言' : '寄出', 'mail', 'primary', id),
     )
     $('#letter').focus()
+    if (!broadcast) address.observe(id)
   }
   function invite(id) {
     tick()
@@ -574,7 +575,8 @@ export function openIsland(app, record, w, api) {
     if (!p) return contacts()
     dialog(
       '约' + p.name + '见面',
-      `<div class="form">
+      `${visitPause(w, id) ? '<p class="note">你已停收邀约。主动约这一次，会收到这次的同意或婉拒，不会恢复邀约。</p>' : ''}
+      <div class="form">
       <label class="field"><b>去哪里</b>${select('a-island', w.islands, me.island)}</label>
       <label class="field"><b>见面地点</b>${select('a-place', PLACES.slice(1), me.place)}</label>
       <label class="field"><b>什么时候</b><select id="a-time">${[5, 15, 30, 60, 180, 480, 720, 1440, 2880]
@@ -617,6 +619,7 @@ export function openIsland(app, record, w, api) {
   const desk = createFairDesk(w, { perform, stamp, atSite, tick })
   const album = createFairAlbum(w)
   const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
+  const address = createAddressBook(w, { tick, applyNow, stamp, person })
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -650,15 +653,14 @@ export function openIsland(app, record, w, api) {
     let title, body, controls
     const prior = api.passed
     if (prior >= 2) {
-      const count = visibleEvents(w).filter((x) => x.at > w.min - prior && x.target === -1).length
+      const summary = whileAway(w, prior, stamp)
       title = '欢迎回来，' + cp.name
-      body =
-        '这次过了 ' +
-        (Math.floor(prior / 60) ? Math.floor(prior / 60) + ' 小时 ' : '') +
-        (prior % 60) +
-        ' 分钟。' +
-        (count ? '你收到了 ' + count + ' 条消息。' : '也去看看他们的今天吧。')
-      controls = count ? link('contacts', '查看来信', 'mail') : link('cinema', '看一段生活', 'film')
+      body = summary.text
+      controls = link(
+        summary.action,
+        summary.label,
+        { contacts: 'mail', diary: 'book', cinema: 'film' }[summary.action],
+      )
       if (me.sill && me.island === me.home)
         controls +=
           atSite() && me.place === '住处'
@@ -708,6 +710,7 @@ export function openIsland(app, record, w, api) {
       cinema.command(a, v) ||
       playback ||
       rests.command(a, v) ||
+      address.command(a, v) ||
       office.command(a, v) ||
       windows.command(a, v) ||
       album.command(a, v) ||

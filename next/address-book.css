@@ -1,0 +1,51 @@
+.address-book .post-rule {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  margin-bottom: 14px;
+  background: var(--mint);
+}
+.post-rule + .post-rule {
+  background: var(--sand);
+}
+.post-rule h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 1.06rem;
+  margin: 0;
+}
+.post-rule p {
+  margin: 6px 0 12px;
+  line-height: 1.65;
+}
+.post-rule .inline {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.post-rule .secondary {
+  font-size: 0.87rem;
+  padding: 10px 13px;
+  background: var(--paper);
+}
+#mail-effect {
+  font-size: 0.91rem;
+  line-height: 1.7;
+  margin: 8px 0 10px;
+  color: var(--deep);
+}
+#mail-effect.changed {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--mint);
+  font-weight: 600;
+}
+@media (max-width: 390px) {
+  .address-book .post-rule {
+    padding: 12px 13px;
+  }
+  .post-rule .secondary {
+    padding: 10px;
+    font-size: 0.84rem;
+  }
+}

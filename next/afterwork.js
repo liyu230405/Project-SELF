@@ -1,6 +1,8 @@
 import { DAY, record, dayOf, roll, remember, clamp } from './events.js'
 import { valueWeight, habitScore } from './habits.js'
-import { contactPause } from './letters.js'
+import { mailPause } from './letters.js'
+import { DISTANCE, since } from './editions.js'
+import { wantsToWrite } from './correspondence.js'
 import { fairKit } from './fair-kit.js'
 
 const presets = {
@@ -101,7 +103,7 @@ export function breakStatus(w, target) {
   const relation = w.me.relationships[target]
   const q = relation.breakHistory?.[0]
   const seat = w.me.breaks?.[0]
-  const ready = fresh(w, seat) && !seat.used && !contactPause(w, target)
+  const ready = fresh(w, seat) && !seat.used && !mailPause(w, target)
   const pending = !!active(w, q)
   const canAsk = !!ready && (!q || w.min >= again(q))
   const canAnswer = !!ready && pending && q.from === target && seat.id > q.source
@@ -136,7 +138,7 @@ function keep(w, target, e, where) {
 
 export function cancelForPause(w, target) {
   const q = w.me.relationships[target]?.breakHistory?.[0]
-  if (!active(w, q) || !contactPause(w, target)) return
+  if (!active(w, q) || !mailPause(w, target)) return
   q.closed = 'pause'
 }
 
@@ -164,7 +166,7 @@ export function afterAction(w, a, send) {
     return reject('这一轮问答已经收好了。')
   if (a.type === 'closeBreak') return close(w, q)
   if (a.type === 'declineBreak') {
-    if (q.from !== target || contactPause(w, target)) return reject('只能回复对方寄来的问句。')
+    if (q.from !== target || mailPause(w, target)) return reject('只能回复对方寄来的问句。')
     const p = w.people[target]
     const e = send(w, p, 'message', declined, q.source, false)
     finish(w, p, e, { where: null })
@@ -261,7 +263,7 @@ function sendAnswer(w, p, b, seat, q, { send, affect }) {
 // silence. No fields belonging to Myself change unless there is actual mail.
 export function settle(w, p, io) {
   const q = w.me.relationships[p.id]?.breakHistory?.[0]
-  if (!q || p.sleeping || p.talkingUntil || p.mail || w.min < q.opened + 15 || contactPause(w, p.id)) return
+  if (!q || p.sleeping || p.talkingUntil || p.mail || w.min < q.opened + 15 || mailPause(w, p.id)) return
   if (q.from === p.id) {
     if (q.answer && w.min >= q.answer.at + 15 && p.receivedAnswer !== q.answer.id) {
       p.receivedAnswer = q.answer.id
@@ -286,7 +288,7 @@ export function settle(w, p, io) {
   if (w.min < first.at + 60 || inSameSeat(p, first)) return
   if (w.min < (b.replyAfter ?? 0) || w.min < (b.aloneUntil ?? 0) || p.invitation) return
   heard.tried = true
-  if (b.quietUntil === null || w.min < (b.quietUntil ?? 0)) return
+  if (!since(w, DISTANCE) && (b.quietUntil === null || w.min < (b.quietUntil ?? 0))) return
   const willingness = clamp(
     0.32 +
       p.traits.empathy * 0.003 +
@@ -313,7 +315,7 @@ const inSameSeat = (p, s) => p.location === p.island && p.place === (s.where ===
 // the sender has something of their own to mention.
 export function askOrSkip(w, p, b, io) {
   const q = w.me.relationships[p.id]?.breakHistory?.[0]
-  if (contactPause(w, p.id) || w.min < (b.aloneUntil ?? 0)) return true
+  if (mailPause(w, p.id) || w.min < (b.aloneUntil ?? 0)) return true
   if (q && !q.answer && w.min < q.expires) return true
   const lastDirect = Math.max(b.lastLetter, b.lastHello, b.lastGift, b.lastAcceptedGift ?? -DAY)
   // A private 'put away' is indistinguishable from no answer. A decline
@@ -335,6 +337,7 @@ export function askOrSkip(w, p, b, io) {
   }
   if (
     lastDirect < 0 ||
+    (since(w, DISTANCE) && !wantsToWrite(w, p, 'hello', lastDirect)) ||
     (b.lastHelloNote != null && lastDirect <= b.lastHelloNote) ||
     w.min - (b.lastHelloNote ?? -7 * DAY) < 7 * DAY
   )

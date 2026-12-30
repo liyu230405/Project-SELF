@@ -4,7 +4,8 @@ export const ENCOUNTERS = 'isles-encounters-6'
 export const SILL = 'isles-sill-7'
 export const FAIR = 'isles-fair-8'
 export const BREAK = 'isles-rest-9'
-const editions = [ENCOUNTERS, SILL, FAIR, BREAK]
+export const DISTANCE = 'isles-distance-10'
+const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE]
 export const currentEdition = editions.at(-1)
 export const supportsEdition = (name) => editions.includes(name)
 

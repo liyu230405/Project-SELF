@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { continueRecord, pack, parseRecord, restore, intervene, canContinue } from '../next/vault.js'
 import { savedFilmMark } from '../next/film-marks.js'
 import { advance } from '../next/world.js'
-import { ENCOUNTERS } from '../next/editions.js'
+import { ENCOUNTERS, SILL, FAIR, BREAK } from '../next/editions.js'
 
 const day = 1440
 const epoch = Date.UTC(2026, 11, 30)
@@ -78,14 +78,25 @@ async function compare(dir) {
       ])
       doing('travel', { island: w.people[0].island, place: '码头' })
       doing('seek')
+      if (![ENCOUNTERS, SILL, FAIR].includes(before.RULES)) {
+        doing('travel', { place: '面包店' })
+        doing('sitDown', { work: w.me.breakWork.source })
+        doing('askBreak', { target: 0, seat: w.me.breaks[0].id })
+        doing('travel', { place: '码头' })
+      }
       doing('write', { target: 0, text: '给你捎了一张没画完的明信片。' })
       const invite = doing('invite', { target: 0, at: 90 })
       if (invite.outcome === 'countered') doing('accept', { target: 0 })
+      if (![ENCOUNTERS, SILL, FAIR].includes(before.RULES)) {
+        oldAdvance(w, 5)
+        doing('write', { target: 0, text: '请不要再邀约。' })
+        if (before.RULES !== BREAK) doing('setContact', { target: 0, channel: 'mail', setting: 'week' })
+      }
       if (w.me.appointments.length) appointments++
       if (w.me.appointments.some((a) => a.status === 'agreed')) agreements++
       const weekend = openDay(w)
       if (seed % 3 === 0 && before.RULES !== 'isles-sill-7' && before.RULES !== ENCOUNTERS) {
-        oldAdvance(w, weekend.start)
+        oldAdvance(w, weekend.start - w.min)
         if (w.me.island !== weekend.island) doing('travel', { island: weekend.island, place: '码头' })
         doing('travel', { place: weekend.place })
         doing('fairPage', { day: 0, source: 'local', ref: 0, kind: 0, mode: 1, share: true })

@@ -792,6 +792,7 @@ def rest_after_work(game):
     click("sail", 0)
     click("places")
     click("go", "住处")
+    expect(game.modal.locator('[data-a="breakPreview"]')).to_be_visible(timeout=30000)
     before = game.records()[0]["log"]
     click("breakPreview")
     expect(game.modal).to_contain_text("只写进自己的手记")
@@ -905,6 +906,51 @@ def reply_after_work(game):
     expect(game.modal).to_contain_text("窗边的片刻")
 
 
+def address_limits(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 0, startMinute=510)
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("seek")
+    click("close")
+    click("contacts")
+    click("person", 0)
+    click("letter", 0)
+    p.fill("#letter", "她说：“不要再邀约。”我只是想说一声谢谢。")
+    expect(p.locator("#mail-effect")).to_contain_text("收信安排不变")
+    p.fill("#letter", "我来问候。请不要再邀约。")
+    expect(p.locator("#mail-effect")).to_contain_text("邀约停收，等我恢复")
+    click("send")
+    click("contacts")
+    click("person", 0)
+    click("address")
+    rules = game.modal.locator(".post-rule")
+    expect(rules.first).to_contain_text("正常接收")
+    expect(rules.last).to_contain_text("等我恢复")
+    prior = game.records()[0]["log"]
+    click("addressPlan", "0:mail:week")
+    click("address")
+    check(game.records()[0]["log"] == prior, "Opening a preview changed the address")
+    click("addressPlan", "0:mail:week")
+    click("addressSet", "0:mail:week")
+    expect(rules.first).to_contain_text("第 8 天")
+    expect(rules.last).to_contain_text("等我恢复")
+    check(rules.first.evaluate("s => s.scrollWidth <= s.clientWidth + 1"), "Address actions overflow")
+    return_later(game, 192)
+    click("contacts")
+    click("person", 0)
+    click("address")
+    expect(rules.first).to_contain_text("正常接收")
+    expect(rules.last).to_contain_text("等我恢复")
+    click("addressPlan", "0:visit:open")
+    click("addressSet", "0:visit:open")
+    expect(rules.last).to_contain_text("正常接收")
+    current = game.records()[0]["log"]
+    check([e["action"]["channel"] for e in current[len(prior):]] == ["mail", "visit"],
+          "Channel-specific preferences were lost or generated other actions")
+
+
 def stale_appointment(game):
     # Hold the same pending card on screen across several days in a suspended tab.
     p, click = game.page, game.click
@@ -919,7 +965,7 @@ def stale_appointment(game):
         {"type": "travel", "island": "南栖"}, {"type": "greet", "target": 0},
         {"type": "travel", "island": "白鹭屿"})]
     record["log"] = before
-    first, next_invite = 1510, 8590
+    first, next_invite = 1510, 14550
     key = SLOT + record["id"]
     for a in ("accept", "decline"):
         p.goto(SITE)
@@ -935,7 +981,7 @@ def stale_appointment(game):
         expect(game.modal.locator("[data-a='accept'], [data-a='decline']")).to_have_count(0)
         check(game.records()[0]["log"] == before, "Answered a different invitation from a stale card")
         click("contacts")
-        expect(game.modal.locator(".appointment").first).to_contain_text("电台")
+        expect(game.modal.locator(".appointment").first).to_contain_text("图书馆")
         click(a)
         check(game.records()[0]["log"][-1]["action"]["type"] == a, "Fresh card failed")
     # Re-open the original profile to test a trip that has expired.
@@ -962,6 +1008,9 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 680) as game:
+                        address_limits(game)
+                        print("✓ letter preview, address controls, private mail and invitations resume separately")
                     with isolated(browser, 390, 844) as game:
                         stale_appointment(game)
                         print("✓ background tab, old invitation, no accidental agreement, refusal or travel")
