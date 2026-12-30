@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = "http://127.0.0.1:4730/"
 NEXT = SITE + "CHECKPOINT.html"
 ALPHA = SITE + "SELF.html"
-SLOT = "self.checkpoint.v1.voyage."
-DRAFT = "self.checkpoint.v1.draft"
+SLOT = "self.checkpoint.v2.voyage."
+DRAFT = "self.checkpoint.v2.draft"
 LEGACY = "self.archipelago.v4.1.local"
 EPOCH = 1798617600  # A fixed wall clock. Time in the game should start on the chosen date.
 
@@ -123,6 +123,10 @@ def custom(game):
         p.keyboard.press(str(1 + i % 2))
         p.wait_for_timeout(178)
     expect(p.locator(".type-strip")).to_contain_text("56 / 56")
+    p.locator(".day-habits summary").click()
+    expect(p.locator(".day-habits article")).to_have_count(9)
+    expect(p.locator(".day-habits")).to_contain_text("忙完之后")
+    p.locator(".day-habits summary").click()
     axes = p.locator('[data-axis="social"]')
     axes.locator("summary").click()
     game.field("overrides.social").press("End")
@@ -303,6 +307,47 @@ def recovery(game):
     check(game.raw(key) == "changed-in-another-window", "Concurrent repair overwritten")
 
 
+def historical(game):
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    del data["rules"]
+    data["draft"]["name"] = "未标记的老档"
+    data["log"] = [{"min": 0, "action": {"type": "neverInterpretThis"}}]
+    original = json.dumps(data, ensure_ascii=False, indent=2)
+    slot = "self.checkpoint.v1.voyage." + data["id"]
+    key = "self.checkpoint.v1.draft"
+    old = json.dumps(dict(data=data["draft"], at=data["epoch"], revision="d"*24))
+    game.set_raw(key, old)
+    game.set_raw(slot, original)
+    p.reload()
+    click("library")
+    expect(game.modal).to_contain_text("其他版本")
+    expect(game.modal.locator('[data-a="removeBad"]')).to_have_count(0)
+    check(game.backup("exportArchive") == original, "Archive export changed the old bytes")
+    click("library")
+    click("historical")
+    expect(game.modal).to_contain_text("后来的经历")
+    click("confirm")
+    expect(p.locator("#game-day")).to_contain_text("第 1 天")
+    click("gameMenu")
+    click("leave")
+    records = game.records()
+    check(len(records) == 2 and not any(r["log"] for r in records), "Older actions were imported")
+    check(len({r["id"] for r in records}) == 2, "Archive origin replaced an active slot")
+    click("library")
+    click("copyOldDraft")
+    click("confirm")
+    expect(game.field("name")).to_have_value("未标记的老档")
+    game.field("name").fill("新草稿")
+    click("exitDraft")
+    check(json.loads(game.raw(DRAFT))["data"]["name"] == "新草稿", "Current draft lost")
+    check(game.raw(slot) == original and game.raw(key) == old, "Old client data changed")
+
+
 def film_library(game):
     p, click = game.page, game.click
     click("sample")
@@ -349,6 +394,9 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 390, 844) as game:
+                        historical(game)
+                        print("✓ versioned rules, read-only origin, independent copies of older drafts and saves")
                     with isolated(browser, 365, 735) as game:
                         film_library(game)
                         print("✓ thirty-day diary, story replays, bookmark, observation boundaries")

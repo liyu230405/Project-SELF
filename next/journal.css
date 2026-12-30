@@ -809,3 +809,23 @@ details .bias {
     width: 17px;
   }
 }
+
+.day-habits {
+  border: 1px solid var(--line);
+  padding: 0 1rem;
+  border-radius: 14px;
+  background: #f0f6ed;
+}
+.day-habits small {
+  display: block;
+  margin-top: 0.25rem;
+  font-weight: normal;
+}
+.day-habits article {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.6;
+}
+.day-habits summary small {
+  font-size: 0.91rem;
+}

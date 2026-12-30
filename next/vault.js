@@ -7,7 +7,14 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 // mutable decision state is trusted as a saved world. Record changes to the
 // rules version before publishing incompatible simulation changes.
 export const FORMAT = 'self.checkpoint/session-1'
-export const PREFIX = 'self.checkpoint.v1.'
+// The container and simulation evolve independently. Change this identifier
+// when a new decision can reinterpret a previously successful intervention.
+export const RULES = 'isles-habits-2'
+// The unversioned client would treat a new "rules" field as corruption.
+// Keep every new write, including unfinished drafts, out of its namespace.
+export const PREFIX = 'self.checkpoint.v2.'
+const PREVIOUS = 'self.checkpoint.v1.'
+const PREVIOUS_SLOT = PREVIOUS + 'voyage.'
 const SLOT = PREFIX + 'voyage.'
 const DRAFT = PREFIX + 'draft'
 const MAX_LOG = 25000
@@ -40,7 +47,19 @@ const allowed = new Set([
   'post',
   'seek',
 ])
-const recordKeys = ['format', 'id', 'epoch', 'last', 'min', 'revision', 'seed', 'draft', 'log', 'markers']
+const recordKeys = [
+  'format',
+  'rules',
+  'id',
+  'epoch',
+  'last',
+  'min',
+  'revision',
+  'seed',
+  'draft',
+  'log',
+  'markers',
+]
 const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z']
 
 export function minutesAt(record, now = Date.now()) {
@@ -52,7 +71,7 @@ export function minutesAt(record, now = Date.now()) {
 // the choice history nor its seed can be replaced under a running simulation.
 function lockOrigin(r) {
   freezeTree(r.draft)
-  for (const key of ['format', 'epoch', 'seed', 'draft']) {
+  for (const key of ['format', 'rules', 'epoch', 'seed', 'draft']) {
     Object.defineProperty(r, key, { writable: false, configurable: false })
   }
   return r
@@ -61,6 +80,7 @@ function lockOrigin(r) {
 export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   const r = {
     format: FORMAT,
+    rules: RULES,
     id: nonce(),
     epoch: now,
     last: now,
@@ -90,8 +110,13 @@ function checkAction(a, count) {
   if ('at' in a) requireThat(Number.isSafeInteger(a.at) && a.at >= 0)
 }
 
+function sameRules(r) {
+  requireThat(r.rules === RULES, '这份档案使用另一版生活规则。请用启程时的游戏打开，或用共同起点重新出发。')
+}
+
 function checkRecord(r, now, creating = false) {
   requireThat(obj(r) && r.format === FORMAT, '只能读取新版 Checkpoint 档案。旧版存档请在 Alpha 2 打开。')
+  sameRules(r)
   requireThat(Object.keys(r).every((k) => recordKeys.includes(k)))
   requireThat(validId(r.id) && (validId(r.revision) || r.revision === null))
   requireThat(Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff)
@@ -131,7 +156,24 @@ export function parseRecord(text, now = Date.now()) {
   return lockOrigin(r)
 }
 
+// Old development builds did not record rules. There is no reliable way
+// to deduce them from dates, seeds or the action log. Inspect only the
+// sealed origin. Never run an unknown log, including on import.
+export function archivedOrigin(text) {
+  const r = decode(text)
+  if (!obj(r) || r.format !== FORMAT || r.rules === RULES) return null
+  requireThat(
+    !Object.hasOwn(r, 'rules') || (typeof r.rules === 'string' && /^[a-z0-9.-]{1,60}$/i.test(r.rules)),
+  )
+  requireThat(validId(r.id) && safeTime(r.epoch) && r.epoch >= EARLIEST)
+  requireThat(Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff)
+  requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG && safeTime(r.min))
+  checkDraft(r.draft, true, lastDepartureDay(r.epoch))
+  return freezeTree({ id: r.id, rules: r.rules ?? '未标记的内测版', draft: r.draft, seed: r.seed })
+}
+
 export function baseWorld(record) {
+  sameRules(record)
   const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
   return createWorld(checkpoint, starts, record.seed)
 }
@@ -174,6 +216,7 @@ function sizeAfter(record, entry) {
 }
 
 export function intervene(record, w, action) {
+  sameRules(record)
   const copy = structuredClone(action)
   checkAction(copy, record.draft.count)
   requireThat(
@@ -269,10 +312,79 @@ export function vault(storage) {
     requireThat(validId(id))
     return recordFrom(id, storage.getItem(SLOT + id))
   }
+  function archive(id) {
+    const old = typeof id === 'string' && id.startsWith('v1.')
+    const key = old ? id.slice(3) : id
+    requireThat(validId(key))
+    const text = storage.getItem((old ? PREVIOUS_SLOT : SLOT) + key)
+    const origin = archivedOrigin(text)
+    requireThat(origin?.id === key, '档案已更新，请重新打开。')
+    return { text, origin }
+  }
+  function otherRules(id, raw) {
+    if (!validId(id) || typeof raw !== 'string') return false
+    if (raw.length >= MAX_TEXT) return true
+    try {
+      const r = decode(raw)
+      return (
+        obj(r) &&
+        r.id === id &&
+        typeof r.format === 'string' &&
+        r.format.startsWith('self.checkpoint/') &&
+        (r.format !== FORMAT || r.rules !== RULES)
+      )
+    } catch {
+      return false
+    }
+  }
+  function legacyText(ref) {
+    if (validId(ref)) {
+      const raw = storage.getItem(SLOT + ref)
+      requireThat(otherRules(ref, raw), '档案已更新，请重新打开。')
+      return raw
+    }
+    requireThat(typeof ref === 'string' && /^v1\.(?:draft|[a-f0-9]{24})$/.test(ref))
+    const key = ref === 'v1.draft' ? PREVIOUS + 'draft' : PREVIOUS_SLOT + ref.slice(3)
+    const text = storage.getItem(key)
+    requireThat(text !== null, '原档已移走。')
+    return text
+  }
+  function oldDraft() {
+    return draftFrom(legacyText('v1.draft'))
+  }
   function list() {
     const out = []
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i)
+      if (k === PREVIOUS + 'draft') {
+        const row = { id: 'v1.draft', archived: true, last: 0 }
+        try {
+          row.draft = oldDraft().data.name || '未署名'
+        } catch {
+          row.raw = true
+        }
+        out.push(row)
+        continue
+      }
+      if (k?.startsWith(PREVIOUS_SLOT)) {
+        const key = k.slice(PREVIOUS_SLOT.length)
+        if (!validId(key)) continue
+        const id = 'v1.' + key
+        try {
+          const { origin } = archive(id)
+          out.push({
+            id,
+            archived: true,
+            last: 0,
+            name: origin.draft.name,
+            date: origin.draft.date,
+            rules: origin.rules,
+          })
+        } catch {
+          out.push({ id, archived: true, last: 0, raw: true })
+        }
+        continue
+      }
       if (!k?.startsWith(SLOT)) continue
       const id = k.slice(SLOT.length)
       if (!validId(id)) continue
@@ -288,7 +400,20 @@ export function vault(storage) {
           revision: r.revision,
         })
       } catch {
-        out.push({ id, broken: true, last: 0 })
+        try {
+          const { origin } = archive(id)
+          out.push({
+            id,
+            archived: true,
+            last: 0,
+            name: origin.draft.name,
+            date: origin.draft.date,
+            rules: origin.rules,
+          })
+        } catch {
+          if (otherRules(id, storage.getItem(k))) out.push({ id, archived: true, raw: true, last: 0 })
+          else out.push({ id, broken: true, last: 0 })
+        }
       }
     }
     return out.sort((a, b) => b.last - a.last)
@@ -320,6 +445,7 @@ export function vault(storage) {
   function backupBad(id) {
     const raw = storage.getItem(recoveryKey(id))
     requireThat(typeof raw === 'string', '这份记录已不存在。')
+    requireThat(!otherRules(id, raw), '另一版的记录已保留，请在本机档案里导出。')
     // A device clock running behind can make an intact slot temporarily
     // unreadable. Never treat that, or a storage access error, as corruption.
     let record
@@ -344,5 +470,18 @@ export function vault(storage) {
     )
     storage.removeItem(key)
   }
-  return { readDraft, saveDraft, clearDraft, read, list, write, remove, backupBad, discardBad }
+  return {
+    readDraft,
+    saveDraft,
+    clearDraft,
+    read,
+    list,
+    write,
+    remove,
+    backupBad,
+    discardBad,
+    archive,
+    legacyText,
+    oldDraft,
+  }
 }

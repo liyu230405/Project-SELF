@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { AXES, ITEMS, PROBES, assess, predict } from '../next/identity.js'
 import { blank, calendar, checkDraft, dateString, portrait, seal, validDate } from '../next/origin.js'
 import {
-  FORMAT, MAX_TEXT, PREFIX, baseWorld, intervene, minutesAt, pack, parseRecord, restore, startRecord, vault,
+  FORMAT, MAX_TEXT, PREFIX, RULES, archivedOrigin, baseWorld, intervene, minutesAt, pack, parseRecord, restore, startRecord, vault,
 } from '../next/vault.js'
 import { OPPORTUNITIES, advance } from '../next/world.js'
 
@@ -623,4 +623,104 @@ test('新库只列自己命名空间的有效键，旧档、坏档与错放的�
   db.remove(older.id, older.revision)
   assert.deepEqual(db.read(newer.id), newer)
   for (const [key, value] of legacy) assert.equal(storage.getItem(key), value)
+})
+
+test('生活规则与档案容器分开版本管理。旧约定不会被新规则重新解释或删除', async()=>{
+  const storage=new MemoryStorage()
+  const db=vault(storage)
+  const r=session()
+  assert.equal(r.rules,RULES)
+  assert.throws(()=>{ r.rules='other-1' },TypeError)
+  const w=baseWorld(r)
+  assert.ok(intervene(r,w,{type:'travel',island:w.islands[1],place:'码头'}).ok)
+  assert.ok(intervene(r,w,{type:'seek'}).ok)
+  assert.ok(intervene(r,w,{type:'invite',target:0,place:'码头',at:15}).ok)
+  advance(w,15)
+  db.write(r,w,at(15))
+  const key=PREFIX+'voyage.'+r.id
+  const current=storage.getItem(key)
+  assert.equal(archivedOrigin(current),null)
+  for(const rules of [undefined,'pre-1','isles-future-999']){
+    const historical={...r,rules}
+    const raw=JSON.stringify(historical,null,2)
+    storage.setItem(key,raw)
+    const origin=archivedOrigin(raw)
+    assert.equal(origin.id,r.id)
+    assert.deepEqual(origin.draft,r.draft)
+    assert.ok(!('log' in origin))
+    assert.throws(()=>parseRecord(raw,at(15)),/生活规则/)
+    assert.throws(()=>baseWorld(historical),/生活规则/)
+    await assert.rejects(restore(historical,at(15)),/生活规则/)
+    assert.throws(()=>intervene(historical,w,{type:'collect'}),/生活规则/)
+    assert.throws(()=>db.read(r.id))
+    assert.throws(()=>db.write(r,w,at(20)))
+    assert.throws(()=>db.remove(r.id,r.revision))
+    assert.throws(()=>db.discardBad(r.id,raw))
+    assert.equal(db.archive(r.id).text,raw)
+    assert.equal(db.list().find(s=>s.id===r.id).archived,true)
+    assert.equal(storage.getItem(key),raw)
+    const fresh=startRecord(origin.draft,at(20),origin.seed)
+    db.write(fresh,baseWorld(fresh),at(20))
+    assert.notEqual(fresh.id,r.id)
+    assert.deepEqual(fresh.log,[])
+    assert.equal(fresh.min,0)
+    assert.equal(storage.getItem(key),raw)
+  }
+  storage.setItem(key,current)
+  assert.throws(()=>db.archive(r.id))
+  assert.equal(db.read(r.id).rules,RULES)
+})
+
+test('不能用其他规则标记绕过共同起点校验，也不能把 Alpha 2 档案当作新版起点',()=>{
+  const r={...session(),rules:'pre-1'}
+  assert.equal(archivedOrigin(JSON.stringify({...r,format:'self-islands/1'})),null)
+  assert.throws(()=>archivedOrigin(JSON.stringify({...r,rules:'<bad>'})))
+  assert.throws(()=>archivedOrigin(JSON.stringify({...r,draft:{...r.draft,answers:{fake:0}}})))
+  assert.throws(()=>archivedOrigin(JSON.stringify({...r,id:'short'})))
+  assert.throws(()=>archivedOrigin(JSON.stringify({...r,seed:-1})))
+})
+
+test('最早的 Checkpoint 连草稿都只读，两个同名档号可以并存，无法跨键覆盖或者清理',()=>{
+  const dbStore=new MemoryStorage()
+  const db=vault(dbStore)
+  const r=session(3)
+  const key='self.checkpoint.v1.voyage.'+r.id
+  const raw=JSON.stringify({...r,rules:undefined},null,1)
+  const draftKey='self.checkpoint.v1.draft'
+  const oldDraft=JSON.stringify({at:epoch,revision:'a'.repeat(24),data:draft(2)})
+  const damaged='self.checkpoint.v1.voyage.'+'d'.repeat(24)
+  dbStore.setItem(key,raw)
+  dbStore.setItem(draftKey,oldDraft)
+  dbStore.setItem(damaged,'bad')
+  assert.equal(db.readDraft(),null)
+  assert.throws(()=>db.read(r.id))
+  assert.equal(db.archive('v1.'+r.id).text,raw)
+  assert.equal(db.oldDraft().data.count,2)
+  assert.equal(db.list().filter(r=>r.archived).length,3)
+  assert.equal(db.list().filter(r=>r.raw).length,1)
+  assert.throws(()=>db.legacyText('v1....'))
+  assert.throws(()=>db.legacyText('self.archipelago.v4.1.local'))
+  assert.throws(()=>db.discardBad('v1.'+r.id,raw))
+  db.write(r,baseWorld(r),epoch)
+  const revision=db.saveDraft(db.oldDraft().data,null)
+  assert.equal(db.list().filter(row=>row.id===r.id && !row.archived).length,1)
+  db.remove(r.id,r.revision)
+  db.clearDraft(revision)
+  assert.equal(dbStore.getItem(key),raw)
+  assert.equal(dbStore.getItem(draftKey),oldDraft)
+  assert.equal(dbStore.getItem(damaged),'bad')
+  assert.equal(dbStore.length,3)
+})
+
+test('即便未来规则的共同起点已经不兼容，也能原样备份，不能把未知档案当损坏档删除',()=>{
+  const storage=new MemoryStorage()
+  const db=vault(storage)
+  const r=session()
+  const raw=JSON.stringify({...r,rules:'future-3',draft:{futureField:true}})
+  storage.setItem(PREFIX+'voyage.'+r.id,raw)
+  assert.deepEqual(db.list(),[{id:r.id,archived:true,raw:true,last:0}])
+  assert.throws(()=>db.archive(r.id))
+  assert.throws(()=>db.backupBad(r.id))
+  assert.throws(()=>db.discardBad(r.id,raw))
+  assert.equal(db.legacyText(r.id),raw)
 })

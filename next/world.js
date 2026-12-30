@@ -2,11 +2,13 @@ import {
   DAY, clamp, coPresent, dayOf, islandOf, midnight, pick, prepend, record, remember, roll,
 } from './events.js'
 import {
-  INTERESTS, OPPORTUNITIES, PLACES, VALUES, eat, has, inspire, materialAt, newItem, planDay,
+  INTERESTS, OPPORTUNITIES, PLACES, VALUES, eat, inspire, materialAt, newItem, planDay, observeBreak,
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
 import { workBeat } from './threads.js'
+import { habitScore, learnHabit, valueWeight } from './habits.js'
+import { bookingFit, bookingStyle, trouble, visitGallery } from './companions.js'
 
 export { INTENTS, contactPause, INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
 export { sceneAt, visibleEvents, who } from './events.js'
@@ -26,6 +28,7 @@ function newSelf(cp, start, id) {
     id, name: start.name, island: start.island, location: start.island,
     opportunity: start.opportunity ?? OPPORTUNITIES[id], place: '码头',
     traits: { ...cp.traits }, type: cp.type ?? 'XXXX', interests: [...cp.interests], values: [...cp.values],
+    habits: structuredClone(cp.habits ?? {}), lessons: [],
     activity: '', goal: '', energy: 80, mood: 62, sleeping: false, nextAt: 0, lastDecision: 0,
     skills: Object.fromEntries(INTERESTS.map(t => [t, 0])), serial: 0, completed: 0,
     project: null, series: null, displays: 0, shelved: null, inspiration: null, bag: [], shelf: [], seenDisplays: [],
@@ -281,7 +284,8 @@ function reply(w, p) {
     const m = memories.find(m => text.includes(m.title)) ?? pick(memories, roll(w, p.id, 420))
     message = '读到你的信，我先想起的是「' + m.title + '」。'
   } else if (topic === 'listen') {
-    message = t.empathy > 54 ? '我把你的信读了两遍。你愿意再讲讲的话，我在听。' : '我不太会安慰人。信我仔细读过了。'
+    message = habitScore(p, 'setback') > 54 ? '我把你的信读了两遍。你愿意再讲讲的话，我在听。'
+      : '我在想，最让你为难的是哪一步？你想一起理一理，或者只要我听着，都可以。'
   } else if (topic === 'thanks') {
     message = '谢谢你特地跟我说这句话。我把信夹在本子里了。'
   } else {
@@ -325,7 +329,8 @@ function when(w, at) {
 
 function alternative(w, p) {
   const at = midnight(w) + 975 + Math.floor(roll(w, p.id, 430) * 80)
-  const free = at > w.min + 90 ? at : at + DAY
+  const planAhead = habitScore(p, 'booking') > 50 && roll(w, p.id, 433) < (habitScore(p, 'booking') - 50) / 60
+  const free = at > w.min + 90 && !planAhead ? at : at + DAY
   return p.promise && Math.abs(p.promise.at - free) < 90 ? free + 90 : free
 }
 
@@ -335,7 +340,7 @@ function propose(w, p, cause, counter = false) {
   const prefix = counter ? '这个时间不太合适。换到' : '想听听你对《' + p.project.title + '》的想法。'
   const detail = prefix + when(w, at) + '，在' + p.island + '的' + place + '见，可以吗？'
   const e = send(w, p, 'meeting', detail, cause)
-  w.me.appointments.push({ target: p.id, island: p.island, place, at, status: 'pending', source: e.id })
+  w.me.appointments.push({ target: p.id, island: p.island, place, at, style: bookingStyle(w,at), status: 'pending', source: e.id })
   affect(w, p, -1, e, 0).lastInvite = w.min
   return respond(p.name + '：“' + detail + '”', 'countered')
 }
@@ -365,7 +370,7 @@ function answerInvite(w, p, { island, place, at, source }) {
   const where = when(w, at) + '，在' + island + '的' + place
   const t = p.traits
   const score = b.trust * 0.55 + t.social * 0.3 + t.empathy * 0.2 - t.autonomy * 0.2 +
-    (has(p, '亲密') ? 10 : 0) + (coPresent(w.me, p) ? 12 : 0) - b.missed * 10
+    valueWeight(p, '亲密') * 10 + (coPresent(w.me, p) ? 12 : 0) - b.missed * 10 + bookingFit(p,bookingStyle(w,at))
   const uncertainty = roll(w, p.id, 431) * 60
   const hour = (at + w.startMinute) % DAY
   const inconvenient = at <= w.min || hour < 420 || hour >= 1320 || p.energy < 22 ||
@@ -381,7 +386,7 @@ function answerInvite(w, p, { island, place, at, source }) {
   if (inconvenient || uncertainty > score - 9) return propose(w, p, source, true)
   const message = '好，' + where + '见。我会留出半小时。'
   const response = send(w, p, 'meeting', message, source)
-  w.me.appointments.push({ target: p.id, island, place, at, status: 'agreed', source: response.id })
+  w.me.appointments.push({ target: p.id, island, place, at, style: bookingStyle(w,at), status: 'agreed', source: response.id })
   affect(w, p, -1, response, 1)
   return respond(p.name + '：“' + message + '”', 'accepted')
 }
@@ -416,6 +421,7 @@ function attend(w, date) {
     with: [-1], target: -1, cause: date.source, activity: p.activity, milestone: true,
   })
   const b = affect(w, p, -1, e, 11)
+  learnHabit(p, 'booking', e, date.style, 'helped')
   w.me.relationships[p.id].firstMet ??= w.min
   b.meetings++
   b.missed = Math.max(0, b.missed - 1)
@@ -502,7 +508,7 @@ function suggestVisit(w, host, guest, previous) {
   const title = host.project.title
   const place = host.project.place
   const busy = [guest, host].some(p => Math.abs((appointment(w, p)?.at ?? -DAY) - at) < 90)
-  const wants = guest.traits.social + guest.traits.empathy + b.trust - guest.traits.autonomy
+  const wants = guest.traits.social + guest.traits.empathy + b.trust - guest.traits.autonomy + bookingFit(guest,1)
   const yes = !busy && roll(w, guest.id, 506) * 150 < wants
   const detail = host.name + '约' + guest.name + '明天下午到' + host.island + '的' + place + '看看《' + title + '》。' +
     (yes ? '两人把时间记在了各自的日历上。' : guest.name + '想留点空闲，婉拒了这次邀请。')
@@ -511,7 +517,10 @@ function suggestVisit(w, host, guest, previous) {
   })
   affect(w, host, guest.id, event, 0).lastInvite = w.min
   affect(w, guest, host.id, event, 0).lastInvite = w.min
-  if (!yes) return
+  if (!yes) {
+    if (!busy) learnHabit(host, 'booking', event, 1, 'declined')
+    return
+  }
   const visit = {
     at, day, place, title, island: host.island, host: host.id, guest: guest.id,
     theme: host.project.theme, source: event.id,
@@ -541,6 +550,8 @@ function keepPromise(w, p) {
     })
   affect(w, host, guest.id, e, 8).meetings++
   affect(w, guest, host.id, e, 7).meetings++
+  learnHabit(host, 'booking', e, 1, 'helped')
+  learnHabit(guest, 'booking', e, 1, 'helped')
   guest.inspiration = { theme: v.theme, source: e.id, at: w.min, strength: 36 }
 }
 
@@ -555,15 +566,15 @@ function encounter(w, p) {
   const b = bond(w, p, q.id)
   const struggling = p.project.obstacle ? p : q.project.obstacle ? q : null
   const friend = struggling === p ? q : p
-  const helps = struggling && roll(w, p.id, 502) * 100 < 25 + friend.traits.empathy * 0.65 +
-    (has(friend, '助人') ? 30 : 0) - struggling.traits.autonomy * 0.32
+  const offer = struggling && trouble(w, p, struggling, friend)
+  const helps = offer?.accepted
   const item = p.bag.find(i => i.kind === 'work' && i.maker === p.id)
-  const share = !helps && !first && item && b.trust > 36 &&
+  const share = !offer && !first && item && b.trust > 36 &&
     roll(w, p.id, 503) < 0.1 + p.traits.empathy * 0.0035
-  const verb = helps ? '一起想办法' : share ? '交换心意' : first ? '碰见另一个自己' : '遇到老朋友'
+  const verb = helps ? '一起想办法' : offer ? '想自己试试' : share ? '交换心意' : first ? '碰见另一个自己' : '遇到老朋友'
   let detail
-  if (helps) {
-    detail = struggling.name + '提起《' + struggling.project.title + '》的难处。' + friend.name + '也凑过来看，提议换一个角度试试。'
+  if (offer) {
+    detail = offer.detail
   } else if (share) {
     transfer(p, q, item)
     detail = p.name + '把《' + item.name + '》送给了' + q.name + '。两人谈了很久，才想好放在哪里。'
@@ -578,8 +589,17 @@ function encounter(w, p) {
     thread: helps ? workBeat(struggling, 'help') : null,
     item: share ? item.id : null, milestone: first || !!helps || !!share,
   })
+  if (!offer && !share) {
+    observeBreak(p, e)
+    observeBreak(q, e)
+  }
   affect(w, p, q.id, e, helps ? 9 : 5).meetings++
   affect(w, q, p.id, e, share ? 9 : 6).meetings++
+  if (offer) {
+    learnHabit(friend, 'setback', e, offer.mode, helps ? 'helped' : 'neutral')
+    if (!helps) return
+    learnHabit(struggling, 'poster', e, offer.style, 'helped')
+  }
   if (helps) {
     struggling.project.helper = friend.name
     struggling.project.source = e.id
@@ -598,12 +618,7 @@ function landmark(w, p) {
 function checkBulletin(w, p) {
   const site = landmark(w, p)
   if (site && site.maker !== p.id && !p.seenDisplays.includes(site.id)) {
-    prepend(p.seenDisplays, site.id, 32)
-    const e = record(w, p.id, 'discovery', '驻足看展', '在' + site.title + '前看到了《' + site.name + '》。也想回去试试。', {
-      item: site.id, cause: site.sourceEvent,
-    })
-    inspire(p, site.theme, e, 38)
-    return
+    return visitGallery(w, p, site, inspire)
   }
   const notice = w.notices.find(n => n.id > p.lastNotice && n.author !== p.id &&
     w.min - n.at < DAY * 4 && (n.island === p.location || n.author === -1 && p.place === '电台'))
@@ -626,7 +641,7 @@ function reachOut(w, p) {
   if (!b || !known(w, p) || p.mail || p.invitation || appointment(w, p) || w.min - b.last < 180 ||
       b.quietUntil === null || w.min < (b.quietUntil ?? 0) || w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
   const t = p.traits
-  const want = 0.008 + t.social * 0.0015 + (has(p, '亲密') ? 0.05 : 0) +
+  const want = 0.008 + t.social * 0.0015 + valueWeight(p, '亲密') * 0.05 +
     b.trust * 0.001 - t.autonomy * 0.0006 - b.declined * 0.025
   if (roll(w, p.id, 510) > want) return
   p.routine.contacted = true
@@ -751,7 +766,7 @@ function decide(w, p) {
   } else {
     const t = p.traits
     const desire = (day.weekend ? 0.16 : 0.25) + t.persistence * 0.0022 + t.order * 0.001 + p.mood * 0.001 +
-      (has(p, '成就') ? 0.09 : 0) + (has(p, '创造') ? 0.07 : 0) - day.work * 0.052
+      valueWeight(p, '成就') * 0.09 + valueWeight(p, '创造') * 0.07 - day.work * 0.052
     if (p.energy >= 29 && p.series && w.min >= p.series.nextAt &&
       roll(w, p.id, 524) < 0.25 + t.order * 0.003 + t.persistence * 0.002) {
       workOnDisplay(w, p)

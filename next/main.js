@@ -1,6 +1,16 @@
 import { $, e, ic, logo, btn, link, tool, row, dialog, closeDialog, notify } from './ui.js'
 import { blank, sample, hm } from './origin.js'
-import { MAX_TEXT, nonce, vault, startRecord, parseRecord, pack, restore, baseWorld } from './vault.js'
+import {
+  MAX_TEXT,
+  nonce,
+  vault,
+  startRecord,
+  parseRecord,
+  pack,
+  restore,
+  baseWorld,
+  archivedOrigin,
+} from './vault.js'
 import { openJournal } from './journal.js'
 import { openIsland } from './island.js'
 
@@ -44,7 +54,7 @@ function showTitle() {
   } catch {
     error = true
   }
-  const first = saves.find((s) => !s.broken)
+  const first = saves.find((s) => !s.broken && !s.archived)
   const start = draft
     ? btn('draft', '继续捏人', 'pen', 'primary hero-action')
     : first
@@ -83,6 +93,16 @@ function library() {
     return `<div class="library-row warning"><span>${id === 'draft' ? '捏人草稿' : '档案 · ' + e(id.slice(-6))}暂时无法读取，已保留原文。</span>
       ${tool('backupBad', '导出原文', 'save', id)}${tool('removeBad', '移除无法读取的记录', 'trash', id)}</div>`
   }
+  function older(r) {
+    if (r.raw)
+      return `<div class="library-row"><span>其他版本 · 仅可备份原文</span>
+      ${tool('exportLegacy', '备份原文', 'save', r.id)}</div>`
+    if (r.draft)
+      return `<div class="library-row">${row('copyOldDraft', r.draft, '早期捏人草稿 · 只读原件', 'pen')}
+      ${tool('exportLegacy', '备份原文', 'save', r.id)}</div>`
+    return `<div class="library-row">${row('historical', r.name, r.date + ' · 其他版本 · 查看起点', 'book', r.id)}
+              ${tool('exportArchive', '导出原档', 'save', r.id)}</div>`
+  }
   let badDraft = ''
   try {
     db?.readDraft()
@@ -98,7 +118,9 @@ function library() {
         .map((r) =>
           r.broken
             ? damaged(r.id)
-            : `<div class="library-row">${row('resume', r.name, r.date + ' 出发 · ' + r.count + ' 位自己 · ' + new Date(r.last).toLocaleDateString(), 'book', r.id)}
+            : r.archived
+              ? older(r)
+              : `<div class="library-row">${row('resume', r.name, r.date + ' 出发 · ' + r.count + ' 位自己 · ' + new Date(r.last).toLocaleDateString(), 'book', r.id)}
       ${tool('exportFile', '导出备份', 'save', r.id)}${tool('erase', '移除此档案', 'trash', r.id)}</div>`,
         )
         .join('') || '<p>没有已启程的档案。</p>'
@@ -215,6 +237,20 @@ async function resume(r, imported = false) {
     failure(err)
   }
 }
+function showArchive(origin) {
+  const d = origin.draft
+  confirmation(
+    '这段生活属于另一版游戏',
+    `<p>${e(d.name)} · ${e(d.date)} ${hm(d.startMinute)} · ${d.count} 位自己</p>
+    <p>原档用的是「${e(origin.rules)}」。请用当时的游戏继续那段生活。这里不会改写原档。</p>
+    <p>也可以沿用原来的捏人手记和分岔，在本版从出发日重新启程。会新增一份独立存档，后来的经历、行动与书签都不会带过来。</p>`,
+    '从共同起点新建',
+    () => {
+      const fresh = startRecord(d, Date.now(), origin.seed)
+      startSession(fresh, baseWorld(fresh))
+    },
+  )
+}
 function offerDownload(text, raw = false) {
   confirmation(
     '导出到这台设备',
@@ -237,7 +273,10 @@ importInput.addEventListener('change', async () => {
   if (!file) return
   try {
     if (file.size > 3 * MAX_TEXT) throw Error('文件太大，请核对新版存档。')
-    const r = parseRecord(await file.text())
+    const text = await file.text()
+    const archive = archivedOrigin(text)
+    if (archive) return showArchive(archive)
+    const r = parseRecord(text)
     confirmation(
       '在此设备上继续？',
       `<p>${e(r.draft.name)} · ${e(r.draft.date)} ${hm(r.draft.startMinute)} 启程 · ${r.draft.count} 位自己</p>
@@ -315,6 +354,22 @@ async function command(a, v, node) {
       return
     case 'exportFile':
       return offerDownload(JSON.stringify(db.read(v)))
+    case 'historical':
+      return showArchive(db.archive(v).origin)
+    case 'exportArchive':
+      return offerDownload(db.archive(v).text)
+    case 'exportLegacy':
+      return offerDownload(db.legacyText(v))
+    case 'copyOldDraft': {
+      if (db.readDraft()) return notify('当前还有一份捏人草稿。完成后再来取这份早期草稿。')
+      const { data } = db.oldDraft()
+      return confirmation(
+        '用这份草稿捏人？',
+        '<p>将在本版建立副本。原草稿仍保留在早期版本。</p>',
+        '打开副本',
+        () => launchJournal(data, db.saveDraft(data, null)),
+      )
+    }
     case 'backupBad':
       return offerDownload(db.backupBad(v), true)
     case 'removeBad': {

@@ -1,4 +1,5 @@
 import { DAY, clamp, dayOf, islandOf, midnight, pick, prepend, record, remember, roll } from './events.js'
+import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { workBeat } from './threads.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
@@ -170,10 +171,10 @@ function preferredTheme(w, p) {
     if (theme === local) score += (p.serial === 0 ? 32 : 12) + (t.risk - 50) * 0.3
     if (p.inspiration?.theme === theme) score += p.inspiration.strength
     if (p.bag.some(item => item.theme === theme)) score += 18
-    if (familiar) score += (50 - t.novelty) * 0.34 + (has(p, '安稳') ? 8 : 0)
-    else score += (t.novelty - 50) * 0.28 + (has(p, '好奇') ? 11 : 0)
-    if (known) score += Math.min(15, p.skills[theme] * 2) + (has(p, '成就') ? 6 : 0)
-    if (p.project?.theme === theme) score -= t.novelty * 0.4 + (has(p, '自由') ? 8 : 0)
+    if (familiar) score += (50 - t.novelty) * 0.34 + valueWeight(p, '安稳') * 8
+    else score += (t.novelty - 50) * 0.28 + valueWeight(p, '好奇') * 11
+    if (known) score += Math.min(15, p.skills[theme] * 2) + valueWeight(p, '成就') * 6
+    if (p.project?.theme === theme) score -= t.novelty * 0.4 + valueWeight(p, '自由') * 8
     score += (t.abstraction - 50) * (abstractThemes.has(theme) ? 0.24 : -0.24)
     if (score > best) {
       best = score
@@ -229,9 +230,10 @@ export function startProject(w, p, first = false) {
 }
 
 function publish(w, p, item, source) {
-  const share = 0.22 + p.traits.social * 0.004 + (has(p, '助人') ? 0.22 : 0) + (has(p, '创造') ? 0.14 : 0)
+  const share = 0.22 + habitScore(p, 'milestone') * 0.004 + valueWeight(p, '助人') * 0.22 + valueWeight(p, '创造') * 0.14
   if (roll(w, p.id, 320) >= share) return
-  const detail = '我做完了《' + item.name + '》。' + (has(p, '诚实') && p.project.setback
+  const candid = p.project.setback && roll(w, p.id, 326) < valueWeight(p, '诚实')
+  const detail = '我做完了《' + item.name + '》。' + (candid
     ? '中途返工过，连出错的那一页也留下了。' : '做法记在留言册里，想试的人可以拿去用。')
   const event = record(w, p.id, 'public', '留下制作笔记', detail, {
     public: true, cause: source, item: item.id, milestone: true, thread: workBeat(p, 'publish', item),
@@ -241,7 +243,8 @@ function publish(w, p, item, source) {
 
 function addressObstacle(w, p, spec) {
   const project = p.project
-  const pause = !project.helper && !p.shelved && roll(w, p.id, 321) * 100 > 20 + p.traits.persistence * 0.75 + p.mood * 0.15
+  const freeChoice = !project.helper && !p.shelved
+  const pause = freeChoice && roll(w, p.id, 321) * 100 > 20 + habitScore(p, 'receiver') * 0.75 + p.mood * 0.15
   if (pause) {
     p.activity = '收好没做完的东西'
     p.goal = '暂时放下《' + project.title + '》'
@@ -266,6 +269,7 @@ function addressObstacle(w, p, spec) {
   p.goal = '完成《' + project.title + '》'
   p.mood = clamp(p.mood + 9)
   remember(p, e)
+  if (freeChoice && p.habits?.receiver) learnHabit(p, 'receiver', e, 1, 'helped')
 }
 
 const displays = {
@@ -347,13 +351,16 @@ function finishProject(w, p, spec) {
   })
   project.source = e.id
   remember(p, e)
+  // Changing course only paid off once the alternative actually worked.
+  // Do not keep crediting the same switch for every later completed piece.
+  if (p.habits?.receiver && p.shelved?.id === project.id - 1) learnHabit(p, 'receiver', e, -1, 'helped')
   publish(w, p, item, e.id)
   if (p.series) return
   // Publishing notes leaves the original in hand. Making it available to
   // visitors instead costs the piece itself and several days of work.
   const previous = p.skills[project.theme] - 1
   const share = 0.14 + p.traits.empathy * 0.0032 + p.traits.social * 0.002 - (p.traits.autonomy - 50) * 0.001 +
-    (has(p, '助人') ? 0.14 : 0) + (has(p, '创造') ? 0.06 : 0) + (project.helper ? 0.11 : 0) +
+    valueWeight(p, '助人') * 0.14 + valueWeight(p, '创造') * 0.06 + (project.helper ? 0.11 : 0) +
     Math.min(previous, 3) * 0.04
   if (roll(w, p.id, 325) < share) reserveForDisplay(w, p, item, e.id)
   else record(w, p.id, 'project', '先把原作留在身边', '小心地收好《' + item.name + '》。这回先不布展了。', {
@@ -514,6 +521,85 @@ const distractions = {
   阅读: '随手抽了一本最薄的书，看看扉页有没有题字',
 }
 
+// Wanting company changes where the person goes. It cannot summon another
+// person or turn an empty seat into a refusal.
+function lookForCompany(w, p, id, detail) {
+  const e = record(w, p.id, 'activity', p.activity, detail)
+  p.routine.company = { id, at: e.at, source: e.id, island: p.location, place: p.place, activity: p.activity }
+}
+
+// Called on both sides of an ordinary conversation, before remembering it.
+// Someone met later, after moving on, isn't a result of this break.
+export function observeBreak(p, e) {
+  const aim = p.routine?.company
+  if (!aim || p.sleeping || p.away || p.activity !== aim.activity || p.place !== aim.place) return null
+  if (e?.kind !== 'social' || !['碰见另一个自己', '遇到老朋友'].includes(e.verb)) return null
+  if (e.id <= aim.source || e.at < aim.at || e.at - aim.at > 75) return null
+  if (e.place !== aim.place || e.island !== aim.island || p.location !== aim.island) return null
+  if (!e.participants?.some(id => id !== p.id && e.shot?.people?.includes(id))) return null
+  const lesson = learnHabit(p, aim.id, e, 1, 'helped')
+  if (!lesson) return null
+  delete p.routine.company
+  if (e.actor === p.id) e.cause ??= aim.source
+  if (aim.id === 'reading') e.detail += p.name + '翻到最后一页，跟对方聊起了书里的结尾。'
+  else e.detail += p.name + '说，聊了一会儿，刚才的疲惫就散了些。'
+  return lesson
+}
+
+function unwind(w, p) {
+  p.routine.unwound = true
+  if (roll(w, p.id, 356) < 0.05 + habitScore(p, 'unwind') * 0.009) {
+    p.place = '面包店'
+    p.activity = '坐到长桌边'
+    lookForCompany(w, p, 'unwind', '忙完手里的活，挑了靠门的座位，想遇到人聊上几句。')
+    return
+  }
+  p.place = '住处'
+  p.activity = '独自歇一会儿'
+  const distracted = !!p.project?.obstacle
+  const recovered = !distracted && p.energy <= 55
+  const detail = distracted ? '关上门坐了一会儿，脑子里还绕着没解开的难题，越想越烦。'
+    : recovered ? '收起工具，安静地坐了一会儿，肩背总算放松了。'
+    : '把手里的活搁一搁，独自在窗边慢慢喝完一杯水。'
+  const e = record(w, p.id, 'rest', p.activity, detail)
+  if (distracted) p.mood = clamp(p.mood - 5)
+  if (recovered) p.energy = clamp(p.energy + 5)
+  if (distracted || recovered) learnHabit(p, 'unwind', e, -1, distracted ? 'cost' : 'helped')
+}
+
+function finishReading(w, p) {
+  if (roll(w, p.id, 357) < 0.05 + habitScore(p, 'reading') * 0.009) {
+    p.place = '图书馆'
+    p.activity = '找人聊聊这本书'
+    lookForCompany(w, p, 'reading', '读完最后一页，带着书坐到阅览室的长桌边，想听听别人怎么看这个结尾。')
+    return
+  }
+  p.place = '住处'
+  p.activity = '独自重读几页'
+  const spark = !p.inspiration && roll(w, p.id, 352) < 0.28
+  const detail = '读完了，翻回折过角的那一页。' + (spark ? '这回发现开头藏了个伏笔，想给这本书写点旁注。' : '把喜欢的几行又读了一遍。')
+  const e = record(w, p.id, 'activity', p.activity, detail)
+  if (spark) {
+    inspire(p, '阅读', e, 22)
+    learnHabit(p, 'reading', e, -1, 'helped')
+  }
+}
+
+function sketchCard(w, p, theme) {
+  const imagined = roll(w, p.id, 358) < 0.05 + habitScore(p, 'station') * 0.009
+  const subject = theme === '摄影'
+    ? imagined ? '把相片里的灯塔装上船帆，让它跟着晚潮出海' : '照着眼前的灯塔，描下窗框上剥落的白漆'
+    : imagined ? '把贝壳画成一座能住人的小岛，开了几扇窗' : '沿着眼前的贝壳，一圈圈画下细密的纹路'
+  p.activity = '画明信片草稿'
+  p.routine.sketched = true
+  const spark = !p.inspiration && roll(w, p.id, 352) < 0.28
+  const e = record(w, p.id, 'activity', p.activity, subject + '。' + (spark ? '想把这个画面用到下件作品里。' : ''))
+  if (spark) {
+    inspire(p, theme, e, 22)
+    learnHabit(p, 'station', e, imagined ? 1 : -1, 'helped')
+  }
+}
+
 export function takeBreak(w, p) {
   const weather = weatherAt(w, p.location)
   const rest = p.energy < 29
@@ -522,8 +608,13 @@ export function takeBreak(w, p) {
   const options = (familiar ? p.interests : INTERESTS).filter(t => !recent.includes(t))
   const theme = pick(options.length ? options : INTERESTS.filter(t => !recent.includes(t)), roll(w, p.id, 351))
   const spec = practices[theme]
+  if (p.routine.company) delete p.routine.company
   p.routine.leisure++
   p.energy = clamp(p.energy + (rest ? 22 : 1))
+  if (!rest && p.habits?.unwind && p.location === p.island && p.routine.work >= 2 && !p.routine.unwound) {
+    p.mood = clamp(p.mood + 2)
+    return unwind(w, p)
+  }
   p.mood = clamp(p.mood + (p.interests.includes(theme) ? 4 : 2))
   if (rest) {
     p.place = p.location === p.island ? '住处' : '图书馆'
@@ -545,6 +636,8 @@ export function takeBreak(w, p) {
     record(w, p.id, 'activity', p.activity, '外头落起雨来，翻了几页和' + theme + '有关的书。')
   } else {
     p.place = spec.place
+    if (theme === '阅读' && p.habits?.reading && p.location === p.island) return finishReading(w, p)
+    if ((theme === '绘画' || theme === '摄影') && p.habits?.station && !p.routine.sketched) return sketchCard(w, p, theme)
     p.activity = roll(w, p.id, 355) < 0.5 ? spec.off : distractions[theme]
     const e = record(w, p.id, 'activity', '留点空闲', p.activity + '。', { activity: p.activity })
     if (!familiar && !p.inspiration && roll(w, p.id, 352) < 0.28) inspire(p, theme, e, 22)

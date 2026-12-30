@@ -1,4 +1,5 @@
 import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
+import { deriveHabits, HABITS, habitSummary } from './habits.js'
 import { INTERESTS, VALUES, OPPORTUNITIES } from './world.js'
 import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
 import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify } from './ui.js'
@@ -49,14 +50,28 @@ function first(d) {
 
 function past(d) {
   const chips = (k, items) =>
-    `<div class="chips">${items.map((s) => btn(k, s, d[k].includes(s) ? 'check' : '', 'chip', s, `aria-pressed="${d[k].includes(s)}"`)).join('')}</div>`
+    `<div class="chips">${items
+      .map((s) => {
+        const i = d[k].indexOf(s)
+        const ranked = k === 'values' && i >= 0
+        return btn(
+          k,
+          ranked ? i + 1 + ' · ' + s : s,
+          i >= 0 && !ranked ? 'check' : '',
+          'chip',
+          s,
+          `aria-pressed="${i >= 0}"`,
+        )
+      })
+      .join('')}</div>`
   return (
     section(
       '想带去哪一段过去？',
       '这里只记录出发日及以前的事。经历的意义由你来解释，游戏不会从私人原文猜性格。',
     ) +
     `<h3>那时，你愿意花时间做什么？</h3>${chips('interests', INTERESTS)}
-    <h3>做选择时，在意的事 <small>按选择顺序写入，可多选</small></h3>${chips('values', VALUES)}
+    <h3>有些事情撞在一起，你会先顾什么？</h3>
+    <p class="quiet">按在意的顺序选。越靠前，做决定时分量越大。再点一次可以取消。</p>${chips('values', VALUES)}
     <div class="spread"><h3>经历　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
     <div class="memories">${
       d.memories
@@ -169,6 +184,37 @@ function axisRow(d, r, x, edit) {
       .join('')}</div>
     </details>`
 }
+function everyday(d, report, edit) {
+  const person = { traits: report.traits, habits: deriveHabits(d, report) }
+  const contexts = HABITS.map((h) => habitSummary(person, h.id))
+  const chosen = contexts.filter((x) => x.answered)
+  if (!chosen.length) return ''
+  const exceptions = chosen.filter((x) => (person.traits[x.axis] - 50) * (x.base - 50) <= 0 && !x.uncertain)
+  const sample = exceptions[0] ?? chosen.find((x) => !x.uncertain) ?? chosen[0]
+  return `<details class="day-habits">
+    <summary>放进生活里试试　·　${chosen.length} 个场景
+      <small>${e(sample.text)}</small></summary>
+    <p class="quiet">具体选择比整体倾向更有分量。出发以后，同一件事做起来顺不顺，也可能改变各自的习惯。</p>
+    ${chosen
+      .map(
+        (x) => `<article>
+      <b>${e(x.text)}</b>
+      ${x.notes.map((note) => `<small>${e(note)}</small>`).join('')}
+      ${
+        edit
+          ? link(
+              'reviewQ',
+              '回到这道题',
+              'pen',
+              ITEMS.findIndex((q) => q.id === x.id),
+            )
+          : ''
+      }
+    </article>`,
+      )
+      .join('')}
+  </details>`
+}
 export function review(d, edit = false) {
   const r = portrait(d)
   return (
@@ -183,6 +229,7 @@ export function review(d, edit = false) {
     <div><strong>${r.type}</strong><small>情境 ${r.answered} / ${r.total} · 经历 ${d.memories.length} · 需核对 ${r.conflicts.length}</small></div>
     <p>${e(ASSESSMENT_NOTE)}</p>
   </div>
+  ${everyday(d, r, edit)}
   ${
     r.conflicts.length
       ? `<details><summary>有 ${r.conflicts.length} 处因情境而异　·　查看对照</summary>

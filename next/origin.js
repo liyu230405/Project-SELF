@@ -1,4 +1,5 @@
 import { AXES, ITEMS, PROBES, assess, predict } from './identity.js'
+import { deriveHabits } from './habits.js'
 import { INTERESTS, OPPORTUNITIES, VALUES } from './world.js'
 
 export const COATS = ['#cf5528', '#458487', '#536797', '#f1ae38', '#8e687d', '#467053', '#d7cab3', '#373952']
@@ -248,7 +249,8 @@ export function freezeTree(obj) {
 
 export function seal(draft, seed, latest = dateString()) {
   const a = checkDraft(structuredClone(draft), true, latest)
-  const { type, traits } = portrait(a)
+  const report = portrait(a)
+  const { type, traits } = report
   const random = shuffled(OPPORTUNITIES, seed)
   const starts = a.branches.slice(0, a.count).map((b, i) => ({
     name: b.name.trim(),
@@ -264,6 +266,7 @@ export function seal(draft, seed, latest = dateString()) {
     memories: a.memories,
     values: a.values,
     interests: a.interests,
+    habits: deriveHabits(a, report),
     traits,
     type,
   }
