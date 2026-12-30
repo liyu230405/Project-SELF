@@ -37,7 +37,7 @@ function watchable(event, owner) {
 function still(event) {
   const { id, actor, at, detail, verb, place, island, kind, shot } = event
   return {
-    id, actor, at, detail, verb, place, island, kind, stage: event.thread.stage,
+    id, actor, at, detail: shot.summary ?? detail, verb, place, island, kind, stage: event.thread.stage,
     shot: { place: shot.place, island: shot.island, activity: shot.activity, people: [...shot.people] },
   }
 }

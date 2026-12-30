@@ -409,7 +409,8 @@ test('十一周后仍有第一条、第一次真正有回应的信和最近几�
   assert.deepEqual(history.at(-2), told[0])
   assert.deepEqual(history.slice(0, 6), replies.slice(-6).reverse())
   const { notes } = recentBreak(w)
-  assert.equal(notes.length, 8)
+  assert.equal(notes.length, 11)
+  assert.deepEqual(notes.map(note => note.pauseNo), [11,10,9,8,7,6,5,4,3,2,1])
   assert.deepEqual(notes.at(-1), earliest)
   latest.text = history.at(-1).text = notes.at(-1).text = '尝试覆盖旧信'
   assert.deepEqual(status(w).latest, replies.at(-1))

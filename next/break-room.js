@@ -4,6 +4,7 @@ import { mailPause } from './letters.js'
 import { weatherAt, who } from './world.js'
 import { breakStatus, recentBreak, declined } from './afterwork.js'
 import { breakArt } from './break-art.js'
+import { pauseGap } from './break-frame.js'
 
 const seat = { window: '窗边', table: '长桌边' }
 const room = { window: '住处', table: '面包店' }
@@ -107,10 +108,23 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     }
     past(tabs().last.id, true)
   }
+  function separation(earlier, later) {
+    const count = pauseGap(earlier, later)
+    return count === 0 ? '' : count === null ? '早期手记，间隔未记' : '中间略去 ' + count + ' 回'
+  }
   function diary() {
     const { work, notes } = tabs()
+    const kept = notes.every((x) => x.pauseNo)
+      ? '这里能留十一页。头三回、第一次换座和最近七回都会留着。'
+      : '这里能留十一页，最近七回都在。旧手记漏掉的页没法补回。'
     const entries = notes
-      .map((x) => row('breakPast', seat[x.where], stamp(x.at) + '　' + x.text, icon(x.where), x.id))
+      .map((x, i) => {
+        const label = separation(notes[i + 1], x)
+        return (
+          row('breakPast', seat[x.where], stamp(x.at) + '　' + x.text, icon(x.where), x.id) +
+          (label ? `<div class="pause-cut">${e(label)}</div>` : '')
+        )
+      })
       .join('')
     const letters = me.known.filter((id) => breakStatus(w, id)?.latest)
     dialog(
@@ -120,7 +134,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
         (entries
           ? '<h3>坐过的地方</h3>' + entries
           : '<p>做好一件东西、安顿一盆苗、给原来的明信片添几笔，或在开放日做一页手记。想歇的时候，可以回自己家，也可以去面包店。</p>') +
-        (notes.length === 8 ? '<small>这里夹着第一回和最近七回。</small>' : ''),
+        (notes.length === 11 ? `<small>${kept}</small>` : ''),
       link('diary', '回到手记', 'book'),
       'break-room',
     )
@@ -131,8 +145,9 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     if (index === -1) return diary()
     const s = notes[index]
     const previous = notes[index + 1]
+    const gap = separation(previous, s)
     const compare = previous
-      ? `<small>${stamp(previous.at)}　${previous.where === s.where ? '也在' : '那一回在'}${seat[previous.where]}。</small>`
+      ? `<small>${gap ? e(gap) + '。更早的一页　' : ''}${stamp(previous.at)}　${previous.where === s.where ? '也在' : '那一回在'}${seat[previous.where]}。</small>`
       : ''
     const mail = me.known.some((i) => {
       const state = breakStatus(w, i)
@@ -251,9 +266,13 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     if (!state.latest && state.canAsk) return draft(id)
     const pairs = state.history.map((q) => pair(id, q))
     const head = pairs.shift() ?? ''
+    const kept =
+      state.history.length === 8
+        ? '<small>最多留八回。头一回和第一次彼此都说起歇息的那回会留下，其他只留近几回。</small>'
+        : ''
     dialog(
       '和' + sender(id) + '的短笺',
-      head + nextAction(id, state) + (pairs.length ? '<h3>以前聊过</h3>' + pairs.join('') : ''),
+      head + nextAction(id, state) + (pairs.length ? '<h3>以前聊过</h3>' + kept + pairs.join('') : ''),
       back(id) + link('breakDiary', '我的手记', 'book'),
       'break-room',
     )

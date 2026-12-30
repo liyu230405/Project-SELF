@@ -1,6 +1,7 @@
 import { calendar } from './origin.js'
 import { breakPose } from './break-frame.js'
 import { breakArt } from './break-art.js'
+import { beginningArt } from './beginning-art.js'
 import { meetingPose } from './meet-frame.js'
 import { meetArt } from './meet-art.js'
 import { PLACES, visibleEvents, weatherAt } from './world.js'
@@ -117,12 +118,15 @@ export function makeMap(surface, { onArrive, onPerson }) {
     const bounds = ui.getBoundingClientRect()
     // In short landscape windows the caption sits beside the illustration.
     // Measure its actual edge, including the safe space for the controls.
-    const beside = current.meetingPose && getComputedStyle(sub).getPropertyValue('--beside').trim() === '1'
+    const style = getComputedStyle(sub)
+    const beside =
+      (current.meetingPose && style.getPropertyValue('--beside').trim() === '1') ||
+      style.getPropertyValue('--first-side').trim() === '1'
     const bottom = beside ? bounds.bottom : title.top
     const width = beside ? title.left - bounds.left : bounds.width
     const ratio = current.fairPage
       ? 480 / 216
-      : current.breakPose || current.meetingPose
+      : current.breakPose || current.meetingPose || current.direction?.kind === 'opportunity'
         ? 500 / 316
         : 460 / 310
     const height = Math.max(0, bottom - top - 20)
@@ -148,6 +152,9 @@ export function makeMap(surface, { onArrive, onPerson }) {
     current = state
     composition.disconnect()
     if (state.mode === 'watch') {
+      if (state.direction?.kind === 'opportunity') {
+        return showStill(beginningArt(state, { id: 'film-start' }))
+      }
       if (state.meetingPose) {
         return showStill(meetArt(state, { id: 'meeting-film', label: state.direction.verb }))
       }

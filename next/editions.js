@@ -8,9 +8,12 @@ export const DISTANCE = 'isles-distance-10'
 export const MEETING = 'isles-meetings-11'
 export const NOTES = 'isles-notebooks-12'
 export const TALK = 'isles-conversation-13'
-const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK]
+export const GLIMPSE = 'isles-glimpse-14'
+const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, GLIMPSE]
 export const currentEdition = editions.at(-1)
 export const supportsEdition = (name) => editions.includes(name)
+export const hasRule = (edition, feature) =>
+  supportsEdition(feature) && editions.indexOf(edition) >= editions.indexOf(feature)
 
 // The ordinary world stays free of migration metadata. This enumerable
 // property only exists during the replay of an earlier stretch of time.

@@ -1,10 +1,11 @@
 import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar } from './origin.js'
-import { markFrame } from './vault.js'
+import { markFrame, noteScreening } from './vault.js'
+import { opening, cover, catalogue, ownScene, tablePeer } from './glimpse.js'
 import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
-import { myBreakFrames } from './break-frame.js'
+import { myBreakFrames, pauseCuts } from './break-frame.js'
 import { meetingPages } from './meet-frame.js'
 import { visibleEvents } from './events.js'
 import { selfLook, reels } from './scenes.js'
@@ -15,9 +16,8 @@ import { collection, highlights } from './threads.js'
 function conversationsWith(shots, owner) {
   const pairs = new Map()
   for (const shot of shots) {
-    if (!shot.tableMoment || shot.shot.people.length !== 2) continue
-    const peer = shot.shot.people.find((other) => other !== owner)
-    if (!Number.isInteger(peer) || peer < 0) continue
+    const peer = tablePeer(shot, owner)
+    if (peer === null) continue
     if (!pairs.has(peer)) pairs.set(peer, [])
     pairs.get(peer).push(shot)
   }
@@ -97,33 +97,59 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     current = null,
     page = null
 
-  function chooseFilm() {
+  function beginStory(id) {
+    const start = opening(w, id)
+    if (!start) return chooseFilm()
+    page = null
+    launch(id, start.shots, 0, start.title, { first: true })
+  }
+
+  function chooseFilm(all = false) {
     pause()
-    const links = w.people
-      .map((p) => {
-        const list = reels(w, p.id)
-        const last = list[0]
-        const marker = at(p.id)
-        const after = marker && list.filter((x) => x.id > marker)
-        const action = after?.length ? '︱ 书签后还有 ' + after.length + ' 段' : ''
-        return `<div class="film-row">
-        <button class="list-row" data-a="showFilm" data-v="${p.id}" ${last ? '' : 'disabled'}>
-          ${portrait(p.id)}
-          <span><b>${e(p.name)}</b>${marker ? ic('marked', 16) : ''}
-          <small>${last ? e(caption(last)) : '还没留下片段'}${action}</small></span>
-          ${ic('play', 16)}
-        </button>
-        ${btn('filmIndex', '选片', 'book', 'secondary', p.id, `aria-label="在${e(p.name)}的生活中选片"`)}
-      </div>`
-      })
-      .join('')
+    const { watched, priorPins, known, next } = catalogue(w, record)
+    const count = w.people.length
+    const seen = new Set([...watched, ...priorPins])
+    const visible = (id) => {
+      const seenIt = seen.has(id)
+      const marker = at(id)
+      const label = marker ? '回到书签' : seenIt ? '最近一幕' : '第一幕'
+      const action = marker ? 'peekMarked' : seenIt ? 'showFilm' : 'peekFirst'
+      return `<div class="film-row shelf-row">
+          <button class="list-row" data-a="${action}" data-v="${id}">
+          ${portrait(id)}<span><b>${e(name(id))}</b>
+          <small>${marker ? ic('marked', 15) : ''}${label}</small></span>
+          ${ic('play', 16)}</button>
+          ${btn('filmIndex', '选片', 'book', 'secondary', id, `aria-label="在${e(name(id))}的生活中选片"`)}
+        </div>`
+    }
+    const group = (title, ids) =>
+      ids.length ? `<h3>${title}</h3><div class="film-list">${ids.map(visible).join('')}</div>` : ''
+    const visiting = !seen.size
+    const first =
+      next != null
+        ? `<button type="button" data-a="peekNext" class="first-reel">${cover(w, visiting)}</button>`
+        : ''
+    const book = group('留下书签的片段', priorPins)
+    const familiar = group('在岛上有了地址', known)
+    const showAll = next !== null ? link('filmFind', '展开全部 ' + count + ' 位的名字', 'users') : ''
+    const hint = `<small class="first-note">只有玩家能看。想联系对方，可以当面问好，或去码头记下地址。</small>`
+    const peer = tablePeer(current, session?.owner)
+    const beside =
+      peer !== null && !seen.has(peer) && !known.includes(peer)
+        ? row('peekBeside', '也看看' + name(peer), '刚才同桌的那一位 · 从第一幕看起', 'user')
+        : ''
+    const front = `${visiting && !current ? '<p>我们带着同一张明信片靠岸。另一个我先想做什么？</p>' : ''}
+      ${beside}
+      ${first}${hint}
+      ${group('看过的生活', watched.slice().reverse())}
+      ${book}${familiar}
+    `
     dialog(
-      '另一个我',
-      `<p>从同一个起点，他们把日子过成了什么样？</p>
-      <div class="film-list">${links}</div>
-      <p class="note">这是给玩家看的生活片段。书签只在这里使用。旁观不会给岛上的我增加见闻或通信地址。</p>`,
-      current ? link('resumeFilm', '回到片段', 'left') : '',
-      'film-library',
+      all ? '按名字找' : '另一个我',
+      all ? hint + `<div class="film-list">${w.people.map((p) => visible(p.id)).join('')}</div>` : front,
+      (current ? link('resumeFilm', '回到片段', 'left') : '') +
+        (all ? link('filmList', '收起名单', 'left') : showAll),
+      'film-library film-shelf',
     )
   }
 
@@ -143,6 +169,8 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     pause()
     page = programme(w, id, at(id))
     const { works, featured, origin, days, marker, after, paper, conversations } = page
+    const peers = catalogue(w, record)
+    const familiar = new Set([...peers.known, ...peers.priorPins, ...peers.watched])
     const dates = Array.from(days.keys()).reverse()
     const number = day ?? dates[0]
     const more = works.filter((w) => !featured.includes(w))
@@ -173,10 +201,10 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       <h3>一件事的后来</h3>
       ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
       ${page.plant.length ? row('filmPlant', page.plantTitle, caption(page.plant.at(-1)), 'sprout') : ''}
-      ${page.fair.length ? row('fairFilm', '开放日的手记', caption(page.fair.at(-1)), 'calendar') : ''}
-      ${page.pauses.length ? row('breakFilm', '忙了一阵以后', caption(page.pauses.at(-1)), 'sun') : ''}
+      ${page.fair.length ? row('fairFilm', '开放日的手记', '选页 · ' + caption(page.fair.at(-1)), 'calendar') : ''}
+      ${page.pauses.length ? row('breakFilm', '忙了一阵以后', '歇息选段 · ' + caption(page.pauses.at(-1)), 'sun') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
-      ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
+      ${more.length ? `<details><summary>其他留有片段的作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
         conversations.length
           ? '<h3>在长桌旁说过的话</h3>' +
@@ -184,8 +212,10 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
               .map(({ peer, steps, recalled }) =>
                 row(
                   'filmTalk',
-                  '和' + name(peer) + (recalled ? '又聊起了那天的事' : '聊了十分钟'),
-                  steps.length + ' 幕　·　' + stamp(steps.at(-1).at),
+                  '和' +
+                    (familiar.has(peer) ? name(peer) : '另一位自己') +
+                    (recalled ? '又聊起了那天的事' : '聊了十分钟'),
+                  steps.length + ' 幕选段　·　' + stamp(steps.at(-1).at),
                   'user',
                   peer,
                 ),
@@ -215,7 +245,9 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     page.number = number
     const adjacent = (offset, label, icon) => {
       const g = groups[position + offset]
-      return btn('filmDates', label, icon, 'link', g ? dateOf(g[0]).day : '', g ? '' : 'disabled')
+      const to = g && dateOf(g[0]).day
+      const text = g && Math.abs(to - number) > 1 ? '到第 ' + to + ' 天' : label
+      return btn('filmDates', text, icon, 'link', to ?? '', g ? '' : 'disabled')
     }
     dialog(
       name(owner) + '的日历',
@@ -234,38 +266,61 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     if (!entry) return index(page.owner)
     page.entry = entry
     const short = highlights(entry)
+    const play =
+      short.length < entry.steps.length
+        ? '精选 ' + short.length + ' 幕'
+        : short.length > 1
+          ? '连看 ' + short.length + ' 幕'
+          : '看这一幕'
     dialog(
       '《' + entry.title + '》',
       `<div class="film-origin">${portrait(page.owner)}<span><b>${e(name(page.owner))}的${e(entry.theme)}</b>
         <small>从 ${stamp(entry.startedAt)} 开始 · 已留下 ${entry.steps.length} 段</small></span></div>
         ${entry.steps.map((step, i) => row('filmWorkStep', step.verb, stamp(step.at) + '　' + step.place, 'play', i)).join('')}
         <p class="quiet">按事情发生的先后排列。还没有的结果，留给以后。</p>`,
-      link('filmIndex', '选片', 'left', page.owner) +
-        btn('filmShort', short.length > 1 ? '连看 ' + short.length + ' 幕' : '看这一幕', 'play', 'primary'),
+      link('filmIndex', '选片', 'left', page.owner) + btn('filmShort', play, 'play', 'primary'),
       'film-library',
     )
   }
-  function launch(owner, list, start = 0, title = '', auto = false) {
+  function launch(owner, list, start = 0, title = '', { auto = false, first = false } = {}) {
     if (!list[start]) return
     pause()
     closeDialog()
-    session = { owner, list, index: start, title, auto, remaining: 5 }
-    showFrame()
+    session = { owner, list, index: start, title, auto, remaining: 5, first }
+    showFrame(true)
   }
-  function showFrame() {
+  function showFrame(start = false) {
     clearTimeout(timer)
+    const previous = holder.contains(document.activeElement) ? document.activeElement : null
+    const action = previous?.dataset.a
     const { owner, list, index, title } = session
     const shot = list[index]
     current = shot
     if (list.length === 1 || index === list.length - 1 || session.remaining <= 1) session.auto = false
+    const { before, after } = pauseCuts(list, index)
+    const skip = (gap, side) =>
+      gap === 0 ? '' : gap === null ? side + '间隔未记' : side + '略去 ' + gap + ' 回'
+    const cut = [skip(before, '此前'), skip(after, '此后')].filter(Boolean).join('　·　')
+    // Stop before a gap. An edited reel that goes straight to the first
+    // change of seat can make that change look like a daily event.
+    if (after !== 0) session.auto = false
     const startOver = index === list.length - 1
     const mine = owner === -1
+    const solo =
+      (session.first || shot.kind === 'opportunity') &&
+      ownScene(shot, owner) &&
+      !shot.fairPage &&
+      !shot.meetingPose &&
+      !shot.sill &&
+      !shot.breakPose
+    holder.classList.toggle('single-scene', solo)
     const back = shot.meetingPose ? 'backToMeet' : 'backToBreak'
-    holder.innerHTML = `<header class="cinema-head">
+    const longName = !mine && name(owner).length > 5
+    holder.innerHTML = `<header class="cinema-head${longName ? ' long-name' : ''}">
       ${mine ? btn(back, '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
-      <div>${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我不会获得这段见闻</small>`}</div>
+      <div tabindex="-1" role="heading" aria-level="2" aria-describedby="film-detail">${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我看不到这段回放</small>`}</div>
       ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
-      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : ''}">
+      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : ''}">
         <div class="film-strip">
         ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
         <small>${e(title || stamp(shot.at))}</small>
@@ -274,7 +329,8 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
         ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
         ${shot.fairPage ? btn('fairZoom', '看这一页', 'eye', 'sill-zoom') : ''}
-        <p>${e(shot.detail)}</p>
+        <p id="film-detail">${e(shot.detail)}</p>
+        ${cut ? `<div class="pause-cut" role="status">${e(cut)}</div>` : ''}
         <footer>
         ${btn('older', '更早', 'prev', '', 0, index === 0 ? 'disabled' : '')}
         <div class="inline">
@@ -283,7 +339,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
             list.length > 1
               ? btn(
                   'filmRun',
-                  session.auto ? '暂停' : startOver ? '重看' : '连看',
+                  session.auto ? '暂停' : startOver ? '重看' : after !== 0 ? '续看' : '连看',
                   session.auto ? 'pause' : startOver ? 'reset' : 'play',
                 )
               : mine
@@ -294,6 +350,25 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         </footer>
       </article>`
     show(shot)
+    const detail = $('#film-detail', holder)
+    if (detail.scrollHeight > detail.clientHeight) detail.tabIndex = 0
+    // Replacing the control bar must not strand a keyboard user on the
+    // page body. Preserve their button, or read the new scene at an edge.
+    if (start || previous) {
+      const button =
+        !start && action
+          ? Array.from(holder.querySelectorAll('button')).find((b) => b.dataset.a === action && !b.disabled)
+          : null
+      const focused = button ?? $('.cinema-head > div', holder)
+      focused.focus({ preventScroll: true })
+    }
+    if (ownScene(shot, owner)) {
+      try {
+        if (noteScreening(record, owner) && !save()) notify('旁观暂留在这里，请导出备份。')
+      } catch (err) {
+        notify(err.message)
+      }
+    }
     if (session.auto)
       timer = setTimeout(
         () => {
@@ -319,8 +394,10 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     session = null
     current = null
     page = null
+    holder.classList.remove('single-scene')
     holder.replaceChildren()
     show(null)
+    $('.dock [data-a="cinema"]')?.focus({ preventScroll: true })
   }
   function marker(owner, id) {
     markFrame(record, owner, id, w)
@@ -357,6 +434,29 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
   function command(a, v) {
     const id = Number(v)
     switch (a) {
+      case 'peekNext': {
+        const { next } = catalogue(w, record)
+        if (next === null) chooseFilm()
+        else beginStory(next)
+        break
+      }
+      case 'peekFirst':
+        beginStory(id)
+        break
+      case 'peekBeside': {
+        const peer = tablePeer(current, session?.owner)
+        if (peer !== null) beginStory(peer)
+        break
+      }
+      case 'filmFind':
+        chooseFilm(true)
+        break
+      case 'peekMarked': {
+        const chosen = programme(w, id, at(id)).bookmarked
+        if (chosen) launch(id, [chosen], 0, '书签里的那一刻')
+        else index(id)
+        break
+      }
       case 'cinema':
       case 'filmList':
         chooseFilm()
@@ -374,22 +474,22 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         index(id)
         break
       case 'filmPaper':
-        launch(page.owner, page.paper, 0, '候船室的那张纸', true)
+        launch(page.owner, page.paper, 0, '候船室的那张纸', { auto: true })
         break
       case 'filmPlant':
         launch(page.owner, page.plant, 0, page.plantTitle)
         break
       case 'fairFilm':
-        launch(page.owner, page.fair, 0, '开放日的手记')
+        launch(page.owner, page.fair, 0, '开放日的手记 · 选页')
         break
       case 'breakFilm':
-        launch(page.owner, page.pauses, 0, '忙了一阵以后')
+        launch(page.owner, page.pauses, 0, '忙完后 · 歇息选段')
         break
       case 'myBreakFilm': {
         if (current) break
         const frames = myBreakFrames(w)
         const index = frames.findIndex((frame) => frame.id === id)
-        if (index >= 0) launch(-1, frames, index, '忙了一阵以后')
+        if (index >= 0) launch(-1, frames, index, '忙完后 · 歇息选段')
         break
       }
       case 'backToBreak': {
@@ -437,14 +537,12 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         break
       case 'filmTalk': {
         const topic = page.conversations.find((c) => c.peer === id)
-        if (topic) launch(page.owner, topic.steps, 0, '和' + name(id) + '说过的话', true)
+        if (topic) launch(page.owner, topic.steps, 0, '和' + name(id) + '说过的话 · 选段', { auto: true })
         break
       }
-      case 'filmFirst': {
-        const i = page.shots.indexOf(page.origin)
-        launch(id, page.shots, i)
+      case 'filmFirst':
+        beginStory(id)
         break
-      }
       case 'filmThisDay':
         page = programme(w, session.owner, at(session.owner))
         dates(id)
@@ -455,16 +553,19 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       case 'filmWork':
         work(v)
         break
-      case 'filmShort':
-        launch(page.owner, highlights(page.entry), 0, '《' + page.entry.title + '》', true)
+      case 'filmShort': {
+        const shots = highlights(page.entry)
+        const cut = shots.length < page.entry.steps.length ? '选段' : ''
+        launch(page.owner, shots, 0, '《' + page.entry.title + '》' + cut, { auto: true })
         break
+      }
       case 'filmWorkStep':
         launch(page.owner, page.entry.steps, id, '《' + page.entry.title + '》')
         break
       case 'filmDayShot':
       case 'filmDayPlay': {
         const shots = page.days.get(page.number)
-        launch(page.owner, shots, a === 'filmDayShot' ? id : 0, '这一天', a === 'filmDayPlay')
+        launch(page.owner, shots, a === 'filmDayShot' ? id : 0, '这一天', { auto: a === 'filmDayPlay' })
         break
       }
       case 'filmAfter':
@@ -492,6 +593,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         if (session.auto) pause()
         else {
           if (session.index + 1 === session.list.length) session.index = 0
+          else if (pauseCuts(session.list, session.index).after !== 0) session.index++
           session.remaining = 5
           session.auto = true
           showFrame()

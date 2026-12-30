@@ -1,7 +1,8 @@
 import { DAY, record, dayOf, roll, remember, clamp } from './events.js'
 import { valueWeight, habitScore } from './habits.js'
 import { mailPause } from './letters.js'
-import { DISTANCE, MEETING, since } from './editions.js'
+import { DISTANCE, GLIMPSE, MEETING, since } from './editions.js'
+import { trimPauses } from './break-frame.js'
 import { wantsToWrite } from './correspondence.js'
 import { fairKit } from './fair-kit.js'
 
@@ -87,8 +88,14 @@ function sitDown(w, work) {
   e.breakPose = state.at
   w.me.activity = e.verb
   const seats = (w.me.breaks ??= [])
-  seats.unshift({ id: e.id, at: e.at, island: e.island, where: state.at, text: detail })
-  if (seats.length > 8) seats.splice(7, 1)
+  const note = { id: e.id, at: e.at, island: e.island, where: state.at, text: detail }
+  if (since(w, GLIMPSE)) {
+    e.pauseNo = (seats[0]?.pauseNo ?? 0) + 1
+    note.pauseNo = e.pauseNo
+  }
+  seats.unshift(note)
+  if (since(w, GLIMPSE)) trimPauses(seats, true)
+  else if (seats.length > 8) seats.splice(7, 1)
   delete w.me.breakWork
   return done(detail)
 }
@@ -213,6 +220,10 @@ export function noticeBreak(w, p, first) {
   const table = e.verb === '坐到长桌边' && e.kind === 'activity' && p.place === '面包店'
   if (!table && !(e.verb === '独自歇一会儿' && e.kind === 'rest' && p.place === '住处')) return
   if (table ? e.breakPose !== 'wish' : !['helped', 'cost', 'water'].includes(e.breakPose)) return
+  if (since(w, GLIMPSE)) {
+    p.pauseCount = (p.pauseCount ?? 0) + 1
+    e.pauseNo = p.pauseCount
+  }
   p.recentBreak = { id: e.id, at: e.at, where: table ? 'table' : 'window', result: e.breakPose }
   // Ordinary letters or a conversation may still be taking up the next
   // decision. Save the first real pause, not the next one convenient to tell.

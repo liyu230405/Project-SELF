@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { AXES, ITEMS, PROBES, assess, predict } from '../next/identity.js'
 import { blank, calendar, checkDraft, dateString, portrait, seal, validDate } from '../next/origin.js'
 import {
-  FORMAT, MAX_TEXT, PREFIX, DRAFT, RULES, archivedOrigin, baseWorld, intervene, minutesAt, pack, parseRecord, restore, startRecord, vault,
+  FORMAT, MAX_TEXT, PREFIX, DRAFT, RULES, archivedOrigin, baseWorld, intervene, minutesAt, noteScreening, pack, parseRecord, restore, startRecord, vault,
 } from '../next/vault.js'
 import { OPPORTUNITIES, advance } from '../next/world.js'
 
@@ -445,6 +445,25 @@ test('长中文档可导入，容量用尽时先拒绝行动，最后一份完�
   const encodedWorld = pack(r, w, at(w.min))
   assert.ok(encodedWorld.length < MAX_TEXT)
   assert.deepEqual(await restore(parseRecord(encodedWorld, at(w.min)), at(w.min)), w)
+  // Fill a second draft of the same series to within one character of
+  // the reserve. The last, shorter post is legal. A subsequent spectator
+  // mark cannot displace the last action or make the backup unreadable.
+  const full = parseRecord(encodedWorld, at(w.min))
+  const entry = { min: w.min, action: { type: 'post', text: '' } }
+  function remaining() {
+    const size = JSON.stringify({ ...full, revision: full.id,
+      min: Number.MAX_SAFE_INTEGER, last: Number.MAX_SAFE_INTEGER }).length
+    return MAX_TEXT - 2 - size - JSON.stringify(entry).length
+  }
+  if (remaining() < 1) full.log.at(-1).action.text = '潮'.repeat(400)
+  const n = remaining()
+  assert.ok(n > 0 && n <= 500)
+  const copy = await restore(full, at(w.min))
+  assert.ok(intervene(full, copy, { type: 'post', text: '浪'.repeat(n) }).ok)
+  const last = pack(full, copy, at(w.min))
+  assert.throws(() => noteScreening(full, 0), /档案已满/)
+  assert.equal(pack(full, copy, at(w.min)), last)
+  assert.deepEqual(await restore(parseRecord(last, at(w.min)), at(w.min)), copy)
 })
 
 test('两个窗口共用草稿，过期的写入和清理都不能覆盖较新的版本', () => {

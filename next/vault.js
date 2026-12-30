@@ -9,7 +9,7 @@ import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { FAIR_ACTIONS, validFairAction } from './fair.js'
 import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
-import { checkChapters, currentEdition, supportsEdition, useEdition } from './editions.js'
+import { checkChapters, currentEdition, GLIMPSE, hasRule, supportsEdition, useEdition } from './editions.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -70,6 +70,7 @@ const recordKeys = [
   'draft',
   'log',
   'markers',
+  'glimpses',
   'pencil',
   'chapters',
 ]
@@ -179,6 +180,18 @@ function checkRecord(r, now, creating = false, continuing = false) {
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
   checkChapters(r)
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
+  if ('glimpses' in r) {
+    const seen = r.glimpses
+    requireThat(
+      hasRule(r.rules, GLIMPSE) &&
+        Array.isArray(seen) &&
+        seen.length <= r.draft.count &&
+        Object.keys(seen).length === seen.length &&
+        new Set(seen).size === seen.length &&
+        [...seen].every((n) => Number.isInteger(n) && n >= 0 && !Object.is(n, -0) && n < r.draft.count),
+      '旁观记录与出发时的人数不符。',
+    )
+  }
   if ('markers' in r) {
     requireThat(
       Array.isArray(r.markers) &&
@@ -257,6 +270,14 @@ function initialWorld(record) {
 // length incrementally, reserving space for later clocks and a full revision.
 // pack() checks the exact serialized snapshot again before it can be written.
 const sizes = new WeakMap()
+function reservedLength(record) {
+  return JSON.stringify({
+    ...record,
+    revision: record.id,
+    min: Number.MAX_SAFE_INTEGER,
+    last: Number.MAX_SAFE_INTEGER,
+  }).length
+}
 
 // An unconfirmed pencil draft survives a reload but never enters the
 // intervention log or the world until its author explicitly commits it.
@@ -270,13 +291,7 @@ export function holdPencil(record, w, turn, strokes) {
   }
   const pencil = { type: 'drawCard', version: c.version, turn, strokes: structuredClone(strokes) }
   requireThat(validCardAction(pencil) && strokes.length <= c.left, '原件放不下这份草图。')
-  const length = JSON.stringify({
-    ...record,
-    pencil,
-    revision: record.id,
-    min: Number.MAX_SAFE_INTEGER,
-    last: Number.MAX_SAFE_INTEGER,
-  }).length
+  const length = reservedLength({ ...record, pencil })
   requireThat(length < MAX_TEXT, '行动记录空间不足，未保存这笔草稿。')
   record.pencil = pencil
   sizes.delete(record)
@@ -290,29 +305,28 @@ export function markFrame(record, owner, id, w) {
   requireThat(id === null || (Number.isSafeInteger(id) && id > 0))
   const markers = record.markers?.slice() ?? Array(record.draft.count).fill(null)
   markers[owner] = id
-  const length = JSON.stringify({
-    ...record,
-    markers,
-    revision: record.id,
-    min: Number.MAX_SAFE_INTEGER,
-    last: Number.MAX_SAFE_INTEGER,
-  }).length
+  const length = reservedLength({ ...record, markers })
   requireThat(length < MAX_TEXT, '记录空间不足，尚未放入书签。')
   requireThat(!w || setFilmMark(w, owner, id), '已无法回到这段片段。')
   record.markers = markers
   sizes.delete(record)
 }
+// Optional spectator metadata. The world, its rule log and its private
+// film marks are never derived from this list. A maximum of eight numbers.
+export function noteScreening(record, owner) {
+  sameRules(record)
+  requireThat(Number.isInteger(owner) && owner >= 0 && !Object.is(owner, -0) && owner < record.draft.count)
+  if (record.glimpses?.includes(owner)) return false
+  const glimpses = [...(record.glimpses ?? []), owner]
+  requireThat(reservedLength({ ...record, glimpses }) < MAX_TEXT, '档案已满，这次旁观无法记下。')
+  record.glimpses = glimpses
+  sizes.delete(record)
+  return true
+}
 function sizeAfter(record, entry) {
   const old = sizes.get(record)
   const length =
-    old?.log === record.log && old.count === record.log.length
-      ? old.length
-      : JSON.stringify({
-          ...record,
-          revision: record.id,
-          min: Number.MAX_SAFE_INTEGER,
-          last: Number.MAX_SAFE_INTEGER,
-        }).length
+    old?.log === record.log && old.count === record.log.length ? old.length : reservedLength(record)
   return length + JSON.stringify(entry).length + (record.log.length ? 1 : 0)
 }
 

@@ -1,6 +1,7 @@
 import { captureFilmMark } from './film-marks.js'
 import { keepsPaper, rememberStep, trimPapers } from './work-memory.js'
-import { TALK, since } from './editions.js'
+import { GLIMPSE, TALK, since } from './editions.js'
+import { trimPauses } from './break-frame.js'
 
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
@@ -107,6 +108,7 @@ function retainBreak(w, old) {
   const archive = w.breakArchive ??= {}
   const scenes = archive[old.actor] ??= []
   scenes.push(old)
+  if (since(w, GLIMPSE)) return trimPauses(scenes, false)
   if (scenes.length <= 8) return
   // Keep the first time each side was chosen and the more recent days.
   // A change of seat alone says nothing about what caused it.

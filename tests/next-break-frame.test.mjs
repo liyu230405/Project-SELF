@@ -77,11 +77,11 @@ test('只有在场的一个人能留下当时的姿势。字幕、私信或另�
   assert.deepEqual(myBreakFrames(w)[0].shot.people, [-1])
 })
 
-test('私人的第一回和最近七回不受现在住处、天气或其他人的手记影响，重开保留真实镜头', async () => {
+test('私人的头三回、首次换座和最近七回不受现在住处、天气或其他人的手记影响，重开保留真实镜头', async () => {
   const { w, r, rest } = firstDay()
   const original = []
-  for (let day = 0; day < 11; day++) {
-    const id = rest(day % 2 > 0)
+  for (let day = 0; day < 17; day++) {
+    const id = rest(day >= 5 && day % 2 > 0)
     const e = sceneAt(w, id)
     original.push({ id, pose: e.breakPose, art: picture(w, e) })
     advance(w, DAY)
@@ -90,10 +90,10 @@ test('私人的第一回和最近七回不受现在住处、天气或其他人�
   const other = await restore(parseRecord(pack(r, w, now(w)), later), later)
   const before = structuredClone(other)
   const retained = myBreakFrames(other)
-  assert.equal(retained.length, 8)
+  assert.equal(retained.length, 11)
   assert.deepEqual(
     retained.map((e) => ({ id: e.id, pose: e.breakPose, art: picture(other, e) })),
-    [original[0], ...original.slice(-7)],
+    [...original.slice(0, 3), original[5], ...original.slice(-7)],
   )
   assert.ok(!programme(other, 0).pauses.some((e) => retained.some((s) => s.id === e.id)))
   assert.deepEqual(other.me.known, [])
@@ -108,7 +108,8 @@ test('分身忙完后的第一回、第一次换处和书签分开保留，旁�
   const first = firstWeek[0],
     other = firstWeek.find((e) => e.place !== first.place)
   assert.ok(other)
-  const old = firstWeek.find((e, i) => i > 0 && e.id !== other.id)
+  const old = firstWeek.find((e, i) => i >= 3 && e.id !== other.id)
+  assert.ok(old)
   assert.equal(sceneAt(w, old.id), null)
   assert.ok(!('cause' in old))
   const pictureAtTheTime = picture(w, old)

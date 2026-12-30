@@ -104,5 +104,5 @@ export function whileAway(w, minutes, stamp, since = w.min - minutes) {
       label: '查看来信',
     }
   }
-  return { text: prefix + '也去看看他们的今天吧。', action: 'cinema', label: '看一段生活' }
+  return { text: prefix + '也看看另一边的生活吧。', action: 'cinema', label: '看一段生活' }
 }

@@ -797,7 +797,32 @@ export function createDiorama(container, opts = {}) {
     }
     center.lerp(destination, snap ? 1 : follow)
     snap = false
-    Object.assign(camera, { left: -viewW / 2, right: viewW / 2, top: viewH / 2, bottom: -viewH / 2 })
+    // In the short opening vignette only, move the frame around the
+    // subject. Don't move actors, their evidence or the live camera.
+    if (watch && !close && !windowFrame) {
+      const cinema = container.parentElement?.querySelector('#cinema.single-scene')
+      const panel = cinema?.querySelector('.subtitle')
+      const header = cinema?.querySelector('.cinema-head')
+      windowFrame = {}
+      if (panel && header) {
+        const aside = getComputedStyle(panel).getPropertyValue('--first-side').trim() === '1'
+        const top = header.offsetTop + header.offsetHeight
+        const targetX = aside ? panel.offsetLeft / 2 : width / 2
+        const targetY = aside
+          ? (height + top) / 2
+          : Math.max(top + (height * 1.15) / viewH + 8, (top + panel.offsetTop) / 2 + 6)
+        windowFrame.shiftX = (0.5 - targetX / width) * viewW
+        windowFrame.shiftY = (targetY / height - 0.5) * viewH
+      }
+    }
+    const shiftX = windowFrame?.shiftX ?? 0,
+      shiftY = windowFrame?.shiftY ?? 0
+    Object.assign(camera, {
+      left: shiftX - viewW / 2,
+      right: shiftX + viewW / 2,
+      top: shiftY + viewH / 2,
+      bottom: shiftY - viewH / 2,
+    })
     camera.position.set(Math.sin(azimuth) * 40, Math.tan(elevation) * 40, Math.cos(azimuth) * 40).add(center)
     // Frame the window from just outside the sill so street lamps,
     // their halos and the beach parasol cannot hide the actor's hands.

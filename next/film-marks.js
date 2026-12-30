@@ -28,7 +28,10 @@ export function filmFrame(w, owner, event) {
   if (shot.summary !== undefined) screen.summary = shot.summary
   const frame = { id, actor, at, verb, place, island, kind, detail, shot: screen }
   if (event.sillOrigin) frame.sillOrigin = true
-  if (actor === owner && breakPose(event)) frame.breakPose = event.breakPose
+  if (actor === owner && breakPose(event)) {
+    frame.breakPose = event.breakPose
+    if (Number.isSafeInteger(event.pauseNo) && event.pauseNo > 0) frame.pauseNo = event.pauseNo
+  }
   if (kind === 'fair' && event.fairPage && event.fairPage.at === at && event.fairPage.place === place &&
       event.fairPage.island === island) frame.fairPage = structuredClone(event.fairPage)
   if (kind === 'social' && event.tableMoment) {

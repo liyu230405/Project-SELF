@@ -645,7 +645,9 @@ export function openIsland(app, record, w, api) {
         (cp.interests.includes('种植')
           ? link('go', '去菜园', 'sprout', '菜园')
           : link('go', '回住处', 'home', '住处')) +
-        link('cinema', '看看他们', 'film')
+        (record.glimpses?.length || record.markers?.some(Boolean)
+          ? link('cinema', '再看一幕', 'film')
+          : link('peekNext', '先看一个人', 'film'))
     } else return
     const hint = $('#first-steps')
     const article = `<article ${prior >= 2 ? 'data-return' : ''}><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
@@ -682,7 +684,7 @@ export function openIsland(app, record, w, api) {
   }
   function command(a, v) {
     const id = +v
-    if (a === 'cinema' || a === 'window') $('#first-steps').replaceChildren()
+    if (a === 'cinema' || a === 'window' || a === 'peekNext') $('#first-steps').replaceChildren()
     if (
       cinema.command(a, v) ||
       playback ||
