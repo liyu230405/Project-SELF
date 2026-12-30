@@ -1,0 +1,19 @@
+.fair-art,
+.fair-mark-art {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+.fair-art {
+  width: 100%;
+  border-radius: 8px;
+  box-shadow:
+    0 2px 4px #37200920,
+    0 0 0 1px #633f201a;
+}
+.fair-mark-art {
+  width: 40px;
+  flex: none;
+}

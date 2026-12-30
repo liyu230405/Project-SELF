@@ -92,10 +92,19 @@ function retainMeasurement(w, old) {
   album.push(old)
 }
 
+// An absent person's first page is as valuable as their newest page.
+// Keep each person's budget independent from every other island.
+function retainFair(w, old) {
+  const archive = w.fairArchive ??= {}
+  const pages = archive[old.actor] ??= []
+  pages.push(old)
+  if (pages.length > 7) pages.splice(1, 1)
+}
+
 function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
   return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
-    w.measurements ?? [], ...stories, ...(w.conversationArchive ?? [])]
+    w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {})]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -130,6 +139,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     // Each person can leave up to two origin decisions, one placement
     // and two later observations. A decision against a pot matters too.
     else if (old.kind === 'sill' || old.sillOrigin) prepend(w.sillArchive ??= [], old, 40)
+    else if (old.kind === 'fair' && old.fairPage) retainFair(w, old)
     else if (old.tableMoment && old.participants.length === 2) retainExchange(w, old)
     else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
@@ -154,6 +164,7 @@ function projectEvent(e, viewer, seen) {
   else if (e.thread) copy.thread = { ...e.thread }
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
   if (e.sill) copy.sill = structuredClone(e.sill)
+  if (e.fairPage) copy.fairPage = structuredClone(e.fairPage)
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
   if (copy.recalledId != null && !seen.has(copy.recalledId)) delete copy.recalledId
   return copy

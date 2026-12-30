@@ -80,6 +80,10 @@
   font-size: 1rem;
 }
 .scene-still.sill-still {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 88vw;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -116,10 +120,5 @@
   .sill-comparison figcaption {
     padding: 4px 7px;
     font-size: 0.78rem;
-  }
-}
-@media (max-height: 525px) {
-  .scene-still.sill-still {
-    width: min(32vw, 52vh);
   }
 }

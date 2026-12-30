@@ -33,6 +33,7 @@ function openDays(count) {
     laterThan29: 0,
     laterThan50: 0,
   }
+  Object.assign(result, { madePage: 0, leftPrint: 0, usedPrint: 0, usedPrevious: 0 })
   eachSeed((seed) => {
     const w = world(seed, { count })
     for (let day = 0; day < 7; day++) {
@@ -49,6 +50,14 @@ function openDays(count) {
       result.one += Number(visits.length === 1)
       result.laterThan29 += Number(visits.some((v) => v.at > fair.start + 29))
       result.laterThan50 += Number(visits.some((v) => v.at > fair.start + 50))
+      const pages = w.events.filter((e) => e.fairPage?.day === day)
+      for (const e of pages) {
+        assert.ok(visits.some((v) => v.actor === e.actor && v.id === e.cause))
+        result.madePage++
+        result.leftPrint += Number(e.fairPage.shared)
+        result.usedPrint += Number(e.fairPage.left.from === 'table')
+        result.usedPrevious += Number(e.fairPage.left.from === 'mine')
+      }
     }
     assert.deepEqual(w.me.known, [])
   })

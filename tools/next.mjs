@@ -23,9 +23,19 @@ if (legacy.length) throw new Error('Unexpected Alpha 2 dependency: ' + legacy.jo
 const image = await readFile('art/departure.png')
 const css = (
   await Promise.all(
-    ['theme', 'journal', 'world', 'cinema', 'ink', 'post-office', 'sill-art', 'sill-room'].map((n) =>
-      text('next/' + n + '.css'),
-    ),
+    [
+      'theme',
+      'journal',
+      'world',
+      'cinema',
+      'ink',
+      'post-office',
+      'sill-art',
+      'sill-room',
+      'fair-art',
+      'fair-album',
+      'fair-desk',
+    ].map((n) => text('next/' + n + '.css')),
   )
 )
   .join('\n')

@@ -3,6 +3,7 @@ import { calendar } from './origin.js'
 import { markFrame } from './vault.js'
 import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
+import { fairPicture } from './fair-album.js'
 import { selfLook, reels } from './scenes.js'
 import { collection, highlights } from './threads.js'
 
@@ -48,6 +49,7 @@ export function programme(w, owner, marker = null) {
   const after = marker == null ? [] : shots.filter((s) => s.id > marker)
   const paper = shots.filter((s) => s.kind === 'postcard')
   const plant = shots.filter((s) => s.sill || s.sillOrigin)
+  const fair = shots.filter((s) => s.fairPage)
   const plantTitle = plant.some((s) => s.sill)
     ? '窗台上的一盆苗'
     : plant.some((s) => s.place === '菜园')
@@ -68,6 +70,7 @@ export function programme(w, owner, marker = null) {
     paper,
     plant,
     plantTitle,
+    fair,
     conversations,
     bookmarked,
   }
@@ -165,6 +168,7 @@ export function createCinema(w, record, { show, save, stamp }) {
       <h3>一件事的后来</h3>
       ${paper.length ? row('filmPaper', '候船室的那张纸', caption(paper.at(-1)), 'pen') : ''}
       ${page.plant.length ? row('filmPlant', page.plantTitle, caption(page.plant.at(-1)), 'sprout') : ''}
+      ${page.fair.length ? row('fairFilm', '开放日的手记', caption(page.fair.at(-1)), 'calendar') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -261,6 +265,7 @@ export function createCinema(w, record, { show, save, stamp }) {
         </div>
         <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
         ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
+        ${shot.fairPage ? btn('fairZoom', '看这一页', 'eye', 'sill-zoom') : ''}
         <p>${e(shot.detail)}</p>
         <footer>
         ${btn('older', '更早', 'prev', '', 0, index === 0 ? 'disabled' : '')}
@@ -363,6 +368,20 @@ export function createCinema(w, record, { show, save, stamp }) {
         break
       case 'filmPlant':
         launch(page.owner, page.plant, 0, page.plantTitle)
+        break
+      case 'fairFilm':
+        launch(page.owner, page.fair, 0, '开放日的手记')
+        break
+      case 'fairZoom':
+        if (current?.fairPage) {
+          pause()
+          dialog(
+            name(session.owner) + '的开放日手记',
+            fairPicture(w, current.fairPage, 'film-page'),
+            link('resumeFilm', '回到片段', 'left'),
+            'fair-album',
+          )
+        }
         break
       case 'filmWindow':
         if (current?.sill) {

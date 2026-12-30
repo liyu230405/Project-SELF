@@ -6,6 +6,7 @@ import { pierPrint } from './postcards.js'
 import { filmFrame } from './film-marks.js'
 import { sillView } from './sill.js'
 import { sillArt } from './sill-art.js'
+import { fairArt } from './fair-art.js'
 
 export const placeIcon = ['home', 'anchor', 'bag', 'sun', 'heart', 'pin', 'book', 'sound', 'compass', 'wave']
 export const siteIcon = (name) => placeIcon[PLACES.indexOf(name)] || 'pin'
@@ -68,6 +69,7 @@ export function watchState(w, event) {
     print: picture(event.print),
     sill: event.kind === 'sill' && event.sill ? structuredClone(event.sill) : null,
     sillAction: event.kind === 'sill' ? event.sillAction : null,
+    fairPage: event.kind === 'fair' && event.fairPage ? structuredClone(event.fairPage) : null,
     direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
@@ -96,6 +98,28 @@ export function makeMap(surface, { onArrive, onPerson }) {
   const ui = document.createElement('div')
   ui.className = 'paper-map'
   surface.replaceChildren(ui)
+  // A short landscape display and a long subtitle leave very different
+  // spaces for a still. Measure only at a cut or when the framing changes.
+  const composition = new ResizeObserver(fitStill)
+  function fitStill() {
+    const still = ui.querySelector('.sill-still')
+    const head = document.querySelector('#cinema .cinema-head')
+    const sub = document.querySelector('#cinema .subtitle')
+    if (!still || !head || !sub) return
+    const top = head.getBoundingClientRect().bottom
+    const bottom = sub.getBoundingClientRect().top
+    const bounds = ui.getBoundingClientRect()
+    const ratio = current.fairPage ? 480 / 216 : 460 / 310
+    const height = Math.max(0, bottom - top - 20)
+    still.style.width = Math.min(580, bounds.width * 0.88, height * ratio) + 'px'
+    still.style.top = (top + bottom) / 2 - bounds.top + 'px'
+  }
+  function showStill(art) {
+    ui.innerHTML = `<div class="scene-still sill-still">${art}</div>`
+    for (const node of [ui, ...document.querySelectorAll('#cinema .cinema-head,#cinema .subtitle')])
+      composition.observe(node)
+    fitStill()
+  }
   const mapInk = `<svg class="land" viewBox="0 0 1000 600" aria-hidden="true" preserveAspectRatio="none">
   <path stroke="#6cb8b6" stroke-width="21" fill="none" stroke-dasharray="13 30" d="M70 250Q30 75 239 61T534 37Q637 85 729 60T920 253Q976 449 727 497T324 523Q65 496 70 250Z"/>
   <path stroke="#fbe2aa" fill="#b9cd87" stroke-width="34" d="M117 237Q70 92 272 99Q337 112 440 71T645 103Q884 16 881 311Q915 462 708 450T506 500Q234 500 211 406Q100 389 117 237Z"/>
@@ -106,10 +130,13 @@ export function makeMap(surface, { onArrive, onPerson }) {
   </svg>`
   function update(state) {
     current = state
+    composition.disconnect()
     if (state.mode === 'watch') {
+      if (state.fairPage) {
+        return showStill(fairArt(state.fairPage, { id: 'film-map-page', label: '开放日手记' }))
+      }
       if (state.sill) {
-        ui.innerHTML = `<div class="scene-still sill-still">${sillArt(state.sill, { id: 'film-map', seed: state.seed })}<span>${e(state.people[0]?.name)} · ${e(state.direction.activity)}</span></div>`
-        return
+        return showStill(sillArt(state.sill, { id: 'film-map', seed: state.seed }))
       }
       if (state.direction?.kind === 'rest' && state.direction.activity === '睡觉') {
         ui.innerHTML = `<div class="scene-still night">${ic('moon', 60)}<span>住处 · 灯已熄</span></div>`
@@ -140,6 +167,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
       if (!instant) onArrive(place, { manual: false })
     },
     destroy() {
+      composition.disconnect()
       ui.remove()
     },
     cancelWalk() {},

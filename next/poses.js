@@ -1,3 +1,5 @@
+import { fairKit } from './fair-kit.js'
+
 // This module deliberately accepts only information present in the recorded
 // shot. A person's current project, inventory or whereabouts are not evidence
 // that a prop was present in an earlier scene.
@@ -107,9 +109,57 @@ export function sillOnScreen(state, near) {
   return sill
 }
 
+// Attendance is not a finished page. The lead may keep their notebook
+// private. Sharing concerns only a second impression at the live desk.
+function pageOnScreen({ mode, direction, place, people, island, fairPage: page }) {
+  if (
+    mode !== 'watch' ||
+    direction?.kind !== 'fair' ||
+    !page ||
+    !Number.isInteger(direction.actor) ||
+    people?.length !== 1 ||
+    people[0]?.id !== direction.actor ||
+    people[0].place !== place ||
+    !fairKit(place) ||
+    page.place !== place ||
+    page.island !== island
+  )
+    return false
+  if (
+    !Number.isSafeInteger(page.at) ||
+    page.at < 0 ||
+    !Number.isSafeInteger(page.day) ||
+    page.day < 0 ||
+    typeof page.shared !== 'boolean'
+  )
+    return false
+  const { left, right } = page
+  const bit = (v) => v === 0 || v === 1
+  if (
+    !left ||
+    !right ||
+    !bit(left.kind) ||
+    !bit(right.kind) ||
+    !bit(right.mode) ||
+    right.side !== 'right' ||
+    right.place !== place
+  )
+    return false
+  if (left.from === 'local') return left.place === place && left.side === 'left' && left.mode === 0
+  return (
+    (left.from === 'table' || left.from === 'mine') &&
+    left.side === 'right' &&
+    bit(left.mode) &&
+    !!fairKit(left.place)
+  )
+}
+
 export function directShot(state) {
   const { people = [], place, direction = {} } = state
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
+  if (pageOnScreen(state)) {
+    return { action: 'fair', cast: [{ ...lead, place, pose: 'fair' }], fairPage: state.fairPage }
+  }
   if (state.mode === 'watch' && sillOnScreen(state)) {
     return {
       action: 'sill',

@@ -5,7 +5,7 @@ import { sceneAt } from './events.js'
 const frames = new WeakMap()
 const pending = new WeakMap()
 const allowed = new Set([
-  'activity', 'project', 'opportunity', 'item', 'public', 'travel', 'social', 'rest', 'postcard', 'discovery', 'sill',
+  'activity', 'project', 'opportunity', 'item', 'public', 'travel', 'social', 'rest', 'postcard', 'discovery', 'sill', 'fair',
 ])
 const shared = new Set(['social', 'discovery', 'activity'])
 const validOwner = (w, id) => Number.isInteger(id) && id >= 0 && id < w.people.length
@@ -24,6 +24,8 @@ export function filmFrame(w, owner, event) {
   if (shot.summary !== undefined) screen.summary = shot.summary
   const frame = { id, actor, at, verb, place, island, kind, detail, shot: screen }
   if (event.sillOrigin) frame.sillOrigin = true
+  if (kind === 'fair' && event.fairPage && event.fairPage.at === at && event.fairPage.place === place &&
+      event.fairPage.island === island) frame.fairPage = structuredClone(event.fairPage)
   if (kind === 'social' && event.tableMoment) {
     frame.tableMoment = event.tableMoment
     if (event.recalledId != null) frame.recalledId = event.recalledId

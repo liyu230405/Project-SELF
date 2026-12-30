@@ -37,6 +37,9 @@ class Game:
         if value is not None:
             selector += f'[data-v="{value}"]'
         container.locator(selector).first.click()
+        if action == "resume":
+            expect(self.page.locator("[data-progress]")).to_have_count(0, timeout=20000)
+            expect(self.page.locator("#game-day")).to_be_visible(timeout=20000)
 
     def field(self, key):
         return self.page.locator(f'[data-field="{key}"]')
@@ -653,6 +656,108 @@ def sill_window(game):
     expect(game.modal).to_contain_text("刻痕 2 / 8")
 
 
+def first_fair(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 2545174404, interests=[])
+    click("places")
+    click("go", "海边")
+    click("collect")
+    return_later(game, 8)
+    click("here")
+    expect(game.modal.locator('[data-a="collect"]')).to_have_count(0)
+    click("fair", 0)
+    save = game.modal.locator('[data-a="fairSave"]')
+    expect(save).to_be_disabled()
+    click("fairKind", 1)
+    click("fairMode", 1)
+    expect(save).to_be_disabled()
+    click("fairLeft", "local:0")
+    share = p.locator("#fair-share")
+    expect(share).not_to_be_checked()
+    share.check()
+    click("fairMode", 0)
+    expect(share).not_to_be_checked()
+    click("fairMode", 1)
+    share.check()
+    click("fairSave")
+    expect(game.modal).to_contain_text("这页已夹进手记")
+    click("fairRemove")
+    click("fairConfirmRemove")
+    expect(game.modal.locator('[data-a="fairRemove"]')).to_have_count(0)
+    click("fairAlbum")
+    click("fairPast", 0)
+    expect(game.modal).to_contain_text("黑羽毛")
+    expect(game.modal.locator(".fair-art")).to_have_count(1)
+    # The free walk in WebGL records stepping off the pier. The map places
+    # the player at the selected site directly. Both require a real arrival.
+    actions = [a["action"]["type"] for a in game.records()[0]["log"]]
+    route = ["travel", "collect", "fairPage", "removeFairPrint"]
+    check(actions in (route, ["stepAway", *route]), f"Unexpected actions at the fair {actions}")
+    return_later(game, 8 + 75 / 60)
+    click("here")
+    expect(game.modal.locator('[data-a="fair"]')).to_have_count(0)
+    click("close")
+    click("diary")
+    click("fairAlbum")
+    click("fairPast", 0)
+    expect(game.modal).to_contain_text("翻到背面")
+    expect(game.modal).to_contain_text("弯漂木")
+
+
+def another_fair(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 6, interests=[])
+    return_later(game, 8.5)
+    click("here")
+    click("openDays")
+    click("go", "工坊")
+    click("fair")
+    click("fairKind", 1)
+    click("fairLeft", "table:1")
+    click("fairSave")
+    expect(game.modal).to_contain_text("夹进手记")
+    click("close")
+    before = game.records()[0]["log"]
+    check(before[-1]["action"]["source"] == "table" and not before[-1]["action"]["share"],
+          "Public reference was not preserved privately")
+    click("cinema")
+    click("filmIndex", 0)
+    click("fairFilm")
+    click("fairZoom")
+    expect(game.modal.locator(".fair-art")).to_have_count(1)
+    expect(game.modal.locator('[data-a="fairSave"], [data-a="fairRemove"]')).to_have_count(0)
+    click("resumeFilm")
+    click("returnHere")
+    click("contacts")
+    expect(game.modal).to_contain_text("没有通信地址")
+    check(game.records()[0]["log"] == before, "Watching a page changed the timeline")
+    return_later(game, 32.75)
+    click("cross")
+    click("openDays")
+    appointment = game.modal.locator(".appointment").first
+    if appointment.locator('[data-a="sail"]').count():
+        appointment.locator('[data-a="sail"]').click()
+        click("cross")
+        click("openDays")
+    appointment.locator('[data-a="go"]').click()
+    click("fair")
+    click("fairKind", 1)
+    click("fairMode", 1)
+    click("fairLeft", "mine:0")
+    click("fairSave")
+    expect(game.modal).to_contain_text("夹进手记")
+    click("fairAlbum")
+    expect(game.modal.locator('[data-a="fairPast"]')).to_have_count(2)
+    p.locator("#fair-filter").select_option("电台")
+    expect(game.modal.locator('[data-a="fairPast"]')).to_have_count(1)
+    click("fairPast")
+    expect(game.modal).to_contain_text("上一次 · 工坊")
+    expect(game.modal).to_contain_text("宽藤条")
+    expect(game.modal).to_contain_text("风声纸带")
+    check(game.records()[0]["log"][-1]["action"]["source"] == "mine",
+          "Reuse relied on the anonymous mark instead of my own work")
+
+
 def run():
     with sync_playwright() as pw:
         executable = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -676,6 +781,12 @@ def run():
                     with isolated(browser, 320, 680) as game:
                         sill_window(game)
                         print("✓ first cutting, two measurements, growth, turning and two independent choices")
+                    with isolated(browser, 320, 680) as game:
+                        first_fair(game)
+                        print("✓ collecting early, joining the same venue later, withdrawing and reading a page")
+                    with isolated(browser, 390, 844) as game:
+                        another_fair(game)
+                        print("✓ real visitor, anonymous reference, own work, filtered album and observation without contact")
                     with isolated(browser, 390, 844) as game:
                         custom(game)
                         print("✓ narrow screen, profile, sample, eight lives, observation, backup, import, clock")

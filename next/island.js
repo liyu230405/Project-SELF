@@ -3,6 +3,9 @@ import { createPostOffice } from './post-office.js'
 import { localPages, rereadPage } from './bulletin.js'
 import { createSillRoom } from './sill-room.js'
 import { isPot } from './sill.js'
+import { createFairDesk } from './fair-desk.js'
+import { createFairAlbum } from './fair-album.js'
+import { fairDesk } from './fair.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
@@ -131,7 +134,10 @@ export function openIsland(app, record, w, api) {
     if (!playback && w.seq > before && w.events.some((x) => x.id > before && x.target === -1))
       notify('收到一条新消息，去「来往」看看。')
     refresh()
-    if (!playback) windows.update()
+    if (!playback) {
+      windows.update()
+      desk.update()
+    }
   }
   function perform(action, quiet = false) {
     tick()
@@ -269,9 +275,11 @@ export function openIsland(app, record, w, api) {
           ${
             w.min >= f.end
               ? ''
-              : onIsland
-                ? btn('go', same ? '看看周围' : '走到' + f.place, siteIcon(f.place), 'secondary', f.place)
-                : btn('sail', '乘船去' + f.island, 'boat', 'secondary', w.islands.indexOf(f.island))
+              : same && active
+                ? btn('fair', fairDesk(w)?.page ? '去桌边看看' : f.activity, 'pen', 'primary', f.day)
+                : onIsland
+                  ? btn('go', same ? '看看周围' : '走到' + f.place, siteIcon(f.place), 'secondary', f.place)
+                  : btn('sail', '乘船去' + f.island, 'boat', 'secondary', w.islands.indexOf(f.island))
           }
           </div></article>`
         })
@@ -293,8 +301,9 @@ export function openIsland(app, record, w, api) {
       (x) => x.day === day().day - 1 && x.place === me.place && x.island === me.island,
     )
     const people = here()
+    const fair = atOpenDay(w) ? openDay(w) : null
     const content = `<p>${caption[me.place]}</p>
-      ${atOpenDay(w) ? row('openDays', '开放日 · ' + openDay(w).activity, '今天 ' + hours(openDay(w)), 'calendar') : ''}
+      ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
       ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
@@ -302,7 +311,7 @@ export function openIsland(app, record, w, api) {
       ${['码头', '图书馆'].includes(me.place) ? row('pages', '翻翻本岛留言册', localPages(w).length + ' 页公开的制作笔记', 'book') : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
-      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty('今天已经在这里找过材料。明天再来吧。') : ''}
+      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
@@ -554,6 +563,7 @@ export function openIsland(app, record, w, api) {
       `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${me.away ? '散步中' : e(me.place)}</p>
       <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
+      ${album.entrance()}
       <h3>最近发生的事</h3>${entries(list)}`,
     )
   }
@@ -572,6 +582,8 @@ export function openIsland(app, record, w, api) {
     )
   }
   const windows = createSillRoom(w, { perform, stamp, atSite, tick })
+  const desk = createFairDesk(w, { perform, stamp, atSite, tick })
+  const album = createFairAlbum(w)
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -592,6 +604,7 @@ export function openIsland(app, record, w, api) {
       return ok
     },
     show(shot) {
+      if (!!shot !== !!playback) $('#notice')?.classList.remove('show')
       playback = shot ? { current: shot } : null
       going = ''
       walkingTo = null
@@ -657,7 +670,15 @@ export function openIsland(app, record, w, api) {
   function command(a, v) {
     const id = +v
     if (a === 'cinema' || a === 'window') $('#first-steps').replaceChildren()
-    if (cinema.command(a, v) || playback || office.command(a, v) || windows.command(a, v)) return
+    if (
+      cinema.command(a, v) ||
+      playback ||
+      office.command(a, v) ||
+      windows.command(a, v) ||
+      album.command(a, v) ||
+      desk.command(a, v)
+    )
+      return
     switch (a) {
       case 'dismiss':
         $('#first-steps').replaceChildren()

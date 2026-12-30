@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Model } from './scenery-kit.js'
 import { actionRig } from './scenery-actions.js'
 import { tendWindow } from './scenery-sill.js'
+import { fairRig } from './scenery-fair.js'
 
 const ink = 0x392c37,
   ivory = 0xfff6d8,
@@ -176,9 +177,9 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
   function part(parent, x, y, z, draw) {
     const m = new Model()
     draw(m)
-    // Only the person at the open window gets indoor lamplight. Reuse
-    // the same night uniform as the frame and planter.
-    if (pose === 'sill')
+    // Close-ups at the window or worktable catch warm lamplight after
+    // dark. The street and other performers keep their ambient light.
+    if (pose === 'sill' || pose === 'fair')
       for (const p of m.parts) {
         if (p.color === skin) p.glow = 0.19
         else if (p.color === coat) p.glow = 0.107
@@ -230,7 +231,8 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
       }),
     )
   }
-  const perform = actionRig(pose, root, part)
+  const perform =
+    pose === 'fair' && shot?.fairPage ? fairRig(root, part, shot.fairPage) : actionRig(pose, root, part)
   let stride = 0,
     blend = 0
   function animate(t, dt, moving) {

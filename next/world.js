@@ -10,6 +10,7 @@ import { considerGift } from './gifts.js'
 import { readPage } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
+import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
 import { stepOuting } from './visits.js'
 import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
@@ -502,6 +503,7 @@ export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
   if (SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
+  if (FAIR_ACTIONS.includes(a.type)) return fairAction(w, a)
   if ('beacon' in a && (a.type !== 'post' || typeof a.beacon !== 'boolean')) return reject('只有广播时才能附上电台路线。')
   if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
   if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
@@ -763,7 +765,10 @@ function decide(w, p) {
     duration = 18
   } else if (inTransit) {
     const trip = day.outing
+    const before = w.seq
     duration = stepOuting(w, p, { weatherAt, keepPromise, onPier:noticePrint })
+    const entry = w.events[0]
+    if (entry?.id > before && entry.verb === '参加开放日') visitFair(w, p, entry)
     seatAtTable(w, p, trip, duration)
   } else if (p.location !== p.island) {
     goHome(w, p)

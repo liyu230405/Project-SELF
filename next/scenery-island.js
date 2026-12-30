@@ -745,9 +745,13 @@ export function islandScene(seed, material, time, night, dusk, software = false,
     birds.push(bird)
     group.add(bird)
   }
-  group.add(furniture.mesh(material), rocks.mesh(material))
+  const groundDetails = furniture.mesh(material)
+  group.add(groundDetails, rocks.mesh(material))
   if (software) bakeGroundShadows(group, ground)
-  function animate(t, darkPlace, closeUp) {
+  function animate(t, darkPlace, closeUp, worktable = false) {
+    // The low plants are one decorative batch. A random bush near a
+    // doorway can poke through the reading ledge in the fair close-up.
+    groundDetails.visible = !worktable
     glow(t, darkPlace)
     for (const [i, mesh] of fleet.entries()) {
       mesh.position.y = 0.031 + 0.052 * (weather.breeze?.value ?? 1) * Math.sin(i + t * 1.42)
