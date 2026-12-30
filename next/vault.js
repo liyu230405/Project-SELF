@@ -1,4 +1,5 @@
-import { createWorld, advance, act, PLACES } from './world.js'
+import { createWorld, advance, act, PLACES, validStep } from './world.js'
+import { INTENTS } from './letters.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -27,6 +28,7 @@ const lastDepartureDay = (epoch) => new Date(epoch + EAST).toISOString().slice(0
 const obj = (o) => o && typeof o === 'object' && !Array.isArray(o)
 const allowed = new Set([
   'travel',
+  'stepAway',
   'greet',
   'write',
   'invite',
@@ -39,7 +41,7 @@ const allowed = new Set([
   'seek',
 ])
 const recordKeys = ['format', 'id', 'epoch', 'last', 'min', 'revision', 'seed', 'draft', 'log']
-const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at']
+const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z']
 
 export function minutesAt(record, now = Date.now()) {
   requireThat(safeTime(now), '请检查设备时间。')
@@ -75,8 +77,12 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 function checkAction(a, count) {
   requireThat(obj(a) && Object.hasOwn(a, 'type') && allowed.has(a.type), '存档中有不认识的操作。')
   requireThat(Object.keys(a).every((k) => actionKeys.includes(k)))
+  if (a.type === 'stepAway') requireThat(validStep(a) && Object.keys(a).length === 3)
+  else requireThat(!('x' in a || 'z' in a))
   if ('target' in a) requireThat(Number.isInteger(a.target) && a.target >= 0 && a.target < count)
   if ('text' in a) requireThat(typeof a.text === 'string' && a.text.length <= 500)
+  if ('intent' in a)
+    requireThat(a.type === 'write' && typeof a.intent === 'string' && Object.hasOwn(INTENTS, a.intent))
   if ('island' in a) requireThat(typeof a.island === 'string' && a.island.length <= 12)
   if ('place' in a) requireThat(PLACES.includes(a.place))
   if ('item' in a)

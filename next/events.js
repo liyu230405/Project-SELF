@@ -14,7 +14,7 @@ export const dayOf = (w, at = w.min) => Math.floor((at + w.startMinute) / DAY)
 export const midnight = (w, day = dayOf(w)) => day * DAY - w.startMinute
 export const person = (w, id) => id === -1 ? w.me : w.people[id]
 export const islandOf = p => p.id === -1 ? p.island : p.location
-export const coPresent = (a, b) => a.place !== '住处' && a.place === b.place && islandOf(a) === islandOf(b)
+export const coPresent = (a, b) => !a.away && !b.away && a.place !== '住处' && a.place === b.place && islandOf(a) === islandOf(b)
 
 export function prepend(list, value, limit) {
   list.unshift(value)

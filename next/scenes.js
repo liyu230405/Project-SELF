@@ -22,6 +22,7 @@ export function playState(w, paused) {
     seed: (w.seed + w.islands.indexOf(w.me.island) * 37) >>> 0,
     island: w.me.island,
     place: w.me.place,
+    away: w.me.away ? { ...w.me.away } : null,
     minute: calendar(w.checkpoint, w.min).minute,
     look: selfLook(w, -1),
     people: localPeople(w).map((p) => ({
@@ -114,7 +115,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
       return
     }
     ui.innerHTML = `<div class="chart">${mapInk}${PLACES.map((place, i) => {
-      const here = place === state.place
+      const here = !state.away && place === state.place
       const list = state.people.filter((a) => a.place === place)
       return `<div style="left:${points[i][0]}%;top:${points[i][1]}%" class="map-place ${here ? 'here' : ''}">
         <button data-map="${i}">${ic(placeIcon[i], 15)}${place}</button>
@@ -142,7 +143,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
     rotate() {},
     recenter() {},
     getPosition() {
-      return { place: current?.place, near: current?.place }
+      return { place: current?.place, near: current?.away ? null : current?.place }
     },
   }
 }

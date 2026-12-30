@@ -5,8 +5,9 @@ import {
   INTERESTS, OPPORTUNITIES, PLACES, VALUES, eat, has, inspire, materialAt, newItem, planDay,
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
+import { INTENTS, contactPause, readLetter } from './letters.js'
 
-export { INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
+export { INTENTS, contactPause, INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
 export { sceneAt, visibleEvents, who } from './events.js'
 
 const axes = ['social', 'abstraction', 'empathy', 'order', 'risk', 'persistence', 'autonomy', 'novelty']
@@ -117,13 +118,28 @@ function introduction(w, p, viaCard) {
   return respond(detail, reserved ? 'declined' : 'accepted')
 }
 
+// Crossing the edge of a place changes who can see the player, even if they
+// never reach another place. One action per exit keeps offline replay exact
+// without recording a trace of every footstep.
+export function validStep({ x, z }) {
+  return [x, z].every(n => Number.isFinite(n) && Math.abs(n) <= 16)
+}
+
+function stepAway(w, a) {
+  if (!validStep(a) || w.me.away) return reject('已经离开了原来的位置。')
+  w.me.away = { x: a.x, z: a.z }
+  w.me.activity = '散步'
+  return respond('')
+}
+
 function travel(w, a) {
   const island = a.island ?? w.me.island
   const place = a.place ?? '码头'
   if (!w.islands.includes(island) || !PLACES.includes(place)) return reject('海图上没有这个地点。')
   if (island !== w.me.home && place === '住处') return reject('住处是私人空间，可以在公共地点相见。')
   const sailing = w.me.island !== island
-  if (!sailing && place === w.me.place) return reject('已经在这里了。')
+  if (!sailing && place === w.me.place && !w.me.away) return reject('已经在这里了。')
+  delete w.me.away
   const from = w.me.island
   w.me.island = island
   w.me.place = place
@@ -146,6 +162,7 @@ function travel(w, a) {
 
 function collect(w) {
   const p = w.me
+  if (p.away) return reject('先走近要寻找材料的地点。')
   const site = landmark(w, p)
   const theme = site?.theme ?? materialAt(p.place, w.checkpoint.interests.find(t => practice(t).place === p.place))
   if (!theme) return reject('可以到码头、工坊或其他公共地点找材料。')
@@ -203,7 +220,7 @@ function give(w, p, a) {
 function post(w, a) {
   const text = cleanText(a.text)
   if (!text) return reject('写一点想公开的话。')
-  if (w.me.place !== '电台') return reject('去电台才能向群岛广播。')
+  if (w.me.away || w.me.place !== '电台') return reject('去电台才能向群岛广播。')
   if (w.min - w.me.lastPost < 30) return reject('广播还在轮播，半小时以后再来。')
   w.me.lastPost = w.min
   w.me.activity = '在电台留言'
@@ -224,61 +241,76 @@ function send(w, p, kind, detail, cause, incoming = true) {
 }
 
 function reply(w, p) {
-  const { text, source } = p.mail
+  const { text, source, topic, pause, silent } = p.mail
   p.mail = null
   const b = bond(w, p, -1)
+  // Only an opened letter can affect the recipient. A null deadline means
+  // an explicit request for silence until the sender chooses to reopen.
+  b.quietUntil = pause ? pause.until : 0
+  b.last = w.min
+  b.source = source
+  if (topic === 'apology' && b.missed && !appointment(w, p) && b.apology?.missed !== b.missed) {
+    b.apology = { at: w.min, source, missed: b.missed }
+  }
+  // Keep the correspondence in the shared event history, without letting
+  // frequent notes evict the rest of this person's short-term memories.
+  if (w.min - (b.lastMailMemory ?? -DAY) >= DAY) {
+    remember(p, { id: source, at: b.lastLetter, kind: 'message' }, '收到' + w.me.name + '的来信。')
+    b.lastMailMemory = w.min
+  }
+  if (silent || w.min < (b.replyAfter ?? 0)) return null
+
   const t = p.traits
-  let message, delta = 2
-  if (/别再联系|请别打扰|不要再写信|想静一静/.test(text)) {
-    b.quietUntil = w.min + 7 * DAY
-    message = '好，我先不打扰。想再聊的时候，往老地方寄一封信就行。'
-  } else if (b.missed && /对不起|抱歉|失约/.test(text)) {
-    b.missed--
-    message = '谢谢你特地写信。下回如果要晚到，记得先告诉我。'
-    delta = 4
-  } else if (/必须|照我说|马上给我|不许|命令/.test(text)) {
+  const reserved = t.autonomy > 74 && b.trust < 45
+  let message
+  if (topic === 'space') {
+    message = '好，这七天我不主动写信，也不约你。'
+  } else if (topic === 'resume') {
+    message = '收到。等有话想说的时候，我再写给你。'
+  } else if (topic === 'apology' && b.missed) {
+    message = '我读到你的道歉了。那天我确实等了很久，还想给自己一点时间。'
+  } else if (topic === 'pressure') {
     message = t.autonomy >= 50 ? '我想按自己的步子走。这件事请让我自己决定。' : '我会想想你的话，可我现在不能答应你。'
-    delta = t.autonomy > 65 ? -6 : -2
-  } else if (/记得|从前|小时候|过去/.test(text) && w.checkpoint.memories?.length) {
-    const m = pick(w.checkpoint.memories, roll(w, p.id, 420))
-    message = '还记得「' + m.title + '」。' + (b.trust > 50 && m.meaning ? m.meaning : '偶尔也会想起那一天。')
-  } else if (/见面|过来|一起去|约吗/.test(text)) {
-    message = '可以先寄个邀约给我吗？写上地方和时间，我看自己能不能来。'
-  } else if (/难过|好累|想你|孤单|撑不住/.test(text)) {
-    message = t.empathy > 54 ? '你的信让我停下来坐了一会儿。愿意再讲讲的话，我在听。' : '收到你的信了。我不太会安慰人，要不要找个地方走一走？'
-  } else if (/谢谢|加油|喜欢|辛苦/.test(text) && !/不喜欢|不必|不用/.test(text)) {
-    message = '谢谢你。我把这封信夹在手边的本子里了。'
-    delta = 5
-  } else if (p.project.obstacle && (b.trust > 42 || has(p, '诚实'))) {
-    message = '我正好有点发愁。做《' + p.project.title + '》时，' + p.project.obstacle + '。我打算再试试。'
-  } else if (t.autonomy > 74 && b.trust < 45) {
+  } else if (reserved) {
     message = '信收到了。今天想自己待会儿，等我有话想说的时候再写。'
+  } else if (topic === 'memory' && w.checkpoint.memories?.length) {
+    const memories = w.checkpoint.memories
+    const m = memories.find(m => text.includes(m.title)) ?? pick(memories, roll(w, p.id, 420))
+    message = '读到你的信，我先想起的是「' + m.title + '」。'
+  } else if (topic === 'listen') {
+    message = t.empathy > 54 ? '我把你的信读了两遍。你愿意再讲讲的话，我在听。' : '我不太会安慰人。信我仔细读过了。'
+  } else if (topic === 'thanks') {
+    message = '谢谢你特地跟我说这句话。我把信夹在本子里了。'
   } else {
     message = pick([
-      '我收到了。最近总在琢磨《' + p.project.title + '》，哪天也想听你说说自己的事。',
+      '信收到了。有几句话，我想再读一读。',
+      '你的信我读过了。还没想好怎么回，先给你捎个平安。',
       '读到你的字，想到我们刚出发的时候。你在那边还习惯吗？',
-      '今天这边是' + weatherAt(w, p.location) + '。刚看到你的信，给你回个平安。',
     ], roll(w, p.id, 421))
   }
-  const e = send(w, p, 'message', message, source)
-  affect(w, p, -1, e, delta)
-  p.mood = clamp(p.mood + delta)
+  b.replyAfter = reserved ? midnight(w) + DAY : w.min + 180
+  b.source = send(w, p, 'message', message, source).id
   return message
 }
 
 function write(w, p, a) {
   const text = cleanText(a.text)
   if (!text) return reject('信纸还是空的。')
+  if ('intent' in a && (typeof a.intent !== 'string' || !Object.hasOwn(INTENTS, a.intent))) return reject('请检查这封信的用意。')
   if (p.mail) return reject('上一封信还在等对方拆开。')
   if (w.min - (p.relationships[-1]?.lastLetter ?? -DAY) < 5) return reject('刚刚才寄过信，过几分钟再写吧。')
+  const letter = readLetter(text, a.intent, contactPause(w, p.id), w.min)
   const event = send(w, p, 'message', text, p.relationships[-1]?.source, false)
-  const b = bond(w, p, -1)
-  b.lastLetter = w.min
-  b.quietUntil = w.min
+  if (a.intent) event.intent = a.intent
+  w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
+  bond(w, p, -1).lastLetter = w.min
   const delay = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
-  p.mail = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay }
-  if (!delay && !p.sleeping) return respond(p.name + '回信说：“' + reply(w, p) + '”', 'sent')
-  return respond('已寄给' + p.name + '。回信会送到你的信箱。', 'sent')
+  p.mail = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
+  if (!delay && !p.sleeping) {
+    const answer = reply(w, p)
+    if (answer) return respond(p.name + '回信说：“' + answer + '”', 'sent')
+  }
+  return respond('已寄给' + p.name + '。', 'sent')
 }
 
 function when(w, at) {
@@ -428,14 +460,16 @@ function dueAppointment(w, date) {
 
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
-  if ('actor' in a || 'target' in a && ['travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
+  if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
+  if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
   switch (a.type) {
+    case 'stepAway': return stepAway(w, a)
     case 'travel': return travel(w, a)
     case 'collect': return collect(w)
     case 'make': return make(w, a)
     case 'post': return post(w, a)
     case 'seek': {
-      if (w.me.place !== '码头') return reject('通信卡夹在码头的留言册里。')
+      if (w.me.away || w.me.place !== '码头') return reject('通信卡夹在码头的留言册里。')
       const host = w.people.find(p => p.island === w.me.island)
       return host ? introduction(w, host, true) : reject('这是自己的起点。试着去另一座岛的码头看看。')
     }
@@ -586,25 +620,30 @@ function checkBulletin(w, p) {
 function reachOut(w, p) {
   const b = p.relationships[-1]
   if (!b || !known(w, p) || p.mail || p.invitation || appointment(w, p) || w.min - b.last < 180 ||
-      w.min < (b.quietUntil ?? 0) || p.routine.contacted) return
+      b.quietUntil === null || w.min < (b.quietUntil ?? 0) || w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
   const t = p.traits
   const want = 0.008 + t.social * 0.0015 + (has(p, '亲密') ? 0.05 : 0) +
     b.trust * 0.001 - t.autonomy * 0.0006 - b.declined * 0.025
   if (roll(w, p.id, 510) > want) return
   p.routine.contacted = true
-  if (w.min - b.lastInvite > 2 * DAY && b.missed < 2 && roll(w, p.id, 511) < 0.25 + t.social * 0.003) {
-    propose(w, p, b.source)
+  // An apology can reopen the possibility of a visit. Only actually showing
+  // up repairs a missed meeting. Repeating the apology doesn't reroll a choice.
+  const apology = b.apology?.missed === b.missed ? b.apology : null
+  const willing = apology ? w.min - apology.at >= DAY : b.missed < 2
+  if (willing && w.min - b.lastInvite > 2 * DAY && roll(w, p.id, 511) < 0.25 + t.social * 0.003) {
+    propose(w, p, apology?.source ?? null)
+    delete b.apology
     return
   }
-  const detail = p.project.status === '完成'
-    ? '《' + p.project.title + '》终于做完了。第一件想做的事就是告诉你。'
-    : p.project.obstacle ? '《' + p.project.title + '》卡在半路，' + p.project.obstacle + '。你会怎么做？'
+  const note = w.notices.find(n => n.author === p.id && n.id > (b.lastSharedNote ?? 0))
+  const detail = note ? '我把《' + note.title + '》的做法写在公开留言册里了。写完才发现，原来已经走了这么远。'
     : pick([
-      '刚在' + p.place + '坐了一会儿。你那边也是' + weatherAt(w, p.location) + '吗？',
-      '我正忙着做《' + p.project.title + '》。你来信的时候，也说说最近在想什么吧。',
+      '我有点好奇，你最近有没有换一种过日子的办法？',
+      '想给你寄一张只写两行的明信片。第一行是问好，第二行留给你。',
       '总觉得我们会做一样的选择。今天忽然有点好奇，你那边过得怎样？',
     ], roll(w, p.id, 512))
-  const e = send(w, p, 'message', detail, b.source)
+  if (note) b.lastSharedNote = note.id
+  const e = send(w, p, 'message', detail, note?.id ?? null)
   affect(w, p, -1, e, 0)
 }
 

@@ -2,6 +2,7 @@ import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } f
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
 import { materialAt, practice } from './life.js'
+import { INTENTS, contactPause } from './letters.js'
 import { intervene, minutesAt } from './vault.js'
 import { createDiorama } from './diorama.js'
 import { makeMap, playState, watchState, reels, siteIcon, selfLook, localPeople } from './scenes.js'
@@ -70,7 +71,7 @@ export function openIsland(app, record, w, api) {
     return `第 ${time.day} 天 · ${time.time}`
   }
   const audience = (id) => (me.known.includes(id) ? w.people[id].name : '陌生的自己')
-  const atSite = () => flat || scene?.getPosition()?.near === me.place
+  const atSite = () => !me.away && (flat || scene?.getPosition()?.near === me.place)
   const here = () => (atSite() ? localPeople(w).filter((p) => p.place === me.place) : [])
   function persist() {
     try {
@@ -150,12 +151,12 @@ export function openIsland(app, record, w, api) {
     const focus = walkingTo
     walkingTo = null
     if (place === '住处' && me.island !== me.home) {
-      scene.focus(me.place, true)
+      scene.cancelWalk()
       updateHUD()
       notify('这里是私人住处。试着约在公共地点见面吧。')
       return
     }
-    if (place !== me.place) {
+    if (place !== me.place || me.away) {
       if (!perform({ type: 'travel', place }).ok) {
         scene.focus(me.place, true)
         updateHUD()
@@ -182,8 +183,18 @@ export function openIsland(app, record, w, api) {
       onArrive: arrive,
       onPerson: approach,
       onSelect: selected,
-      onProximity: () => {
-        if (!closed && !playback) updateHUD()
+      onProximity: (near) => {
+        if (closed || playback || paper.open) return
+        if (!flat && !me.away && near !== me.place) {
+          const { x, z } = scene.getPosition()
+          try {
+            if (!perform({ type: 'stepAway', x, z }).ok) scene.focus(me.place, true)
+          } catch (error) {
+            scene.focus(me.place, true)
+            notify(error.message)
+          }
+        }
+        updateHUD()
       },
     }
     try {
@@ -332,6 +343,12 @@ export function openIsland(app, record, w, api) {
       btn('cross', '去海图看看', 'boat', 'primary'),
     )
   }
+  function boundary(id) {
+    const state = contactPause(w, id)
+    if (!state) return ''
+    const until = state.until == null ? '等我主动恢复联络' : stamp(state.until) + ' 前'
+    return `<p class="note">我写信请对方先别主动来找我，${until}。之前的约定仍然保留。</p>`
+  }
   function person(id) {
     const p = who(w, id)
     const near = here().find((q) => q.id === id)
@@ -355,7 +372,8 @@ export function openIsland(app, record, w, api) {
         p
           ? appointment(me.appointments.find((a) => a.target === id)) +
             `
-        ${row('letter', '写封信', '问候、聊聊近况或一起出发的那天', 'pen', id)}
+        ${boundary(id)}
+        ${row('letter', '写封信', '问候、聊聊近况或说说自己想要的距离', 'pen', id)}
         ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
         ${near ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
         ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
@@ -379,9 +397,21 @@ export function openIsland(app, record, w, api) {
     if (!broadcast && !p) return contacts()
     dialog(
       broadcast ? '留在电台的话' : '写给' + p.name,
-      `<label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '可以问问他，最近在做什么。'}</b>
+      `${broadcast ? '' : boundary(id)}
+      <label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '可以问问他，最近在做什么。'}</b>
       <textarea id="letter" rows="5" maxlength="500" placeholder="${broadcast ? '此时此刻，你想说点什么？' : '见字如面。'}"></textarea></label>
-      <p class="quiet">文字只在这份离线游戏中流转。回信使用本地规则和预设语句。</p>`,
+      ${
+        broadcast
+          ? ''
+          : `<label class="field letter-intent"><b>想明确告诉他什么？</b>
+        <select id="intent"><option value="">只寄原文</option>
+        ${Object.entries(INTENTS)
+          .map(([key, label]) => `<option value="${e(key)}">${e(label)}</option>`)
+          .join('')}
+        </select></label>
+        <small>选择联络边界不会取消已有约定。需要见面，请单独发出邀约。</small>`
+      }
+      <p class="quiet">这里只用本地规则理解有限的话题，回信来自预写语句。</p>`,
       btn('send', broadcast ? '公开留言' : '寄出', 'mail', 'primary', id),
     )
     $('#letter').focus()
@@ -409,7 +439,7 @@ export function openIsland(app, record, w, api) {
     const list = visibleEvents(w).slice(0, 65)
     dialog(
       '我的手记',
-      `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${e(me.place)}</p>
+      `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${me.away ? '散步中' : e(me.place)}</p>
       <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
       <h3>最近发生的事</h3>${entries(list)}`,
@@ -634,7 +664,12 @@ export function openIsland(app, record, w, api) {
         return compose(-1)
       case 'send': {
         const text = $('#letter').value
-        const result = perform(id < 0 ? { type: 'post', text } : { type: 'write', target: id, text })
+        const intent = $('#intent')?.value
+        const result = perform(
+          id < 0
+            ? { type: 'post', text }
+            : { type: 'write', target: id, text, ...(intent ? { intent } : {}) },
+        )
         if (result.ok) {
           closeDialog()
           notify(result.message)

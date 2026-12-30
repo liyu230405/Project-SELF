@@ -661,3 +661,11 @@
     padding-top: 0;
   }
 }
+
+.letter-intent {
+  margin-block: 14px 6px;
+}
+
+.letter-intent select {
+  font-size: .91rem;
+}

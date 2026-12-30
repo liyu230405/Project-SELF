@@ -324,6 +324,9 @@ test('控制他人和伪造操作字段在执行与导入两处均被拒绝，�
     { type: 'write', target: 0, text: '信'.repeat(501) }, { type: 'write', target: 0, text: [] },
     { type: 'greet', target: r.draft.count }, { type: 'invite', target: 1, at: -1 },
     { type: 'give', item: 1.5 }, { type: 'travel', place: '未开放地点' },
+    { type: 'post', intent: 'memory', text: '广播' },
+    { type: 'write', target: 0, text: '你好', intent: 'constructor' },
+    { type: 'write', target: 0, text: '你好', intent: ['thanks'] },
   ]) {
     assert.throws(() => intervene(r, w, action))
     assert.throws(() => encoded({ ...r, log: [{ min: 0, action }] }))
@@ -338,6 +341,26 @@ test('控制他人和伪造操作字段在执行与导入两处均被拒绝，�
   }
   assert.deepEqual(w, before)
   assert.deepEqual(r.log, [])
+})
+
+test('信件明确的联络边界跨导出与离线时间保留，普通问候不替本人重启对方来信', async () => {
+  const r = session()
+  const w = baseWorld(r)
+  function act(action) {
+    const result = intervene(r,w,action)
+    assert.ok(result.ok, result.message)
+  }
+  act({type:'travel', island:w.people[1].island})
+  act({type:'seek'})
+  act({type:'write', target:1, text:'下次换我来找你。', intent:'quiet'})
+  advance(w,1440)
+  act({type:'write', target:1, text:'捎个平安。'})
+  advance(w,1440*7)
+  const text=pack(r,w,at(w.min))
+  const replayed=await restore(parseRecord(text,at(w.min)),at(w.min))
+  assert.deepEqual(replayed,w)
+  assert.equal(w.me.relationships[1].pause.intent,'quiet')
+  assert.equal(w.events.some(ev=>ev.actor===1 && ev.target===-1 && ev.kind==='message'),false)
 })
 
 test('只重放成立的行动，保留同分钟顺序、信件、物品和约定。在线分步与九天离线补算一致', async () => {

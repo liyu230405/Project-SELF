@@ -182,6 +182,7 @@ def play(game, webgl):
         p.keyboard.down("w")
         p.wait_for_function("() => document.querySelector('#here').innerText.includes('散步中')", timeout=12000)
         p.keyboard.up("w")
+        check(game.records()[0]["log"][-1]["action"]["type"] == "stepAway", "Departure was only cosmetic")
         p.keyboard.press("f")
         expect(game.modal.locator('[data-a="collect"]')).to_have_count(0)
         click("close")
@@ -234,6 +235,16 @@ def play(game, webgl):
         click("offer", 0)
         action = game.records()[0]["log"][-1]["action"]
         check(action["type"] == "invite" and action["at"] == 15, "Invitation time shifted during composition")
+        click("contacts")
+        click("person", 0)
+        click("letter", 0)
+        p.fill("#letter", "这几天我想一个人安静，请暂时不要邀请我见面。")
+        p.select_option("#intent", "space")
+        click("send")
+        click("contacts")
+        click("person", 0)
+        expect(game.modal).to_contain_text("请对方先别主动来找我")
+        check(game.records()[0]["log"][-1]["action"]["intent"] == "space", "Letter lost its chosen intent")
 
 
 def cross_version(game):
