@@ -9,6 +9,7 @@ import { INTENTS, contactPause, mailPause, readLetter } from './letters.js'
 import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
 import { offerWork, workFor } from './shared-gifts.js'
+import { tagArrival, tagMaterial, tagHandwork, releaseTag } from './item-trail.js'
 import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
@@ -83,6 +84,7 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
   useEdition(w, edition)
   if (cp.ink) handOut(w)
   storeItem(w.me, newItem(w, w.me, 'work', '绘画', '印着港口风景的书签'))
+  tagArrival(w.me.bag[0])
   record(w, -1, 'travel', '抵达码头', '把出发日的明信片收进口袋。海图上标着' + entries.length + '座别的岛，暂时还没有谁的地址。')
   for (const p of w.people) {
     p.chronotype = Math.floor(roll(w, p.id, 1) * 81) - 40
@@ -204,6 +206,7 @@ function collect(w) {
   if (p.bag.length >= 32) return reject('背包满了，可以先把东西用掉或送给朋友。')
   const item = newItem(w, p, 'material', theme, practice(theme).material, site?.id)
   storeItem(p, item)
+  tagMaterial(w, item)
   p.collected = p.collected.filter(r => r.day === day)
   p.collected.push({ day, island: p.island, place: p.place })
   p.activity = '收集材料'
@@ -220,6 +223,7 @@ function make(w, a) {
   p.bag.splice(p.bag.indexOf(input), 1)
   const item = newItem(w, p, 'work', input.theme, spec.small, input.id)
   storeItem(p, item)
+  tagHandwork(w, item, input)
   p.activity = '制作' + item.name
   const detail = '用' + input.name + '做了一件' + item.name + '，放进背包里。'
   record(w, -1, 'item', '动手制作', detail, { item: item.id })
@@ -241,6 +245,7 @@ function give(w, p, a) {
   b.lastGift = w.min
   if (accepted) {
     transfer(w.me, p, item)
+    releaseTag(item)
     item.giftFrom = -1
     item.giftEvent = e.id
     b.lastAcceptedGift = w.min

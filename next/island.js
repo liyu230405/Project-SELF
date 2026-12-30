@@ -1,3 +1,4 @@
+import { createPocket } from './pocket.js'
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
 import { createNotebook } from './notebook.js'
@@ -383,42 +384,6 @@ export function openIsland(app, record, w, api) {
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
-  function bag() {
-    dialog(
-      '我的背包',
-      `${table.bagLink()}${office.bagLink()}<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
-        me.bag
-          .map((item) =>
-            row(
-              'item',
-              item.name,
-              `${item.kind === 'material' ? '材料' : '作品'} · ${item.island} · ${stamp(item.at)}`,
-              item.kind === 'material' ? 'shell' : 'star',
-              item.id,
-            ),
-          )
-          .join('') ||
-        empty(me.supper?.packet ? '没有能用来制作或赠送的东西。' : '背包空了，去各个地点走走。')
-      }`,
-      btn('here', '看看周围', 'pin', 'secondary'),
-    )
-  }
-  function item(id) {
-    const x = me.bag.find((t) => t.id === id)
-    if (!x) return bag()
-    const options = here().filter(
-      (p) => me.known.includes(p.id) && !p.talkingUntil && !(p.withFriendUntil > w.min),
-    )
-    dialog(
-      x.name,
-      `<p>${e(x.island)}　·　${stamp(x.at)}</p>
-      <p>${x.kind === 'material' ? '在旅途中收集的材料。' : x.maker === -1 ? '亲手做的作品。' : '来自' + e(audience(x.maker)) + '的礼物。'}</p>
-      ${x.kind === 'material' ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id) : ''}
-      ${windows.itemLink(x)}
-      ${options.map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id)).join('') || empty('见面时，可以把它送给身边有空的朋友。')}`,
-      btn('bag', '返回背包', 'left', 'subtle'),
-    )
-  }
   function places() {
     const accessible = PLACES.filter((x) => x !== '住处' || me.home === me.island)
     const visiblyHere = localPeople(w)
@@ -668,6 +633,7 @@ export function openIsland(app, record, w, api) {
       return ok
     },
   })
+  const pocket = createPocket(w, { stamp, audience, here, windows, office, table })
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
@@ -822,9 +788,11 @@ export function openIsland(app, record, w, api) {
         break
       }
       case 'bag':
-        return bag()
+        return pocket.bag()
+      case 'bagBack':
+        return pocket.bag(id)
       case 'item':
-        return item(id)
+        return pocket.item(id)
       case 'make': {
         closeDialog()
         const result = perform({ type: 'make', item: id }, true)

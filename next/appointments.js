@@ -21,6 +21,7 @@ import {
   visitLength,
 } from './schedule.js'
 import { beginVisit, currentVisit, offerReturn, validMeeting } from './reunion.js'
+import { tagReceipt } from './item-trail.js'
 
 export const appointment = (w, p) => w.me.appointments.find((a) => a.target === p.id)
 
@@ -272,6 +273,7 @@ export function attend(w, date, chosen = false) {
       return true
     }
     transfer(p, w.me, gift)
+    tagReceipt(w, gift)
     b.receivedGift = null
     const thanks = record(
       w,

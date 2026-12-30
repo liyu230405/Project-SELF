@@ -1,5 +1,6 @@
 import { coPresent, keepAppointment, record } from './events.js'
 import { transfer } from './life.js'
+import { tagReceipt } from './item-trail.js'
 import { cancelCard } from './schedule.js'
 import { affect, respond, reject } from './social.js'
 
@@ -99,7 +100,10 @@ function returnGift(w, p, visit, a) {
   if (!gift) return reject('这件东西已不在对方手里。')
   const take = a.type === 'takeReturn'
   if (take && w.me.bag.length >= 32) return reject('背包放不下了。空出一格，再决定收不收。')
-  if (take) transfer(p, w.me, gift)
+  if (take) {
+    transfer(p, w.me, gift)
+    tagReceipt(w, gift)
+  }
   offered.result = take ? 'taken' : 'declined'
   const detail = take
     ? '我收下了' + p.name + '做的《' + gift.name + '》。'

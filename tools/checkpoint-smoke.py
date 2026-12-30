@@ -868,6 +868,59 @@ def blank_fixture(game, seed=3, **choices):
     expect(p.locator("#game-day")).to_contain_text("第 1 天")
 
 
+def full_bag_fixture(game):
+    """A synthetic trip through 31 public places. No garden, no letters or trades."""
+    p, click = game.page, game.click
+    blank_fixture(game, 4201781, name="小满", startMinute=500, count=3, interests=["绘画", "阅读", "航海"])
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    draft = data["draft"]
+    islands = [draft["island"]] + [b["island"] for b in draft["branches"][:3]]
+    places = ["码头", "工坊", "海边", "潮汐站", "灯塔", "面包店", "电台", "图书馆"]
+    stops = [(island, place) for island in islands for place in places][:31]
+    for minute, (island, place) in enumerate(stops):
+        if minute:
+            data["log"].append(dict(min=minute, action=dict(type="travel", island=island, place=place)))
+        data["log"].append(dict(min=minute, action=dict(type="collect")))
+    data["log"].append(dict(min=31, action=dict(type="travel", island=islands[0], place="菜园")))
+    for item in range(2, 33):
+        data["log"].append(dict(min=31, action=dict(type="make", item=item)))
+    data["min"] = 31
+    data["last"] = 1000 * (EPOCH + 60 * data["min"])
+    p.goto(SITE)
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.clock.set_fixed_time(EPOCH + 60 * 31 + 90 * 86400)
+    p.goto(NEXT)
+    click("resume")
+    return data["log"]
+
+
+def four_knots(game):
+    p, click = game.page, game.click
+    before = full_bag_fixture(game)
+    click("bag")
+    expect(game.modal).to_contain_text("32 / 32")
+    knots = game.modal.locator('[data-a="item"]').filter(has_text="双环绳结")
+    expect(knots).to_have_count(4)
+    for i, island in enumerate(("云角", "望潮岛", "南栖", "白鹭屿")):
+        expect(knots.nth(i)).to_contain_text("取材于" + island)
+        expect(knots.nth(i).locator(".pocket-art")).to_have_count(1)
+    p.select_option("#pocket-from", label="取材于望潮岛")
+    expect(knots).to_have_count(1)
+    knots.focus()
+    p.keyboard.press("Enter")
+    tag = game.modal.locator(".item-tag")
+    for text in ("拾到一段旧缆绳", "望潮岛 · 码头", "08:36", "白鹭屿 · 菜园", "08:51"):
+        expect(tag).to_contain_text(text)
+    click("bagBack")
+    expect(knots).to_have_count(1)
+    expect(knots).to_be_focused()
+    expect(knots).to_be_in_viewport()
+    check(p.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Pocket spilled outside view")
+    check(game.records()[0]["log"] == before, "Filtering or looking at an item wrote an action")
+
+
 def introduction_fixture(game, seed, minute, **choices):
     """Fictional contact cards, three minutes apart. Play every subsequent action through the UI."""
     p, click = game.page, game.click
@@ -2018,6 +2071,13 @@ def exchange_gift(game):
         click("goodbye")
         click("bag")
         expect(game.modal.locator('[data-a="item"][data-v="5"]')).to_have_count(1 if action == "takeReturn" else 0)
+        if action == "takeReturn":
+            click("item", 5)
+            tag = game.modal.locator(".item-tag")
+            expect(tag).to_contain_text("从阿澜手里接过")
+            expect(tag).to_contain_text("南栖 · 图书馆")
+            expect(tag).to_contain_text("第 5 天 · 20:50")
+            expect(tag).not_to_contain_text("17:00")
         click("close")
         click("diary")
         click("meetings")
@@ -2052,6 +2112,9 @@ def run():
                     with isolated(browser, 360, 740) as game:
                         meeting_again(game, expired=True)
                         print("✓ unsent words at the exact end of an impromptu conversation")
+                    with isolated(browser, 320, 568) as game:
+                        four_knots(game)
+                        print("✓ four matching knots, independent source labels and a filtered bag after ninety days")
                     with isolated(browser, 320, 600) as game:
                         clipping_returns(game)
                         print("✓ first letter after 183 days, travel to original page, preview, change and put back a line")

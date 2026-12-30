@@ -2,6 +2,7 @@ import { $, e, ic, btn, link, row, dialog, notify } from './ui.js'
 import { visibleEvents } from './events.js'
 import { isPot, previewPot, sillView, MAX_MARKS } from './sill.js'
 import { sillArt } from './sill-art.js'
+import { description } from './pocket.js'
 
 const sideTitle = (side) => (side === 1 ? '晨窗' : '晚窗')
 const sideLight = (v) =>
@@ -113,7 +114,7 @@ export function createSillRoom(w, { perform, stamp, atSite, tick }) {
     const seed = seeds()
     const list = pots
       .map((item) =>
-        row('tryPot', item.name, '做于' + item.island + ' · ' + stamp(item.at), 'sprout', item.id + ':1'),
+        row('tryPot', item.name, description(item, stamp, () => '朋友').summary, 'sprout', item.id + ':1'),
       )
       .join('')
     show(

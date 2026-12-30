@@ -1,0 +1,130 @@
+.pocket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-block: 1px solid var(--line);
+  padding: 9px 0;
+  margin-top: 10px;
+}
+.pocket-top span {
+  color: var(--sea);
+  font-size: 0.93rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pocket-top select {
+  margin: 0;
+  min-width: 0;
+  width: auto;
+  max-width: min(68%, 16rem);
+  font-size: 0.9rem;
+  min-height: 42px;
+}
+.pocket-row {
+  gap: 12px;
+  padding: 12px 3px;
+}
+.pocket-row + .pocket-row {
+  border-top: 1px dashed #637a722b;
+}
+.pocket-row :is(.pocket-art, .icon:first-child) {
+  flex: none;
+  width: 46px;
+  height: 46px;
+}
+.pocket-row small {
+  text-wrap: pretty;
+  line-height: 1.55;
+}
+.pocket-time {
+  display: inline-block;
+  white-space: nowrap;
+}
+.pocket-time::before {
+  content: ' · ';
+  white-space: pre;
+}
+.raw-material {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 1px 6px;
+  font-size: 0.77rem;
+  color: #78401a;
+  border-radius: 5px;
+  background: #faebcd;
+}
+@media (max-width: 470px) {
+  .pocket-time {
+    display: block;
+  }
+  .pocket-time::before {
+    content: none;
+  }
+}
+.item-tag {
+  display: grid;
+  grid-template-columns: clamp(82px, 23vw, 124px) 1fr;
+  gap: clamp(12px, 2.4vw, 24px);
+  align-items: center;
+  background:
+    radial-gradient(circle at 11px 11px, #527e6d 0 2.5px, #bdaf8d 3px 4px, transparent 5px),
+    radial-gradient(ellipse at 0 50%, #f4e4c7, transparent 75%), #fcf3e1;
+  padding: 18px 14px 18px 8px;
+  border: 1px solid #e4d4b4;
+  border-radius: 5px 14px 14px 5px;
+  margin-bottom: 14px;
+}
+.item-tag > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--sea);
+}
+.tag-trail {
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.tag-trail div + div {
+  border-top: 1px dashed #cdbc9e;
+  margin-top: 9px;
+  padding-top: 9px;
+}
+.tag-trail b {
+  color: #834327;
+}
+.tag-trail span {
+  display: block;
+  font-size: 0.94rem;
+}
+.tag-trail small {
+  font-size: 0.84rem;
+  color: #566356;
+}
+@media (max-width: 360px) {
+  .pocket-row {
+    gap: 8px;
+  }
+  .item-tag {
+    padding-right: 7px;
+    gap: 8px;
+    grid-template-columns: 75px 1fr;
+  }
+}
+@media (min-width: 460px) and (max-height: 435px) {
+  .item-tag {
+    padding: 11px 10px;
+    gap: 12px;
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+  .tag-trail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 9px;
+  }
+  .tag-trail div + div {
+    border: none;
+    margin: 0;
+    padding: 0;
+  }
+}
