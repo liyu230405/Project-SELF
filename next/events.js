@@ -1,0 +1,111 @@
+// Randomness belongs to a decision, never to the order in which a view was opened.
+// Keys are actor, choice channel and logical time (or a calendar day).
+export function roll(w, id, channel, time = w.min) {
+  let n = w.seed ^ Math.imul(id + 2, 0x9e3779b9) ^ Math.imul(channel, 0x85ebca6b) ^ Math.imul(time, 0xc2b2ae35)
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d)
+  n = Math.imul(n ^ (n >>> 15), 0x846ca68b)
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296
+}
+
+export const pick = (list, r) => list[Math.floor(r * list.length)]
+export const clamp = (n, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n))
+export const DAY = 1440
+export const dayOf = (w, at = w.min) => Math.floor((at + w.startMinute) / DAY)
+export const midnight = (w, day = dayOf(w)) => day * DAY - w.startMinute
+export const person = (w, id) => id === -1 ? w.me : w.people[id]
+export const islandOf = p => p.id === -1 ? p.island : p.location
+export const coPresent = (a, b) => a.place !== '住处' && a.place === b.place && islandOf(a) === islandOf(b)
+
+export function prepend(list, value, limit) {
+  list.unshift(value)
+  if (list.length > limit) list.length = limit
+  return value
+}
+
+// Only the old, more significant records pass into the second tier. This keeps
+// recent scenes dense without letting a busy day erase months of correspondence.
+export function record(w, actor, kind, verb, detail, options = {}) {
+  const p = person(w, actor)
+  const participants = [...new Set([actor, ...(options.with ?? [])])]
+  const island = options.island ?? islandOf(p)
+  const place = options.place ?? p.place
+  const event = {
+    id: ++w.seq, at: w.min, actor, kind, verb, place, island, detail, participants,
+    visibility: options.public ? 'public' : participants.length > 1 ? 'shared' : 'private',
+    cause: options.cause ?? null,
+    shot: { island, place, activity: options.activity ?? verb, people: options.remote ? [actor] : [...participants] },
+  }
+  if (options.target != null) event.target = options.target
+  if (options.item != null) event.item = options.item
+  if (options.milestone) event.milestone = true
+  if (options.reason) event.reason = options.reason
+  w.events.unshift(event)
+  if (w.events.length > 1400) {
+    const old = w.events.pop()
+    if (old.kind === 'opportunity') w.origins.unshift(old)
+    else if (old.participants.includes(-1)) prepend(w.personal, old, 160)
+    else if (old.milestone) prepend(w.milestones, old, 192)
+  }
+  return event
+}
+
+export function remember(p, event, note = event.detail) {
+  prepend(p.memory, { id: event.id, at: event.at, kind: event.kind, note }, 32)
+}
+
+function canSee(w, event, viewer) {
+  if (viewer === 'all' || event.participants.includes(viewer)) return true
+  if (event.visibility !== 'public') return false
+  const p = person(w, viewer)
+  if (!p || !p.visited.includes(event.island)) return false
+  return viewer === -1
+    ? w.me.known.includes(event.actor)
+    : !!p.relationships[event.actor]
+}
+
+function projectEvent(e, viewer, seen) {
+  const copy = { ...e, participants: [...e.participants], shot: { ...e.shot, people: [...e.shot.people] } }
+  if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
+  if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
+  return copy
+}
+
+// The director and each character have separate read models. No read marks a
+// letter seen, adds a contact, reveals an invisible cause or advances the clock.
+export function visibleEvents(w, viewer = -1) {
+  if (viewer !== 'all' && (!Number.isInteger(viewer) || !person(w, viewer))) return []
+  const recent = w.events.filter(e => canSee(w, e, viewer))
+  const older = [...w.personal, ...w.milestones, ...w.origins].filter(e => canSee(w, e, viewer)).sort((a, b) => b.id - a.id)
+  const events = recent.concat(older)
+  const seen = new Set(events.map(e => e.id))
+  return events.map(e => projectEvent(e, viewer, seen))
+}
+
+export function sceneAt(w, eventId, viewer = -1) {
+  if (viewer !== 'all' && (!Number.isInteger(viewer) || !person(w, viewer))) return null
+  const pools = [w.events, w.personal, w.milestones, w.origins]
+  const lookup = id => {
+    for (const pool of pools) {
+      const e = pool.find(e => e.id === id)
+      if (e && canSee(w, e, viewer)) return e
+    }
+  }
+  const event = lookup(eventId)
+  if (!event) return null
+  return projectEvent(event, viewer, new Set(event.cause && lookup(event.cause) ? [event.cause] : []))
+}
+
+export function who(w, target, viewer = -1) {
+  if (!Number.isInteger(target) || !person(w, target)) return null
+  if (viewer !== 'all' && (!Number.isInteger(viewer) || !person(w, viewer))) return null
+  const p = person(w, target)
+  const full = viewer === 'all' || viewer === target
+  const observer = person(w, viewer)
+  if (!full && !(viewer === -1 ? w.me.known.includes(target) : observer.relationships[target])) return null
+  const here = full || coPresent(p, observer)
+  return {
+    id: target, name: p.name, known: true, island: p.id === -1 ? p.home : p.island,
+    location: here ? islandOf(p) : '', place: here ? p.place : '',
+    activity: here ? p.activity : '', goal: full ? p.goal : '',
+  }
+}
