@@ -2,8 +2,9 @@ import { DAY, clamp, dayOf, islandOf, midnight, pick, prepend, record, remember,
 import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
+import { rememberMethod } from './work-memory.js'
 import { rememberGiftUse } from './gifts.js'
-import { BREAK, NOTES, since } from './editions.js'
+import { BREAK, NOTES, TALK, since } from './editions.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -20,7 +21,7 @@ const practices = {
     titles: ['浅滩小艇', '送信的平底船', '带帆的木舟', '会漂的工具箱'],
     hands: ['顺着木纹刨薄侧板', '把铜钉一颗颗敲平', '给接缝压进一层麻丝'],
     ideas: ['画了三种吃水线', '拿纸折了一个缩小的船身', '把船底改成浅弧形'],
-    snag: '一边下水就往左歪', fix: '拆下偏重的那块侧板重新配平', test: '在水盆里漂了一晚，底舱还是干的',
+    snag: '一下水就往左歪', fix: '拆下偏重的那块侧板重新配平', test: '在水盆里漂了一晚，底舱还是干的',
     off: '捡了块漂木，削出一只拇指大的鸟',
   },
   种植: {
@@ -116,6 +117,10 @@ const practices = {
 export const INTERESTS = Object.keys(practices)
 const leads = ['木工', '种植', '烹饪', '摄影', '写作', '音乐', '编程', '航海']
 export const practice = theme => practices[theme]
+// The spelling in a note made under an earlier rule is part of that page.
+function snagFor(w, spec) {
+  return spec === practices.木工 && !since(w, TALK) ? '一边下水就往左歪' : spec.snag
+}
 export const opportunityTheme = p => leads[OPPORTUNITIES.indexOf(p.opportunity)]
 
 export function weatherAt(w, island, at = w.min) {
@@ -246,7 +251,7 @@ function publish(w, p, item, source) {
   })
   const spec = practice(item.theme)
   const excerpt = candid
-    ? '中途' + spec.snag + '。后来我' + spec.fix + '。'
+    ? (item.theme === '木工' && since(w, TALK) ? '' : '中途') + snagFor(w, spec) + '。后来我' + spec.fix + '。'
     : '开头我' + p.project.steps[0] + '。最后，' + spec.test + '。'
   const page = { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name, excerpt }
   if (since(w, NOTES)) {
@@ -430,13 +435,13 @@ export function workOnProject(w, p) {
   if (!project.attempted && project.progress >= project.target * 0.35) {
     project.attempted = true
     if (roll(w, p.id, 322) < pressure) {
-      project.obstacle = spec.snag
+      project.obstacle = snagFor(w, spec)
       project.setback = true
       project.status = '卡住'
       p.activity = '停下来找原因'
       p.goal = '解决《' + project.title + '》遇到的麻烦'
       p.mood = clamp(p.mood - 13)
-      const e = record(w, p.id, 'project', '遇到难处', '《' + project.title + '》出了点岔子，' + spec.snag + '。', {
+      const e = record(w, p.id, 'project', '遇到难处', '《' + project.title + '》出了点岔子，' + project.obstacle + '。', {
         cause: project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'block'),
       })
       project.source = e.id
@@ -466,6 +471,7 @@ export function workOnProject(w, p) {
     cause: supplied?.giftEvent ?? project.source, item: project.input, activity: p.activity,
     thread: before === 0 ? workBeat(p, 'craft') : null,
   })
+  rememberMethod(w,p,e,spec)
   if (supplied) rememberGiftUse(w, p, supplied, e)
   project.source = e.id
 }

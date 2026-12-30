@@ -7,7 +7,8 @@ export const BREAK = 'isles-rest-9'
 export const DISTANCE = 'isles-distance-10'
 export const MEETING = 'isles-meetings-11'
 export const NOTES = 'isles-notebooks-12'
-const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES]
+export const TALK = 'isles-conversation-13'
+const editions = [ENCOUNTERS, SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK]
 export const currentEdition = editions.at(-1)
 export const supportsEdition = (name) => editions.includes(name)
 

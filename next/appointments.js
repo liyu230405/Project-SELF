@@ -1,6 +1,7 @@
 import { DAY, clamp, coPresent, dayOf, midnight, record, roll } from './events.js'
 import { DISTANCE, MEETING, since } from './editions.js'
-import { PLACES, transfer } from './life.js'
+import { PLACES, practice, transfer } from './life.js'
+import { saveSubject } from './work-memory.js'
 import { bookingFit, bookingStyle } from './companions.js'
 import { habitScore, learnHabit, valueWeight } from './habits.js'
 import { visitPause } from './letters.js'
@@ -62,6 +63,7 @@ export function propose(w, p, cause, counter = false) {
   if (!counter && since(w, MEETING)) {
     const { id, theme, title } = p.project
     date.subject = { owner: p.id, serial: id, theme, title, source: e.id }
+    saveSubject(w, p, date, e, practice(theme), roll)
   }
   w.me.appointments.push(date)
   affect(w, p, -1, e, 0).lastInvite = w.min

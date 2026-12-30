@@ -5,6 +5,7 @@ import { MEETING, since } from './editions.js'
 import { send, noteVisit, affect, respond, reject } from './social.js'
 import { visitPause } from './letters.js'
 import { closeProposal } from './correspondence.js'
+import { withdrawSubject } from './work-memory.js'
 
 export const reserved = 30
 export const visitLength = 25
@@ -270,6 +271,7 @@ export function releaseForRest(w, p, until) {
 
 function withdraw(w, p, proposal, detail) {
   if (!proposal || !since(w, MEETING)) return
+  withdrawSubject(w, p, proposal)
   w.me.appointments.splice(w.me.appointments.indexOf(proposal), 1)
   closeProposal(w, p.id, 'withdrawn')
   if (!visitPause(w, p.id)) {

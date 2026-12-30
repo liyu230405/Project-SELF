@@ -206,7 +206,11 @@ export function directShot(state) {
   }
   // A silent departure, an incomplete shot or an invitation is not a
   // conversation. Legacy meetings had a separate recorded activity.
-  if (state.meetingPose || (direction.kind === 'meeting' && direction.activity === direction.verb))
+  if (
+    state.meetingPose ||
+    direction.kind === 'conversation' ||
+    (direction.kind === 'meeting' && direction.activity === direction.verb)
+  )
     return { action: 'idle', cast: people.map((p) => ({ ...p, pose: 'idle' })) }
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
   const breakPose = breakOnScreen(state)

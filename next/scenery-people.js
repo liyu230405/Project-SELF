@@ -238,7 +238,7 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
       }),
     )
   }
-  if (meeting) return meetingRig(shot.meetingPose, pose === 'myMeet', { root, body, part, head, eyes, arms, skin })
+  if (meeting) return meetingRig(shot.meetingPose, pose === 'myMeet', { root, body, part, head, eyes, mouth, arms, skin })
   const hands = [new T.Vector3(), new T.Vector3()]
   const perform =
     pose === 'fair' && shot?.fairPage ? fairRig(root, part, shot.fairPage) : actionRig(pose, root, part)

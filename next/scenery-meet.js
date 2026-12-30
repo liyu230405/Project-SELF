@@ -56,7 +56,8 @@ export function meetingMark([x, z], angle, mine) {
 
 // A still should show the relevant moment, including the outcome of a
 // choice. Freezing every shot on its first frame would show the same offer.
-export const meetingStill = { nod: 0.735, offer: 1.48, take: 2.13, decline: 1.61, bye: 1.04 }
+const conversation = { ask: 1.12, quote: 1.38, tell: 1.64, pass: 0.92, quiet: 1.2 }
+export const meetingStill = { nod: 0.735, offer: 1.48, take: 2.13, decline: 1.61, bye: 1.04, ...conversation }
 
 // The record identifies the work but not its appearance. Show only a
 // closed paper parcel. The same knot and folds turn up in each cut.
@@ -85,7 +86,108 @@ function parcel(m) {
   m.orb(0xeb5b33, 0, 0.113, 0, 0.03, 0.024, 0.026)
 }
 
-export function meetingRig(gesture, mine, { root, body, part, head, eyes, arms, skin }) {
+// A folded line in my own notebook. No legible writing, new copy of
+// someone's work or implication that it passed into the other hands.
+function clipping(m) {
+  m.glow = 0.22
+  m.box(0xeaa866, 0, 0, 0, 0.382, 0.226, 0.012)
+  m.box(0xfff2c3, 0, 0, -0.005, 0.378, 0.222, 0.008)
+  m.box(0xc24d30, 0, 0.091, -0.01, 0.364, 0.018, 0.004)
+  m.box(0xc24d30, -0.148, 0.02, -0.01, 0.009, 0.142, 0.004)
+  for (let i = 0; i < 3; i++) {
+    m.box(0x486069, -0.022, 0.042 - 0.046 * i, -0.011, 0.196, 0.013, 0.004)
+    if (i !== 2) m.box(0x486069, 0.122, 0.042 - 0.046 * i, -0.011, 0.058, 0.013, 0.004)
+  }
+  m.triangle(0xf1bb65, [0.115, -0.11, -0.017], [0.19, -0.11, -0.017], [0.19, -0.044, -0.017])
+}
+
+// A finite gesture and a few beats of speech, never a loop. The listener
+// doesn't mime an answer. In particular, quiet has no speech on either side.
+function talking(gesture, mine, { root, body, part, head, eyes, mouth, arms, skin }) {
+  const ask = mine && gesture === 'ask'
+  const read = mine && gesture === 'quote'
+  const tell = !mine && gesture === 'tell'
+  const pass = !mine && gesture === 'pass'
+  const near = mine ? 1 : -1
+  // When reading, tuck the chin without leaning past the short arms.
+  const pivot = read ? 0.072 : 0.224
+  const paper = read && part(body, 0, 0, 0, clipping)
+  const lips =
+    (ask || read || tell || pass) &&
+    part(head, 0, -0.099, 0.347, (m) => {
+      m.orb(0x46252b, 0, 0, 0, 0.041, 0.034, 0.012)
+      m.orb(0xd36a65, 0, -0.015, 0.009, 0.023, 0.011, 0.005)
+    })
+  const palm =
+    (ask || tell || pass) &&
+    part(body, 0, 0, 0, (m) => {
+      m.orb(skin, 0, 0.044, 0, 0.066, 0.06, 0.038)
+      m.orb(skin, near * 0.065, 0.054, -0.016, 0.024, 0.041, 0.023, 0, -0.32, -near * 0.61)
+      for (const d of [-1.5, -0.5, 0.5, 1.5])
+        m.orb(skin, d * 0.031, 0.101 - Math.abs(d) * 0.008, 0, 0.019, 0.046, 0.024, 0, -0.1, -d * 0.065)
+    })
+  const hand = new T.Vector3(),
+    grip = new T.Vector3()
+  function animate(t) {
+    const breath = Math.sin(t * 2.32 - near * 1.09)
+    const rise = ease(t, 0.15, 0.83) - ease(t, tell || read ? 2.37 : 1.82, tell || read ? 3.12 : 2.52)
+    const accent = Math.sin((t - 0.84) * 7.6)
+    const look = read ? ease(t, 0.2, 0.96) - ease(t, 2.05, 2.8) : 0
+    const shake = pass ? 0.206 * Math.sin((t - 0.61) * 7.8) * (ease(t, 0.2, 0.57) - ease(t, 1.28, 1.79)) : 0
+    const tilt = ask ? -0.132 * rise : tell ? 0.026 * accent * rise : 0
+    head.rotation.set(
+      -0.05 + 0.434 * look + 0.011 * breath,
+      near * (0.437 - 0.211 * look) + shake,
+      tilt,
+      'YXZ',
+    )
+    head.position.set(0, pivot, 0).applyQuaternion(head.quaternion)
+    head.position.y += 1.116 - pivot
+    eyes.scale.y = (t + (mine ? 1.01 : 0.21)) % 4.61 > 4.49 ? 0.08 : 1
+    if (gesture === 'quiet') mouth.scale.y = 0.32
+    if (lips) {
+      const phase = t - conversation[gesture]
+      const beat = 0.57 + 0.31 * Math.cos(phase * 13) + 0.12 * Math.cos(phase * 23)
+      const speak = read ? look : rise
+      lips.visible = speak * beat > 0.24
+      lips.scale.y = Math.max(0.01, speak * beat)
+      mouth.visible = !lips.visible
+    }
+    if (paper) {
+      paper.position.set(0.02, 0.527 + 0.114 * rise, 0.329 + 0.027 * rise)
+      paper.rotation.set(0.876 + 0.108 * rise, -0.21 - 0.147 * rise, 0, 'YXZ')
+    }
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1
+      hand.set(s * 0.277, 0.336 + 0.004 * breath, 0.051 + 0.01 * breath)
+      if (paper) {
+        // Grip opposite ends of the same moving slip, including while
+        // lowering it. Neither the fingers nor the paper cross the gap.
+        hand
+          .set(s * 0.228, -0.049, 0.002)
+          .applyQuaternion(paper.quaternion)
+          .add(paper.position)
+      } else if (palm && s === near) {
+        const y = pass ? 0.75 : ask ? 0.626 : 0.742 + 0.034 * accent
+        hand.lerp(grip.set(near * 0.232, y, pass ? 0.383 : 0.36), rise)
+        palm.position.copy(hand)
+        palm.visible = rise > 0
+        palm.scale.setScalar(Math.max(0.001, rise))
+        const pitch = pass ? 0.266 : ask ? 1.433 : 1.378 - 0.088 * accent
+        palm.rotation.set(pitch, near * (pass ? 0.758 : 0.172), -near * 0.087, 'YXZ')
+      } else if (tell) {
+        hand.lerp(grip.set(0.134, 0.521, 0.273), rise)
+        hand.x += Math.sin(rise * Math.PI) * 0.059
+      }
+      arms[i](hand)
+    }
+  }
+  return { root, animate }
+}
+
+export function meetingRig(gesture, mine, rig) {
+  if (Object.hasOwn(conversation, gesture)) return talking(gesture, mine, rig)
+  const { root, body, part, head, eyes, arms, skin } = rig
   const sign = mine ? -1 : 1
   const local = new T.Quaternion().setFromAxisAngle(up, -sign * facing)
   // One package in the pair. In a take, both people reach the same parcel

@@ -84,7 +84,9 @@ export function prepareLetter(w, id, text, intent) {
   }
 }
 
-function storeLimits(address, limits) {
+function storeLimits(w, id, limits) {
+  const address = w.me.relationships[id]
+  if ((limits.mail || limits.visit) && w.me.hello?.target === id) delete w.me.hello
   if (limits.mail?.until === limits.visit?.until) {
     address.pause = limits.mail
     delete address.limits
@@ -96,7 +98,7 @@ function storeLimits(address, limits) {
 
 export function applyLetter(w, id, plan, source) {
   const address = w.me.relationships[id]
-  storeLimits(address, plan.limits)
+  storeLimits(w, id, plan.limits)
   if (plan.words.mail) address.suppressThrough = source - 1
   if (plan.words.resume) delete address.skippedVisits
 }
@@ -129,7 +131,7 @@ export function changeContact(w, action) {
     (setting === 'open' ? '可以再收了。' : setting === 'week' ? '先停收七天。' : '先停收，等我愿意时再恢复。')
   const entry = record(w, -1, 'address', '整理通信地址', line)
   limits[channel] = next
-  storeLimits(address, limits)
+  storeLimits(w, id, limits)
   if (channel === 'mail' && next) address.suppressThrough = entry.id
   if (welcome) delete address.skippedVisits
   return { ok: true, message: line, outcome: 'done' }

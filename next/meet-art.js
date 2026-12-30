@@ -626,12 +626,18 @@ function eyes(f, nod, down) {
     'M123 106Q131 94 149 101Q152 104 148 104Q136 101 123 106ZM173 103Q180 96 186 105Q177 102 173 106Z',
   )
   if (nod) return layer('nod', arch + stroke(ink, 'M128 118Q137 126 148 119M176 119Q181 124 186 120', 3.6))
+  const gaze =
+    down === 'quote'
+      ? 'translate(-.6 5.7) scale(1 .75)'
+      : down
+        ? 'translate(-.6 3.4) scale(1 .88)'
+        : 'translate(0 0)'
   const eye = (x, size) =>
     group(
       `translate(${x} 119) scale(${size} 1)`,
       oval('#fff8dd', -2, 1, 8.15, 10, 0.77) +
         group(
-          down ? 'translate(-.6 3.4) scale(1 .88)' : 'translate(0 0)',
+          gaze,
           oval('#281d2b', 0, 0, 6.8, 10.4) +
             path('#b06542', 'M-5 4Q0 9 5 4Q2 12-4 7Z') +
             oval('#fffef2', 2, -4, 2.6, 3) +
@@ -642,7 +648,33 @@ function eyes(f, nod, down) {
   return arch + eye(141, 1.04) + eye(183, 0.6)
 }
 
-function portrait(f, nod, down) {
+function mouth(f, voice) {
+  if (!voice)
+    return (
+      stroke('#361a26', 'M150 146Q156 153 167 148', 2.95) + stroke(f.nose, 'M153 154Q159 156 163 154', 1.3)
+    )
+  if (voice === 'still')
+    return (
+      stroke('#361a26', 'M150 148Q157 151 166 149', 2.95) + stroke(f.nose, 'M154 153Q158 154 163 153', 1.3)
+    )
+  const opening =
+    voice === 'pass'
+      ? 'translate(0 29) scale(1 .8)'
+      : voice === 'quote'
+        ? 'translate(32 0) scale(.8 1)'
+        : 'translate(0)'
+  return layer(
+    'voice',
+    group(
+      opening,
+      outline('#512537', 'M151 146Q157 143 166 146C170 148 165 156 159 156Q150 155 151 146Z', '#381d2a', 2) +
+        path('#ed8771', 'M153 152Q158 149 164 153Q159 157 153 152Z') +
+        stroke(f.nose, 'M153 159Q158 161 163 159', 1.3),
+    ),
+  )
+}
+
+function portrait(f, nod, down, voice) {
   const face =
     'M59 107Q57 55 128 55C163 55 186 70 190 104Q192 122 194 129Q197 150 179 164Q165 176 140 178Q100 182 79 151Q57 145 59 107Z'
   const [shape, glint, lines] = fringe[f.style]
@@ -665,8 +697,7 @@ function portrait(f, nod, down) {
     eyes(f, nod, down) +
     path(f.nose, 'M167 122L175 133L166 135Z', 0.69) +
     stroke(f.contour, 'M169 127L174 132Q171 135 168 134', 1.7, 0.84) +
-    stroke('#361a26', 'M150 146Q156 153 167 148', 2.95) +
-    stroke(f.nose, 'M153 154Q159 156 163 154', 1.3) +
+    mouth(f, voice) +
     outline(f.fringe, shape, f.hairline, 2.4) +
     stroke(f.shine, glint, 4.9, 0.38) +
     stroke(f.shine, glint, 1.45, 0.78) +
@@ -883,22 +914,176 @@ function farewell(f) {
   )
 }
 
+// All four speaking cuts share the knitted cuff. Hands are drawn in
+// coordinates local to the wrist, then turned with the forearm.
+function speakingArm(f, [x, y, angle], hand, [shape, shade, seams, creases]) {
+  return (
+    outline(f.cloth, shape, f.outline, 2.4) +
+    path(f.shadow, shade, 0.56) +
+    stroke(f.seam, seams, 2.6, 0.79) +
+    stroke(f.outline, creases, 2, 0.57) +
+    group(`translate(${x} ${y}) rotate(${angle})`, hand) +
+    cuff(x, y, angle)
+  )
+}
+
+function opening(f) {
+  const palm =
+    'M-4-12Q11-12 19-25C24-32 31-30 29-22Q28-15 23-10L51-15Q60-16 57-9L64-10C71-11 73-3 66 0Q70 6 60 9Q60 15 47 17L23 18Q12 17-4 11Z'
+  const hand =
+    outline(f.cheek, palm, f.contour, 2.1) +
+    path(f.contour, 'M6 3Q22 15 56 10Q52 21 18 16L4 9Z', 0.29) +
+    stroke(f.contour, 'M23-10Q17-5 16 3M57-9L34-5M66 0L38 3M60 9L37 9M29-4L26 6', 1.6, 0.77) +
+    stroke(f.nose, 'M14-15L22-24M29-9L51-13M37-3L63-8', 2.5)
+  return speakingArm(f, [185, 236, -10], hand, [
+    'M96 202Q111 207 129 241Q156 229 182 218L189 254Q140 284 120 281C87 278 51 209 81 202Q90 199 96 202Z',
+    'M78 241Q110 280 133 267L186 243L188 253Q139 283 120 280Q99 278 78 241Z',
+    'M73 218Q81 198 99 208Q109 218 123 244M137 244L172 228M145 273L178 256',
+    'M129 241L115 255M134 244L131 257M92 234Q113 250 119 245M161 228L168 238',
+  ])
+}
+
+function telling(f) {
+  const palm =
+    'M-3-12Q6-13 9-24C11-36 20-38 21-29L20-18L44-31Q55-35 53-26L62-28Q71-27 66-20L60-16Q67-15 62-9L53-3Q58 2 49 6L31 15Q20 20-4 11Z'
+  const hand =
+    outline(f.cheek, palm, f.contour, 2.1) +
+    path(f.contour, 'M6 3Q19 13 32 10L51 1Q50 5 30 15Q20 19 4 11Z', 0.32) +
+    stroke(f.contour, 'M20-18Q19-8 14-6M53-26L32-15M60-16L35-7M53-3L34 2M25-10Q33-10 34-7', 1.6, 0.78) +
+    stroke(f.nose, 'M12-21L14-28M29-20L46-29M39-15L62-25', 2.2)
+  const rear =
+    outline(f.shadow, 'M148 191Q189 196 203 248Q210 271 191 278L158 262L137 212Z', f.outline) +
+    stroke(f.seam, 'M167 204Q196 226 198 258', 2.4, 0.58)
+  const near =
+    outline(
+      f.cheek,
+      'M191 261Q180 257 175 248Q168 241 166 250L167 256L146 255Q136 255 140 262Q131 265 138 270Q135 277 146 278Q147 284 154 284L190 282Z',
+      f.contour,
+    ) +
+    stroke(f.contour, 'M167 256Q170 260 176 262M140 262L158 263M138 270L157 271M146 278H160', 1.5, 0.71) +
+    stroke(f.nose, 'M146 258L162 259', 2) +
+    cuff(188, 267, -12) +
+    speakingArm(f, [199, 211, -12], hand, [
+      'M95 202Q106 205 128 228Q158 207 195 194L203 229Q148 265 120 265C86 265 51 208 82 201Z',
+      'M77 236Q103 265 128 251L200 217L202 228Q143 264 120 264Q97 262 77 236Z',
+      'M73 215Q84 197 99 210Q105 217 121 229M136 229Q154 215 187 202M148 259L187 236',
+      'M128 228L112 242M128 232L124 244M92 230Q103 239 115 234M166 206L176 213',
+    ])
+  return { rear, front: near }
+}
+
+// An upright hand with fingers together. The wrist stays near the collar,
+// unlike a wave above the shoulder at the end of a visit.
+function declineTopic(f) {
+  const palm =
+    'M-5-12Q2-13 5-20L18-29C27-33 32-27 24-20L18-15L50-18C59-19 61-12 56-10L62-9Q71-7 66-1Q65 0 59 0C65 3 62 9 55 9L48 10Q54 16 47 18L17 16Q10 14-4 12Z'
+  const hand =
+    outline(f.cheek, palm, f.contour, 2.2) +
+    path(f.contour, 'M6 5Q19 13 48 13Q51 18 34 16L13 15L5 10Z', 0.32) +
+    stroke(f.contour, 'M18-15Q16-7 19-2M56-10L32-8M59 0L33-1M48 10L30 7M24-8Q28 2 25 9', 1.6, 0.81) +
+    stroke(f.nose, 'M10-20L20-27M24-14L50-16M35-6L63-7', 2.3)
+  return speakingArm(f, [216, 211, -86], hand, [
+    'M96 202Q109 207 134 242Q172 235 197 209L233 212Q194 267 145 281L128 285C93 289 45 203 84 201Z',
+    'M79 244Q113 284 150 266Q195 247 221 211L232 212Q196 267 144 280L126 284Q105 284 79 244Z',
+    'M73 215Q88 187 111 222L127 244M141 246Q172 239 193 220M169 269L198 246',
+    'M134 242L124 255M136 247L138 257M99 236L116 246M180 225L189 238',
+  ])
+}
+
+// The word slip stays in both of my hands. Counter the camera reflection
+// for the pair of quotation marks. The line never contains private text.
+function quotation(f) {
+  const rear =
+    outline(f.shadow, 'M143 194Q181 193 199 208L207 210L219 239Q177 268 146 225Z', f.outline) +
+    stroke(f.seam, 'M189 248L210 240', 2.4, 0.7) +
+    cuff(211, 225, -24) +
+    outline(
+      f.cheek,
+      'M211 208L226 188Q237 176 247 185Q263 187 259 200Q265 205 260 211Q262 219 255 221Q252 229 223 236Z',
+      f.contour,
+    )
+  const marks = path(
+    '#bc472d',
+    'M0 8Q0 1 6 0V2Q3 3 3 6C8 5 6 13 1 10ZM7 8Q7 1 13 0V2Q10 3 10 6C15 5 13 13 8 10Z',
+  )
+  const slip = layer(
+    'slip',
+    group(
+      'translate(248 171) rotate(-20) scale(-1 1)',
+      outline('#eaa866', 'M0 0L81-2L89 35L81 47L-7 45Z', bark, 2.4) +
+        path('#fff2c3', 'M1 1L80 0L87 33L79 44L-5 42Z') +
+        path('#c24d30', 'M2 2L79 0L80 5L2 7Z') +
+        path('#f1bb65', 'M80 44L76 32L87 34Z') +
+        stroke(cream, 'M6 3L55 2M61 2H69', 1.4, 0.76) +
+        group('translate(18 10)', marks) +
+        group('translate(66 38) rotate(180)', marks) +
+        stroke('#486069', 'M36 15L54 14M60 14H72M20 24L38 23.5H44L51 23L67 22M15 31L41 31H48', 2.9) +
+        stroke('#b55341', 'M6 8L4 37', 1.7),
+    ),
+  )
+  const hold =
+    outline(
+      f.cheek,
+      'M256 186Q252 182 244 185C235 187 237 194 242 195Q234 200 242 204Q239 210 246 212Q246 220 254 220L260 216L266 205L265 199Q262 192 256 186Z',
+      f.contour,
+    ) +
+    stroke(f.contour, 'M242 195L253 191M242 204L256 200M246 212L258 208', 1.6, 0.78) +
+    stroke(f.nose, 'M242 188L251 185M244 198L251 195', 2.2)
+  const hand =
+    outline(
+      f.cheek,
+      'M-4-12Q8-15 16-22C27-26 30-20 25-14L21-10L35-7Q44-6 41-1C47 4 42 9 38 9Q42 16 33 17Q30 24 9 16L-4 10Z',
+      f.contour,
+    ) +
+    path(f.contour, 'M5 6Q14 17 34 13Q31 22 21 19L4 13Z', 0.3) +
+    stroke(f.contour, 'M21-10L16-7M41-1L26-2M38 9L24 6M33 17L21 13', 1.6, 0.83) +
+    stroke(f.nose, 'M13-16L21-20M25-7L36-5', 2.4)
+  const front =
+    slip +
+    hold +
+    speakingArm(f, [152, 239, -19], hand, [
+      'M92 201Q112 201 119 234L146 221L159 258Q117 287 96 274C74 263 48 213 81 202Z',
+      'M73 236Q92 282 153 247L158 257Q82 310 73 236Z',
+      'M74 219Q85 193 103 211Q109 218 114 236M124 238L143 229M126 272L149 259',
+      'M119 234L108 247M121 238L118 250M84 230L94 238M131 229L135 236',
+    ])
+  return { rear, front }
+}
+
+function conversation(f, mine, pose) {
+  const watching = { voice: 'still', tilt: 1 }
+  switch (pose) {
+    case 'ask':
+      return mine ? { voice: pose, tilt: -3, front: opening(f) } : watching
+    case 'quote':
+      return mine ? { voice: pose, tilt: 13, ...quotation(f) } : { ...watching, tilt: 3 }
+    case 'tell':
+      return mine ? watching : { voice: pose, tilt: 1, ...telling(f) }
+    case 'pass':
+      return mine ? watching : { voice: pose, tilt: -5, front: declineTopic(f) }
+    case 'quiet':
+      return { voice: 'still', tilt: 0 }
+  }
+}
+
 function figure(look, mine, pose, p, c) {
   const side = mine ? 'myself' : 'other'
   const f = fabric(look, side, p, c)
+  const part = conversation(f, mine, pose)
   const nod = !mine && pose === 'nod'
   const decline = mine && pose === 'decline'
   const wave = mine && pose === 'bye'
   const holder = mine ? pose === 'take' : pose === 'decline' || pose === 'offer'
   const gift = holder ? carry(f, p, pose === 'offer', mine) : null
+  const down = pose === 'take' || part?.voice === 'quote' ? pose : null
   const tilt = nod ? 21 : decline ? 11 : pose === 'take' ? 10 : wave ? -4 : mine ? -1 : 1
-  const head = `rotate(${tilt} 116 165)`
-  const front = gift?.front ?? (decline ? thanks(f) : wave ? farewell(f) : lowered(f, false))
+  const head = `rotate(${part?.tilt ?? tilt} 116 165)`
+  const front = part?.front ?? gift?.front ?? (decline ? thanks(f) : wave ? farewell(f) : lowered(f, false))
   const body =
     group(head, hairBack(f)) +
-    (gift?.rear ?? lowered(f, true)) +
+    (part?.rear ?? gift?.rear ?? lowered(f, true)) +
     coat(f) +
-    group(head, portrait(f, nod, pose === 'take')) +
+    group(head, portrait(f, nod, down, part?.voice)) +
     front
   return layer(side, mine ? group('translate(500 0) scale(-1 1)', body) : body)
 }
@@ -909,6 +1094,11 @@ const captions = {
   take: '右边的我双手接过回礼',
   decline: '右边的我抚胸道谢，回礼留在对方手里',
   bye: '右边的我向另一个我挥手道别',
+  ask: '右边的我摊开手，提起那件作品',
+  quote: '右边的我低头念出手里的摘句',
+  tell: '左边的另一个我抬起手，讲起这件作品',
+  pass: '左边的另一个我轻轻竖起手掌，婉拒这个话题',
+  quiet: '两人垂下手相望，另一个我没有接话',
 }
 const hex = (v) => typeof v === 'string' && /^#[a-f\d]{6}$/i.test(v)
 function hasLook(look) {

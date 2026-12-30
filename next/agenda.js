@@ -17,7 +17,7 @@ const key = (a) => [a.status, a.target, reference(a)].join(':')
 const pick = (id, list, value) =>
   `<select id="${id}">${list.map((x) => `<option ${x === value ? 'selected' : ''}>${e(x)}</option>`).join('')}</select>`
 
-export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person }) {
+export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person, talk }) {
   const me = w.me
   const name = (id) => who(w, id)?.name ?? ''
   const cards = () => myCalendar(w)
@@ -219,6 +219,7 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
   function printVisit(group) {
     if (!group) return ''
     const frame =
+      group.frames.find((f) => f.kind === 'conversation' && f.actor !== -1) ??
       group.frames.find((f) => ['take', 'decline'].includes(f.meetingPose)) ??
       group.frames.find((f) => f.meetingPose === 'offer') ??
       group.frames[0]
@@ -230,6 +231,8 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
     const target = name(id)
     const key = [id, visit.id].join(':')
     const { offer } = visit
+    const page = past().find((g) => g.id === visit.id)
+    const heard = page?.frames.find((f) => f.actor === id && f.kind === 'conversation')
     const pending = offer && !offer.result
     const giftKey = pending ? key + ':' + offer.item : ''
     const full = me.bag.length >= 32
@@ -252,9 +255,9 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
     return `<article class="appointment date-slip current-paper" data-visit="${key}">
       <header>${ic('sun', 18)}<b>见到了${e(target)}</b></header>
       <small>${route(visit)}　·　可以留到 ${day(visit.until).time}</small>
-      ${printVisit(past().find((g) => g.id === visit.id))}
+      ${printVisit(page)}
       ${topic(visit)}
-      <p>${e(target)}朝我点了点头。</p>${gift}
+      <p>${e(heard?.detail ?? target + '朝我点了点头。')}</p>${talk.entrance(id)}${gift}
       <div class="inline">
         ${link('myMeetingFilm', '看这一面', 'play', visit.id)}
         ${link('goodbye', pending ? '挥手道别，留下礼物' : '挥手道别', 'right', key)}
@@ -309,8 +312,6 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
     const list = groups
       .map((group) => {
         const { id, owner, at, place, island, frames } = group
-        const gifts = frames.find((f) => f.meetingPose === 'offer')
-        const result = frames.find((f) => ['take', 'decline'].includes(f.meetingPose))
         const notes = []
         let card = lookup.get(frames[0].cause)
         while (
@@ -326,9 +327,8 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
         return `<article class="appointment date-slip" data-memory="${id}">
         <small>${stamp(at)}　·　${e(island)} · ${e(place)}</small>
         ${group === focus ? printVisit(group) : ''}
-        <b>${e(name(owner))}</b><p>${e(frames[0].detail)}</p>
-        ${gifts ? `<p>${e(gifts.detail)}</p>` : ''}
-        ${result ? `<p>${e(result.detail)}</p>` : ''}
+        <b>${e(name(owner))}${frames[0].kind === 'conversation' ? ' · 又遇见了' : ''}</b>
+        ${frames.map((frame) => `<p>${e(frame.detail)}</p>`).join('')}
         ${notes.length ? `<details class="meeting-letters"><summary>翻看当时的约纸</summary>${notes.join('')}</details>` : ''}
         ${link('myMeetingFilm', frames.length > 1 ? '看这 ' + frames.length + ' 幕' : '看这一面', 'play', id)}
       </article>`
@@ -336,7 +336,7 @@ export function createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, per
       .join('')
     dialog(
       '见面的日子',
-      '<p class="quiet">收着和每个人初次赴约及最近几次见面的片段。</p>' + list,
+      '<p class="quiet">赴约和偶遇时重提的旧话，各留第一回和最近三回。</p>' + list,
       link('diary', '我的手记', 'left'),
       'agenda-room',
     )

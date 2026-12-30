@@ -6,6 +6,11 @@ const gestures = {
   take: ['item', '收下回礼', true],
   decline: ['item', '谢过心意', true],
   bye: ['meeting', '挥手道别', true],
+  ask: ['conversation', '提起那件作品', true],
+  quote: ['conversation', '念出摘句', true],
+  tell: ['conversation', '讲起这件作品', false],
+  pass: ['conversation', '婉拒这个话题', false],
+  quiet: ['conversation', '没有接话', false],
 }
 
 export function meetAction({ actor, kind, verb, meetingPose: key } = {}) {
@@ -31,8 +36,11 @@ export function meetingPose(event) {
     (actor === -1) === (target === -1) ||
     !Number.isSafeInteger(visit) ||
     visit < 1 ||
+    !Number.isSafeInteger(event.id) ||
     visit > event.id ||
-    (event.meetingPose === 'nod') !== (visit === event.id) ||
+    (event.meetingPose === 'nod'
+      ? visit !== event.id
+      : visit === event.id && !(kind === 'conversation' && actor === -1)) ||
     !shot ||
     !Array.isArray(shot.people) ||
     shot.people.length !== 2 ||
@@ -64,16 +72,30 @@ export function meetingPages(events) {
   for (const frames of groups.values()) {
     frames.sort((a, b) => a.id - b.id)
     const first = frames[0]
-    if (first.meetingPose !== 'nod') continue
-    const owner = first.actor
+    const chance = first.kind === 'conversation' && first.actor === -1 && first.id === first.appointment
+    if (!chance && first.meetingPose !== 'nod') continue
+    const owner = chance ? first.target : first.actor
     const same = (f) => f.shot.people.includes(owner) && f.island === first.island && f.place === first.place
+    const valid = frames.filter(same)
+    const sent = valid.find((f) => f.kind === 'conversation' && f.actor === -1)
+    const reply =
+      sent &&
+      valid.find(
+        (f) =>
+          f.kind === 'conversation' &&
+          f.actor === owner &&
+          f.cause === sent.id &&
+          f.id > sent.id &&
+          f.at === sent.at,
+      )
+    if (chance && !reply) continue
     pages.push({
       id: first.id,
       owner,
       at: first.at,
       place: first.place,
       island: first.island,
-      frames: frames.filter(same),
+      frames: valid.filter((f) => (f.kind === 'conversation' ? f === sent || f === reply : !chance)),
     })
   }
   return pages.sort((a, b) => b.id - a.id)

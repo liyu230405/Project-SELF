@@ -1,4 +1,6 @@
 import { captureFilmMark } from './film-marks.js'
+import { keepsPaper, rememberStep, trimPapers } from './work-memory.js'
+import { TALK, since } from './editions.js'
 
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
@@ -116,8 +118,8 @@ function retainBreak(w, old) {
 // At most three pieces of paper lead to a nod (proposal, signature and
 // arrival). Don't chase an earlier relationship, a separate invitation,
 // a private thought or a free-form letter through the cause chain.
-export function keepAppointment(w, owner, nod) {
-  const books = w.meetingArchive ??= {}
+export function keepAppointment(w, owner, nod, chance = false) {
+  const books = chance ? (w.greetingArchive ??= {}) : (w.meetingArchive ??= {})
   const pages = books[owner] ??= []
   const receipts = []
   let id = nod.cause
@@ -130,6 +132,7 @@ export function keepAppointment(w, owner, nod) {
   }
   pages.push({ visit:nod.id, receipts, kept:[] })
   if (pages.length > 4) pages.splice(1,1)
+  trimPapers(w)
 }
 
 // The page takes custody of an event only when it actually falls out of
@@ -137,7 +140,13 @@ export function keepAppointment(w, owner, nod) {
 function retainMeeting(w, old) {
   if (!old || !(old.meetingPose || old.kind === 'meeting')) return
   const owner = old.actor === -1 ? old.target : old.actor
-  const page = w.meetingArchive?.[owner]?.find(g => g.visit === old.appointment || g.receipts.includes(old.id))
+  if (old.actor === owner && old.target === -1 && old.kind === 'meeting' &&
+      !old.meetingPose && since(w, TALK) && keepsPaper(w, owner, old.id)) {
+    ;(w.talkPapers ??= []).push(old)
+    return
+  }
+  const matches = g => g.visit === old.appointment || g.receipts.includes(old.id)
+  const page = w.meetingArchive?.[owner]?.find(matches) ?? w.greetingArchive?.[owner]?.find(matches)
   if (page) page.kept.push(old)
 }
 
@@ -145,7 +154,8 @@ function archivePools(w) {
   const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
   return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
     w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
-    ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept)]
+    ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept),
+    ...Object.values(w.greetingArchive ?? {}).flat().map(g => g.kept), w.talkPapers ?? []]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -164,7 +174,10 @@ export function record(w, actor, kind, verb, detail, options = {}) {
   if (options.item != null) event.item = options.item
   if (options.milestone) event.milestone = true
   if (options.reason) event.reason = options.reason
-  if (options.thread) event.thread = { ...options.thread }
+  if (options.thread) {
+    event.thread = { ...options.thread }
+    rememberStep(w,event)
+  }
   w.events.unshift(event)
   if (w.events.length > 1400) {
     captureFilmMark(w)

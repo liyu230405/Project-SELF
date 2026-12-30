@@ -1231,6 +1231,133 @@ def arrange_visit(game):
     check(log[:-1] == settled and log[-1]["action"]["type"] == "goodbye", "Replaying a meeting changed it")
 
 
+def come_to_library(game):
+    p, click = game.page, game.click
+    start = introduction_fixture(game, 38, 4743)
+    click("contacts")
+    expect(game.modal.locator(".date-subject")).to_contain_text("潮水退去之后")
+    game.modal.locator('[data-a="accept"][data-v^="pending:1:"]').click()
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 6390 * 60)
+    click("resume")
+    click("contacts")
+    click("toDate")
+    expect(game.modal).to_contain_text("和小屿见面", timeout=20000)
+    click("seeVisit")
+    expect(game.modal.locator(".current-paper")).to_contain_text("点了点头")
+    return start
+
+
+def talking_in_person(game):
+    p, click = game.page, game.click
+    start = come_to_library(game)
+    before = game.records()[0]["log"]
+    # A 3D walk crosses the pier boundary before the library. The paper
+    # map travels directly. Neither route may create a speech or a reply.
+    walked = ["stepAway"] if p.locator("#isle canvas").count() else []
+    check([e["action"]["type"] for e in before[start:]] == ["accept", "travel", *walked, "travel"],
+          "Meeting committed a choice on arrival")
+    click("talkSheet")
+    expect(game.modal.locator('[data-a="talkPreview"]')).to_have_count(3)
+    expect(game.modal).not_to_contain_text("删掉")
+    game.modal.locator('[data-a="talkPreview"][data-v*=":imagine:"]').press("Enter")
+    expect(game.modal).to_contain_text("脚印")
+    click("person")
+    click("talkSheet")
+    game.modal.locator('[data-a="talkPreview"][data-v*=":differ:"]').click()
+    expect(game.modal).to_contain_text("水退后")
+    click("talkSheet")
+    click("talkPreview")
+    expect(game.modal).to_contain_text("哪一步你印象最深")
+    check(game.records()[0]["log"] == before, "Preparing a sentence spoke it out loud")
+    p.set_viewport_size({"width": 568, "height": 320})
+    game.modal.locator('[data-a="speak"]').press("Enter")
+    expect(game.modal).to_contain_text("删掉三行多余的解释")
+    p.set_viewport_size({"width": 320, "height": 568})
+    expect(game.modal.locator('.meet-art[data-pose="tell"]')).to_be_visible()
+    answer = game.records()[0]["log"][-1]["action"]
+    check(answer["type"] == "speak" and answer["target"] == 1 and answer["paper"] == 150 and
+          answer["voice"] == "ask" and answer["clip"] == answer["page"] == 0, "Wrong words")
+    click("person")
+    expect(game.modal.locator(".current-paper")).to_contain_text("删掉三行多余的解释")
+    expect(game.modal.locator('[data-a="talkSheet"]')).to_have_count(0)
+    click("goodbye")
+    p.reload()
+    click("resume")
+    click("diary")
+    click("meetings")
+    click("myMeetingFilm")
+    expect(p.locator("#cinema")).to_contain_text("1 / 4")
+    shown_gesture(p, "nod")
+    for pose, words in [("ask", "哪一步你印象最深"), ("tell", "三行多余的解释"), ("bye", "挥手道别")]:
+        click("newer")
+        expect(p.locator("#cinema")).to_contain_text(words)
+        shown_gesture(p, pose)
+    click("backToMeet")
+    expect(game.modal.locator('[data-a="myMeetingFilm"]')).to_be_focused()
+    check([e["action"]["type"] for e in game.records()[0]["log"][len(before):]] == ["speak", "goodbye"],
+          "Loading or replaying the talk changed the conversation")
+
+
+def meeting_again(game, expired=False):
+    p, click = game.page, game.click
+    start = introduction_fixture(game, 38, 135990)
+    click("cross")
+    click("sail", 2)
+    click("here")
+    click("pages")
+    game.modal.locator('[data-a="readPage"]').filter(has_text="《潮水退去之后》").click()
+    click("clipPlan")
+    click("copyLine")
+    click("close")
+    click("places")
+    click("go", "图书馆")
+    click("person", 1)
+    expect(game.modal.locator('[data-a="talkSheet"]')).to_have_count(0)
+    click("hello", 1)
+    click("talkSheet")
+    expect(game.modal).to_contain_text("从前的约纸")
+    expect(game.modal.locator('[data-a="talkPreview"]')).to_have_count(5)
+    game.modal.locator('[data-a="talkPreview"][data-v*=":contrast:"]').click()
+    expect(game.modal).to_contain_text("水退后")
+    click("talkSheet")
+    click("talkPreview")
+    expect(game.modal).to_contain_text("同一扇门前")
+    expect(game.modal).not_to_contain_text("删去过渡")
+    before = game.records()[0]["log"]
+    actions = [e["action"] for e in before[start:]]
+    walked = ["stepAway"] if p.locator("#isle canvas").count() else []
+    check([a["type"] for a in actions] == ["travel", "readPage", "copyLine", *walked, "travel", "greet"],
+          "Handled the old unsigned invitation as a signature")
+    if expired:
+        game.modal.locator('[data-a="speak"]').focus()
+        p.clock.set_fixed_time(EPOCH + 135995 * 60)
+        expect(game.modal).to_contain_text("我还没有开口", timeout=10000)
+        expect(game.modal.locator('[data-a="speak"]')).to_have_count(0)
+        expect(game.modal.locator(".talk-fold")).to_be_focused()
+        p.keyboard.press("Enter")
+        check(game.records()[0]["log"] == before, "Pressed a stale draft")
+        return
+    click("speak")
+    expect(game.modal).to_contain_text("删去过渡")
+    click("myMeetingFilm")
+    expect(p.locator("#cinema")).to_contain_text("1 / 2")
+    expect(p.locator("#cinema")).to_contain_text("同一扇门前")
+    shown_gesture(p, "quote")
+    click("newer")
+    shown_gesture(p, "tell")
+    click("backToMeet")
+    expect(game.modal).to_contain_text("又遇见了")
+    game.modal.locator(".meeting-letters summary").click()
+    expect(game.modal.locator(".meeting-letters")).to_contain_text("第 4 天")
+    actual = game.records()[0]["log"]
+    answer = actual[-1]["action"]
+    check(actual[:-1] == before and answer["type"] == "speak" and answer["paper"] == 150 and
+          answer["voice"] == "quote" and answer["page"] == actions[2]["page"] == 1310 and answer["clip"] > 0,
+          "Quote, page, or target changed after viewing the meeting")
+
+
 def exchange_gift(game):
     p, click = game.page, game.click
     blank_fixture(game, 1, startMinute=600, interests=[], overrides={"social": 85, "empathy": 65, "autonomy": 15})
@@ -1320,6 +1447,15 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 568) as game:
+                        talking_in_person(game)
+                        print("✓ first work visit, unspoken drafts, spoken choice, goodbye, original words on reload")
+                    with isolated(browser, 320, 568) as game:
+                        meeting_again(game)
+                        print("✓ a real second meeting ninety days later, quote from the original and diary")
+                    with isolated(browser, 360, 740) as game:
+                        meeting_again(game, expired=True)
+                        print("✓ unsent words at the exact end of an impromptu conversation")
                     with isolated(browser, 320, 600) as game:
                         clipping_returns(game)
                         print("✓ first letter after 183 days, travel to original page, preview, change and put back a line")

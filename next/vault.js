@@ -3,6 +3,7 @@ import { INTENTS } from './letters.js'
 import { validContact } from './correspondence.js'
 import { MEETING_ACTIONS, validMeeting } from './reunion.js'
 import { CLIPPING_ACTIONS, validClipping } from './bulletin.js'
+import { validSpeech } from './conversation.js'
 import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
@@ -111,6 +112,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (a?.type === 'speak') {
+    requireThat(validSpeech(a) && a.target < count, '这句当面说的话没有对应的约纸或见面记录。')
+    return
+  }
   if (CLIPPING_ACTIONS.includes(a?.type)) {
     requireThat(validClipping(a) && a.target < count, '请核对留言册的页码和摘句。')
     return

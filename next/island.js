@@ -1,6 +1,7 @@
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
 import { createNotebook } from './notebook.js'
+import { createTalkSheet } from './talk-sheet.js'
 import { createSillRoom } from './sill-room.js'
 import { isPot } from './sill.js'
 import { createFairDesk } from './fair-desk.js'
@@ -146,6 +147,7 @@ export function openIsland(app, record, w, api) {
       windows.update()
       desk.update()
       agenda.update()
+      talk.update()
       refreshPresence()
       if ($('#first-steps [data-return]')) startHint(true)
     }
@@ -414,7 +416,7 @@ export function openIsland(app, record, w, api) {
     tick()
     lastMark = w.seq
     updateHUD()
-    const all = visibleEvents(w).filter((ev) => ['message', 'meeting'].includes(ev.kind))
+    const all = visibleEvents(w).filter((ev) => ['message', 'meeting', 'conversation'].includes(ev.kind))
     dialog(
       '来往',
       agenda.calendar() +
@@ -474,6 +476,7 @@ export function openIsland(app, record, w, api) {
     if (!p && !near) return contacts()
     const first = me.relationships[id]?.firstMet
     const paper = agenda.currentPaper(id)
+    const fresh = !paper && near && talk.entrance(id)
     const card = agenda.first(id)
     const choosing = card?.overlap && near && w.min >= card.at
     const busy = near && (near.talkingUntil || near.withFriendUntil > w.min)
@@ -483,7 +486,7 @@ export function openIsland(app, record, w, api) {
           .filter(
             (x) =>
               x.participants.includes(id) &&
-              ['message', 'meeting', 'discovery', 'social', 'item'].includes(x.kind),
+              ['message', 'meeting', 'discovery', 'social', 'item', 'conversation'].includes(x.kind),
           )
           .slice(0, 24)
       : []
@@ -492,7 +495,7 @@ export function openIsland(app, record, w, api) {
       `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
       <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
-      ${paper || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
+      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
       ${
         p
           ? agenda.personal(id) +
@@ -582,8 +585,9 @@ export function openIsland(app, record, w, api) {
   const album = createFairAlbum(w)
   const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
   const notebook = createNotebook(w, { tick, applyNow, atSite, stamp, changeSite })
+  const talk = createTalkSheet(w, { tick, applyNow, atSite, stamp })
   const address = createAddressBook(w, { tick, applyNow, stamp, person })
-  const agenda = createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person })
+  const agenda = createAgenda(w, { tick, applyNow, atSite, stamp, changeSite, person, talk })
   const office = createPostOffice(w, record, {
     perform,
     stamp,
@@ -684,6 +688,7 @@ export function openIsland(app, record, w, api) {
       playback ||
       rests.command(a, v) ||
       agenda.command(a, v) ||
+      talk.command(a, v) ||
       notebook.command(a, v) ||
       address.command(a, v) ||
       office.command(a, v) ||
@@ -775,8 +780,8 @@ export function openIsland(app, record, w, api) {
         if (result.ok)
           dialog(
             audience(id),
-            `<p>${e(result.message)}</p>`,
-            btn('close', '先离开', '', 'subtle') +
+            `<p>${e(result.message)}</p>${talk.entrance(id)}`,
+            btn('close', '先到这里', '', 'subtle') +
               (me.known.includes(id) ? btn('person', '查看来往', 'mail', 'primary', id) : ''),
           )
         break

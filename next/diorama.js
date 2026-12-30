@@ -196,6 +196,7 @@ export function createDiorama(container, opts = {}) {
   }
   const observer = new ResizeObserver(resize)
   observer.observe(container)
+  listen(canvas, 'webglcontextrestored', resize)
   resize()
 
   function tag(key, text, callback, person = false) {
@@ -697,10 +698,14 @@ export function createDiorama(container, opts = {}) {
     const cinema = container.parentElement?.querySelector('#cinema')
     const header = cinema?.querySelector('.cinema-head')
     const top = header ? header.offsetTop + header.offsetHeight : 0
-    const bottom = cinema?.querySelector('.subtitle')?.offsetTop || height
+    const sub = cinema?.querySelector('.subtitle')
+    const beside =
+      layout === meetingLayout && sub && getComputedStyle(sub).getPropertyValue('--beside').trim() === '1'
+    const bottom = beside ? height : sub?.offsetTop || height
+    const roomAspect = beside ? Math.max(1, sub.offsetLeft - 12) / height : aspect
     const room = Math.max(height * 0.31, bottom - top - 12)
     const span = layout
-      ? Math.max(2.1, layout.width / aspect, (layout.height * height) / room)
+      ? Math.max(2.1, layout.width / roomAspect, (layout.height * height) / room)
       : fair
         ? Math.max(2.08, 1.41 / aspect, (1.6 * height) / room)
         : Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
@@ -708,7 +713,8 @@ export function createDiorama(container, opts = {}) {
     const y =
       (layout?.y ?? (fair ? 0.93 : -0.025)) +
       ((top + bottom - height) * span) / (2 * height * Math.cos(elevation))
-    return { span, elevation, y }
+    const x = beside ? ((width - sub.offsetLeft) * span) / (2 * height) : 0
+    return { span, elevation, x, y }
   }
 
   function positionCamera(dt) {
@@ -723,7 +729,10 @@ export function createDiorama(container, opts = {}) {
     const meeting = shot?.action === 'meet'
     const layout = meeting ? meetingLayout : seat
     const close = tending || fair || !!layout
-    if (close && !windowFrame) windowFrame = frameWindow(aspect, fair, layout)
+    if (close && !windowFrame) {
+      windowFrame = frameWindow(aspect, fair, layout)
+      if (meeting) snap = true
+    }
     const posting = byBoard(shot?.action)
     const follow = 1 - Math.exp(-dt * 10)
     azimuth += (wantedAngle - azimuth) * follow
@@ -760,8 +769,13 @@ export function createDiorama(container, opts = {}) {
       const site = placeAt(state.place)
       const [x, z] = meeting ? meetingCenter(site) : site.door
       if (sleeping) destination.set(site.x, floorY(site.x, site.z) + 1.12, site.z + 0.3)
-      else if (meeting) destination.set(x, floorY(x, z) + windowFrame.y, z)
-      else if (posting) {
+      else if (meeting) {
+        destination.set(
+          x + Math.cos(azimuth) * windowFrame.x,
+          floorY(x, z) + windowFrame.y,
+          z - Math.sin(azimuth) * windowFrame.x,
+        )
+      } else if (posting) {
         const anchor = island.post.frame.position
         destination.set(anchor.x + 0.374, 1.224, anchor.z + 0.102)
       } else if ((waking || close || shot.action === 'walk') && actors.size) {
@@ -917,6 +931,9 @@ export function createDiorama(container, opts = {}) {
     if (closed) return
     frame = requestAnimationFrame(tick)
     if (!state || !width || !height || document.hidden) return
+    // A reduced-motion meeting freezes the light, sea and actors. Reuse
+    // that exposure until a new shot, resize, context restore or motion change.
+    if (windowFrame?.held && motion.matches) return
     const frameDelay = state.mode === 'intro' ? 50 : state.mode === 'play' && state.paused ? 500 : 16
     if (stamp && now - stamp < frameDelay) return
     if (software) {
@@ -949,6 +966,7 @@ export function createDiorama(container, opts = {}) {
     positionCamera(dt)
     positionLabels()
     renderer.render(scene, camera)
+    if (shot?.meetingPose && windowFrame) windowFrame.held = motion.matches
   }
 
   function pick(event) {

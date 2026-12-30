@@ -36,6 +36,9 @@ export function validMeeting(a) {
 
 export function beginVisit(w, p, date, event) {
   const rel = w.me.relationships[p.id]
+  // A new meeting ends an impromptu exchange, even at the very same
+  // table. Saying goodbye cannot restore a draft addressed a minute ago.
+  delete w.me.hello
   event.meetingPose = 'nod'
   event.appointment = event.id
   keepAppointment(w, p.id, event)

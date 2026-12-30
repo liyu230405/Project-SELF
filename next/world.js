@@ -12,7 +12,8 @@ import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, currentEdition, since, useEdition } from './editions.js'
+import { heardHello, sayIt } from './conversation.js'
 import {
   AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
 } from './afterwork.js'
@@ -135,6 +136,7 @@ function introduction(w, p, viaCard) {
   b.lastHello = w.min
   b.meetings++
   affect(w, p, -1, e, increase)
+  heardHello(w,p,e,!reserved)
   if (reserved) releaseForRest(w,p,b.aloneUntil)
   return respond(detail, reserved ? 'declined' : 'accepted')
 }
@@ -149,6 +151,7 @@ export function validStep({ x, z }) {
 function stepAway(w, a) {
   if (!validStep(a) || w.me.away) return reject('已经离开了原来的位置。')
   if (since(w,MEETING)) leaveVisits(w)
+  if (since(w,TALK)) delete w.me.hello
   w.me.away = { x: a.x, z: a.z }
   w.me.activity = '散步'
   return respond('')
@@ -162,6 +165,7 @@ function travel(w, a) {
   const sailing = w.me.island !== island
   if (!sailing && place === w.me.place && !w.me.away) return reject('已经在这里了。')
   if (since(w,MEETING)) leaveVisits(w)
+  if (since(w,TALK)) delete w.me.hello
   delete w.me.away
   const from = w.me.island
   w.me.island = island
@@ -362,6 +366,7 @@ function write(w, p, a) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (!since(w, BREAK)) return perform(w, a)
+  if (since(w,TALK) && a.type==='speak') return sayIt(w,a)
   if (since(w,NOTES) && CLIPPING_ACTIONS.includes(a.type)) return clippingAction(w,a)
   if (since(w,MEETING) && MEETING_ACTIONS.includes(a.type))
     return a.type === 'joinVisit' ? joinVisit(w,a) : meetingAction(w,a)
