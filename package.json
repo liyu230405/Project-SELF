@@ -8,7 +8,10 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.test.mjs",
-    "dev": "node tools/server.mjs"
+    "dev": "node tools/server.mjs",
+    "build:next": "node tools/next.mjs",
+    "dev:next": "node tools/next.mjs --serve",
+    "test:next": "node --test tests/next-*.test.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

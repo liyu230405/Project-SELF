@@ -1,0 +1,320 @@
+"""Exercise only built games, synthetic data, fresh browser profiles, no live network.
+
+Run npm run build && npm run build:next, then python3 tools/checkpoint-smoke.py.
+Requires Python Playwright and either its Chromium or CHROMIUM=/path/to/chromium.
+"""
+import json
+import os
+import shutil
+from contextlib import contextmanager
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = "http://127.0.0.1:4730/"
+NEXT = SITE + "CHECKPOINT.html"
+ALPHA = SITE + "SELF.html"
+SLOT = "self.checkpoint.v1.voyage."
+DRAFT = "self.checkpoint.v1.draft"
+LEGACY = "self.archipelago.v4.1.local"
+EPOCH = 1798617600  # A fixed wall clock. Time in the game should start on the chosen date.
+
+
+def check(value, message):
+    if not value:
+        raise AssertionError(message)
+
+
+class Game:
+    def __init__(self, page):
+        self.page = page
+        self.modal = page.locator("dialog[open]")
+
+    def click(self, action, value=None):
+        container = self.modal if self.modal.count() else self.page
+        selector = f'[data-a="{action}"]'
+        if value is not None:
+            selector += f'[data-v="{value}"]'
+        container.locator(selector).first.click()
+
+    def field(self, key):
+        return self.page.locator(f'[data-field="{key}"]')
+
+    def raw(self, key):
+        return self.page.evaluate("k => localStorage.getItem(k)", key)
+
+    def set_raw(self, key, value):
+        self.page.evaluate("([k,v]) => localStorage.setItem(k,v)", [key, value])
+
+    def records(self):
+        return self.page.evaluate("""prefix => Object.keys(localStorage)
+            .filter(k => k.startsWith(prefix)).map(k => JSON.parse(localStorage.getItem(k)))""", SLOT)
+
+    def backup(self, action):
+        self.click(action)
+        with self.page.expect_download() as pending:
+            self.click("confirm")
+        return pending.value.path().read_text(encoding="utf-8")
+
+
+@contextmanager
+def isolated(browser, width=1190, height=768):
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, timezone_id="Asia/Shanghai", locale="zh-CN",
+        service_workers="block",
+    )
+    page = context.new_page()
+    errors, requests = [], []
+    page.set_default_timeout(15000)
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    # Keep request interception at the browser boundary. Never serve arbitrary paths.
+    def serve(route):
+        if route.request.url == SITE:
+            return route.fulfill(body="<!doctype html><title>Idle</title>", content_type="text/html")
+        if route.request.url not in (NEXT, ALPHA):
+            requests.append(route.request.url[:120])
+            return route.abort()
+        route.fulfill(path=ROOT / "dist" / route.request.url.split("/")[-1], content_type="text/html; charset=utf-8")
+    context.route("**/*", serve)
+    page.clock.set_fixed_time(EPOCH)
+    page.goto(NEXT)
+    try:
+        yield Game(page)
+        check(not errors, f"Uncaught exceptions {errors}")
+        check(not requests, f"Unexpected requests {requests}")
+    finally:
+        context.close()
+
+
+def custom(game):
+    p, click = game.page, game.click
+    game.set_raw(LEGACY, "alpha2-isolated")
+    click("new")
+    game.field("name").fill("江<&>棠")
+    game.field("date").fill("2023-01-03")
+    game.field("startMinute").fill("08:20")
+    click("style", 4)
+    click("forward")
+    click("interests", "种植")
+    click("values", "创造")
+    click("addMemory")
+    game.field("memories.0.title").fill("旧篱笆")
+    game.field("memories.0.meaning").fill("私人句子 / 苔痕")
+    game.field("memories.0.axis").select_option("social")
+    game.field("memories.0.shift").press("End")
+    click("forward")
+    click("skipQ")
+    p.keyboard.press("1")
+    p.wait_for_timeout(180)
+    click("exitDraft")
+    click("sample")
+    click("confirm")
+    expect(p.locator("#game-day")).to_contain_text("08:20")
+    click("gameMenu")
+    click("leave")
+    check(len(json.loads(game.raw(DRAFT))["data"]["answers"]) == 1, "Sample game changed the draft")
+    click("draft")
+    expect(game.field("name")).to_have_value("江<&>棠")
+    click("chapter", 2)
+    click("jumpQ", 0)
+    # Every key must reach a new situation. Blind probes never go in the 56 answers.
+    for i in range(64):
+        p.keyboard.press(str(1 + i % 2))
+        p.wait_for_timeout(178)
+    expect(p.locator(".type-strip")).to_contain_text("56 / 56")
+    axes = p.locator('[data-axis="social"]')
+    axes.locator("summary").click()
+    game.field("overrides.social").press("End")
+    expect(game.field("overrides.social")).to_have_value("100")
+    click("forward")
+    click("count", 8)
+    click("custom")
+    game.field("branches.1.island").fill("南栖")
+    click("forward")
+    expect(p.locator("#notice")).to_contain_text("不同的名字")
+    game.field("branches.1.island").fill("篱下")
+    click("forward")
+    expect(game.modal.locator(".launch-list li")).to_have_count(8)
+    expect(game.modal.locator(".launch-list")).to_contain_text("工坊留有待修的小船")
+    click("confirm")
+    expect(p.locator("#game-day")).to_contain_text("1月3日")
+    check(game.raw(DRAFT) is None, "Departed draft was not cleared")
+    record = next(r for r in game.records() if r["draft"]["name"] == "江<&>棠")
+    draft = record["draft"]
+    check(len(draft["answers"]) == 56 and len(draft["probes"]) == 8, "Missing choices")
+    check(draft["memories"][0]["shift"] == 15 and draft["overrides"]["social"] == 100, "Calibration lost")
+    click("cinema")
+    expect(game.modal.locator('[data-a="showFilm"]')).to_have_count(8)
+    click("showFilm", 1)
+    expect(p.locator("#cinema")).not_to_contain_text("苔痕")
+    p.keyboard.press("m")
+    p.keyboard.press("f")
+    expect(game.modal).to_have_count(0)
+    click("returnHere")
+    click("contacts")
+    expect(game.modal).to_contain_text("没有通信地址")
+    click("close")
+    click("gameMenu")
+    first_save = game.backup("backup")
+    check(json.loads(first_save)["log"] == [], "Watching or reading changed the simulation")
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 8 * 3600)
+    p.locator("#import").set_input_files({
+        "name": "test.json", "mimeType": "application/json", "buffer": first_save.encode("utf-8")
+    })
+    click("confirm")
+    expect(p.locator("#game-day")).to_contain_text("16:20")
+    expect(p.locator("#first-steps")).to_contain_text("8 小时")
+    records = game.records()
+    check(len(records) == 3 and len({r["id"] for r in records}) == 3, "Import replaced an old slot")
+    check(sorted(r["min"] for r in records) == [0, 0, 480], "Bad offline elapsed time")
+    check(game.raw(LEGACY) == "alpha2-isolated", "Legacy save was touched")
+
+
+def play(game, webgl):
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    if webgl:
+        expect(p.locator("#isle canvas")).to_be_visible()
+        p.keyboard.down("w")
+        p.wait_for_function("() => document.querySelector('#here').innerText.includes('散步中')", timeout=12000)
+        p.keyboard.up("w")
+        p.keyboard.press("f")
+        expect(game.modal.locator('[data-a="collect"]')).to_have_count(0)
+        click("close")
+        p.keyboard.press("p")
+        click("showFilm", 0)
+        p.keyboard.press("Escape")
+        expect(p.locator("#here")).to_contain_text("散步中")
+    else:
+        expect(p.locator(".paper-map")).to_be_visible()
+    p.keyboard.press("g")
+    click("go", "工坊")
+    expect(game.modal.locator("h2").first).to_contain_text("工坊", timeout=20000)
+    click("collect")
+    click("bag")
+    game.modal.locator('[data-a="item"]').filter(has_text="松木").click()
+    click("make")
+    click("bag")
+    expect(game.modal).to_contain_text("鲸尾书签")
+    click("close")
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("person", 0)
+    click("hello")
+    click("close")
+    click("contacts")
+    click("person", 0)
+    click("letter", 0)
+    p.fill("#letter", "想知道你今天过得怎么样。<b>晴</b>")
+    click("send")
+    click("contacts")
+    click("person", 0)
+    expect(game.modal).to_contain_text("<b>晴</b>")
+    click("close")
+    click("gameMenu")
+    click("leave")
+    p.reload()
+    click("resume")
+    expect(p.locator("#game-day")).to_contain_text("南栖")
+    click("diary")
+    expect(game.modal).to_contain_text("鲸尾书签")
+    check(game.records()[0]["log"][-1]["action"]["type"] == "write", "Last action lost")
+    if not webgl:
+        click("close")
+        click("contacts")
+        click("person", 0)
+        click("invite", 0)
+        expect(p.locator("#a-time")).to_have_value("15")
+        p.clock.set_fixed_time(EPOCH + 10 * 60)
+        click("offer", 0)
+        action = game.records()[0]["log"][-1]["action"]
+        check(action["type"] == "invite" and action["at"] == 15, "Invitation time shifted during composition")
+
+
+def cross_version(game):
+    p, click = game.page, game.click
+    click("new")
+    game.field("name").fill("白露")
+    click("exitDraft")
+    draft = game.raw(DRAFT)
+    p.goto(ALPHA)
+    p.get_by_text("先逛示例岛", exact=True).click()
+    expect(p.locator("body")).to_contain_text("示例")
+    # Alpha writes once more during pagehide. Measure from a neutral document
+    # after the outgoing page has finished, before Checkpoint has started.
+    p.goto(SITE)
+    old = game.raw("self.archipelago.v4.1.demo")
+    check(old and game.raw(DRAFT) == draft, "Opening Alpha 2 changed Checkpoint")
+    p.goto(NEXT)
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    check(game.raw("self.archipelago.v4.1.demo") == old, "Opening Checkpoint changed Alpha 2")
+    records = game.records()
+    p.goto(ALPHA)
+    p.get_by_text("继续试住", exact=True).click()
+    expect(p.locator("body")).to_contain_text("示例")
+    check(records == game.records() and draft == game.raw(DRAFT), "Reading Alpha changed the newer save")
+
+
+def recovery(game):
+    p, click = game.page, game.click
+    game.set_raw(DRAFT, "")
+    key = SLOT + "a" * 24
+    game.set_raw(key, "{broken")
+    p.reload()
+    click("library")
+    click("removeBad", "draft")
+    click("close")
+    check(game.raw(DRAFT) == "", "Cancelling recovery removed a draft")
+    click("library")
+    click("backupBad", "draft")
+    with p.expect_download() as pending:
+        click("confirm")
+    check(pending.value.path().read_bytes() == b"", "Recovery changed the original text")
+    click("library")
+    click("removeBad", "draft")
+    click("confirm")
+    check(game.raw(DRAFT) is None and game.raw(key) == "{broken", "Recovery touched another record")
+    click("new")
+    game.field("name").fill("能重新开始了")
+    click("exitDraft")
+    click("library")
+    click("removeBad", "a" * 24)
+    game.set_raw(key, "changed-in-another-window")
+    click("confirm")
+    check(game.raw(key) == "changed-in-another-window", "Concurrent repair overwritten")
+
+
+def run():
+    with sync_playwright() as pw:
+        executable = os.getenv("CHROMIUM") or shutil.which("chromium")
+        for webgl in (False, True):
+            args = ["--enable-unsafe-swiftshader"] if webgl else ["--disable-webgl"]
+            browser = pw.chromium.launch(executable_path=executable, args=args)
+            try:
+                if not webgl:
+                    with isolated(browser, 390, 844) as game:
+                        custom(game)
+                        print("✓ narrow screen, profile, sample, eight lives, observation, backup, import, clock")
+                    with isolated(browser) as game:
+                        recovery(game)
+                        print("✓ damaged draft and save recovery")
+                    with isolated(browser) as game:
+                        cross_version(game)
+                        print("✓ Alpha 2 and Checkpoint share a browser origin without sharing saves")
+                with isolated(browser) as game:
+                    play(game, webgl)
+                    print("✓ travel, craft, contacts, restore,", "WebGL" if webgl else "map fallback")
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    run()

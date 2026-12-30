@@ -1,0 +1,753 @@
+import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
+import { calendar, hm } from './origin.js'
+import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
+import { materialAt, practice } from './life.js'
+import { intervene, minutesAt } from './vault.js'
+import { createDiorama } from './diorama.js'
+import { makeMap, playState, watchState, reels, siteIcon, selfLook, localPeople } from './scenes.js'
+import { review } from './journal.js'
+
+const empty = (text) => `<p class="note">${e(text)}</p>`
+const tab = (a, label, icon, shortcut, v = '') =>
+  btn(a, label, icon, 'dock-tab', v, `title="${label}　${shortcut}"`)
+const select = (id, values, current) =>
+  `<select id="${id}">${values.map((name) => `<option ${current === name ? 'selected' : ''}>${e(name)}</option>`).join('')}</select>`
+const caption = {
+  码头: '小船系在栈桥旁。可以查阅留言册，也可以把船划去别的岛。',
+  住处: '推门回到自己的住处，翻翻一起出发的那份记忆。',
+  海边: '沿着潮线走，有时会捡到光滑的白贝壳。',
+  菜园: '一畦湿润的泥土，等一场新雨。',
+  图书馆: '空白的卡片，刚好可以记一点今天的事。',
+  工坊: '窗边的木屑还带着松香。',
+  电台: '有人路过电台，就可能听见你留在这里的话。',
+  面包店: '烤炉边备好了面粉，今天想试试什么？',
+  潮汐站: '展开记录纸，看看潮水从哪里来。',
+  灯塔: '窗外是整片海。转过身，可以把此刻留在相纸上。',
+}
+const FORMATTER = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+export function openIsland(app, record, w, api) {
+  const paper = $('#paper')
+  const me = w.me
+  const cp = w.checkpoint
+  let scene,
+    flat = false,
+    closed = false,
+    going = '',
+    walkingTo = null,
+    playback = null,
+    archiveTarget = -1
+  let pendingSave = false,
+    saveIssue = '',
+    lastMark = w.seq,
+    lastSaved = record.min,
+    gameClock,
+    refreshToken
+  app.innerHTML = `<section class="game" aria-label="群岛生活">
+    <div id="isle" class="game-scene"></div>
+    <div class="game-ui">
+      <header class="day-plaque" id="game-day"></header>
+      <nav class="island-tools">
+        ${tool('sound', '环境声', 'mute') + tool('viewMap', '地图视图', 'map') + tool('gameMenu', '手记与存档 (Esc)', 'menu')}
+      </nav>
+      <div id="scene-nav"></div>
+      <aside class="move-tools">
+        ${tool('rotate', '左转 (Q)', 'prev', '-1') + tool('rotate', '右转 (E)', 'next', '1') + tool('zoom', '拉近', 'plus', '1.24') + tool('zoom', '拉远', 'minus', '.8') + tool('recenter', '回到身边 (空格)', 'compass')}
+      </aside>
+      <div id="first-steps"></div>
+      <nav class="dock">
+        ${tab('places', '去哪里', 'pin', 'G') + tab('cross', '海图', 'boat', 'M') + tab('bag', '背包', 'bag', 'I') + tab('contacts', '来往', 'mail', 'L') + tab('diary', '手记', 'book', 'J')}
+        <i></i>${tab('cinema', '另一个我', 'film', 'P')}
+      </nav>
+      <div class="here" id="here"></div>
+    </div>
+    <div id="cinema"></div>
+  </section>`
+  const surface = $('#isle')
+  const game = $('.game')
+  const day = () => calendar(cp, w.min)
+  const stamp = (min) => {
+    const time = calendar(cp, min)
+    return `第 ${time.day} 天 · ${time.time}`
+  }
+  const audience = (id) => (me.known.includes(id) ? w.people[id].name : '陌生的自己')
+  const atSite = () => flat || scene?.getPosition()?.near === me.place
+  const here = () => (atSite() ? localPeople(w).filter((p) => p.place === me.place) : [])
+  function persist() {
+    try {
+      if (!api.commit()) throw Error('存储不可用')
+      pendingSave = false
+      saveIssue = ''
+      lastSaved = w.min
+      return true
+    } catch (err) {
+      saveIssue = err.name === 'QuotaExceededError' ? '空间已满，请导出备份。' : err.message
+      return false
+    }
+  }
+  function updateHUD() {
+    const t = day()
+    const weather = weatherAt(w, me.island)
+    $('#game-day').innerHTML = `<button data-a="diary" title="查看日期与手记">
+        ${ic(t.minute >= 360 && t.minute < 1080 ? 'sun' : 'moon', 26)}
+        <span><b>${e(me.island)}<time>${t.time}</time></b><small>${e(FORMATTER.format(Date.parse(t.date)))} · 第 ${t.day} 天 · ${weather}</small></span>
+      </button>`
+    const people = here()
+    $('#here').innerHTML = atSite()
+      ? `<button data-a="here">
+      ${ic(siteIcon(me.place), 24)}<span>${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
+      : `<button data-a="places">${ic('pin', 24)}<span>散步中<small>找个地方停下</small></span>${ic('next', 17)}</button>`
+    $('#scene-nav').innerHTML = saveIssue
+      ? btn('gameMenu', '未保存 · 请备份', 'info', 'danger')
+      : going
+        ? `<span class="route">前往 ${e(going)}…</span>`
+        : ''
+    $('.dock [data-a="contacts"]').classList.toggle(
+      'new',
+      me.appointments.some((a) => a.status === 'pending') ||
+        w.events.some((x) => x.id > lastMark && x.target === -1),
+    )
+  }
+  function updateScene() {
+    if (closed || !scene) return
+    scene.update(playback ? watchState(w, playback.current) : playState(w, paper.open))
+  }
+  function refresh() {
+    updateScene()
+    updateHUD()
+  }
+  function tick() {
+    const target = minutesAt(record)
+    if (closed || target <= w.min) return
+    const before = w.seq
+    advance(w, target - w.min)
+    pendingSave = true
+    if (w.min !== lastSaved && !saveIssue) persist()
+    if (!playback && w.seq > before && w.events.some((x) => x.id > before && x.target === -1))
+      notify('收到一条新消息，去「来往」看看。')
+    refresh()
+  }
+  function perform(action) {
+    tick()
+    const result = intervene(record, w, action)
+    if (result.ok) {
+      pendingSave = true
+      if (!saveIssue) persist()
+      $('#first-steps').replaceChildren()
+      refresh()
+    }
+    if (result.message) notify(result.message)
+    return result
+  }
+  const selected = (place) => {
+    going = place || ''
+    if (!place) walkingTo = null
+    updateHUD()
+  }
+  const arrive = (place, meta = {}) => {
+    if (closed || playback || paper.open) return
+    if (meta.manual && going && going !== place) return
+    going = ''
+    const focus = walkingTo
+    walkingTo = null
+    if (place === '住处' && me.island !== me.home) {
+      scene.focus(me.place, true)
+      updateHUD()
+      notify('这里是私人住处。试着约在公共地点见面吧。')
+      return
+    }
+    if (place !== me.place) {
+      if (!perform({ type: 'travel', place }).ok) {
+        scene.focus(me.place, true)
+        updateHUD()
+        return
+      }
+    } else updateHUD()
+    if (focus !== null) {
+      if (here().some((p) => p.id === focus)) person(focus)
+      else notify('走近时，对方已经离开了。')
+    } else if (!meta.manual) site()
+  }
+  function approach(id) {
+    const p = localPeople(w).find((t) => t.id === id)
+    if (!p || playback) return
+    closeDialog()
+    updateScene()
+    if (p.place === me.place && atSite()) return person(id)
+    walkingTo = p.id
+    scene.focus(p.place)
+  }
+  function mount(useMap) {
+    scene?.destroy()
+    const opts = {
+      onArrive: arrive,
+      onPerson: approach,
+      onSelect: selected,
+      onProximity: () => {
+        if (!closed && !playback) updateHUD()
+      },
+    }
+    try {
+      flat = useMap
+      scene = (flat ? makeMap : createDiorama)(surface, opts)
+      updateScene()
+    } catch (err) {
+      if (flat) throw err
+      flat = true
+      surface.replaceChildren()
+      scene = makeMap(surface, opts)
+      updateScene()
+      notify('三维画面暂不可用，已切换到平面地图。')
+    }
+    game.classList.toggle('use-map', flat)
+    const toggle = $('[data-a="viewMap"]')
+    toggle.title = toggle.ariaLabel = flat ? '切回三维视图' : '切换平面地图'
+    toggle.innerHTML = ic(flat ? 'compass' : 'map')
+  }
+  function site() {
+    if (!atSite()) return places()
+    const found = w.landmarks?.find((x) => x.island === me.island && x.place === me.place)
+    const th =
+      found?.theme ??
+      materialAt(
+        me.place,
+        cp.interests.find((t) => practice(t).place === me.place),
+      )
+    const done = me.collected.some(
+      (x) => x.day === day().day - 1 && x.place === me.place && x.island === me.island,
+    )
+    const people = here()
+    const content = `<p>${caption[me.place]}</p>
+      ${people.map((p) => row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
+      ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
+      ${me.place === '码头' ? row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
+      ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
+      ${me.place === '住处' ? row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
+      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty('今天已经在这里找过材料。明天再来吧。') : ''}
+      ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
+    dialog(me.island + ' · ' + me.place, content)
+  }
+  function bag() {
+    dialog(
+      '我的背包',
+      `<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
+        me.bag
+          .map((item) =>
+            row(
+              'item',
+              item.name,
+              `${item.kind === 'material' ? '材料' : '作品'} · ${item.island} · ${stamp(item.at)}`,
+              item.kind === 'material' ? 'shell' : 'star',
+              item.id,
+            ),
+          )
+          .join('') || empty('背包空了，去各个地点走走。')
+      }`,
+      btn('here', '看看周围', 'pin', 'secondary'),
+    )
+  }
+  function item(id) {
+    const x = me.bag.find((t) => t.id === id)
+    if (!x) return bag()
+    const options = here().filter((p) => me.known.includes(p.id))
+    dialog(
+      x.name,
+      `<p>${e(x.island)}　·　${stamp(x.at)}</p>
+      <p>${x.kind === 'material' ? '在旅途中收集的材料。' : x.maker === -1 ? '亲手做的作品。' : '来自' + e(audience(x.maker)) + '的礼物。'}</p>
+      ${x.kind === 'material' ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id) : ''}
+      ${options.map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id)).join('') || empty('当面认识以后，就可以试着把它送给对方。')}`,
+      btn('bag', '返回背包', 'left', 'subtle'),
+    )
+  }
+  function places() {
+    const accessible = PLACES.filter((x) => x !== '住处' || me.home === me.island)
+    const visiblyHere = localPeople(w)
+    dialog(
+      '在' + me.island + '走走',
+      `<p>选一个地方走过去，或点地面自由散步。</p>
+      <div class="site-list">${accessible
+        .map((x) => {
+          const list = visiblyHere.filter((p) => p.place === x)
+          const info =
+            x === me.place && atSite()
+              ? '在这里'
+              : list.length
+                ? list.map((p) => audience(p.id)).join('、')
+                : ''
+          return row('go', x, info, siteIcon(x), x)
+        })
+        .join('')}</div>`,
+      btn('cross', '去别的岛', 'boat', 'primary'),
+    )
+  }
+  function sail() {
+    dialog(
+      '群岛海图',
+      `<p>每一座岛都有自己的生活。到达后，去码头翻翻通信卡片，或走近岸边的身影。</p>
+      <div class="archipelago">${w.islands
+        .map((x, i) => {
+          const port = me.known.map((id) => who(w, id)).find((p) => p.island === x)
+          const desc = [
+            x === me.island
+              ? '我在这里'
+              : x === me.home
+                ? '家'
+                : me.visited.includes(x)
+                  ? '已到过'
+                  : '还没去过',
+            port ? '通信地址 · ' + port.name : '',
+          ].filter(Boolean)
+          return row(x === me.island ? 'places' : 'sail', x, desc.join('　'), i === 0 ? 'home' : 'boat', i)
+        })
+        .join('')}</div>`,
+    )
+  }
+  function appointment(a) {
+    if (!a) return ''
+    return `<article class="appointment">
+      <b>${e(audience(a.target))} · ${a.status === 'pending' ? '等待你的回复' : a.arrived ? '正在等你' : '约好了'}</b>
+      <p>${stamp(a.at)} · ${e(a.island)} · ${e(a.place)}</p>
+      ${a.status === 'pending' ? `<div class="inline">${btn('accept', '我会去', 'check', 'primary', a.target) + btn('decline', '这次不了', '', 'secondary', a.target)}</div>` : link('toDate', '自己前往', 'compass', a.target)}
+    </article>`
+  }
+  function contacts() {
+    lastMark = w.seq
+    updateHUD()
+    const all = visibleEvents(w).filter((ev) => ['message', 'meeting'].includes(ev.kind))
+    dialog(
+      '来往',
+      me.appointments.map(appointment).join('') +
+        (me.known
+          .map((id) => {
+            const p = who(w, id)
+            const event = all.find((x) => x.participants.includes(id))
+            return row(
+              'person',
+              p.name,
+              event ? `${stamp(event.at)}　${event.detail.slice(0, 42)}` : p.island + ' · 已经认识',
+              'mail',
+              id,
+            )
+          })
+          .join('') || empty('目前还没有通信地址。乘船到其他岛，在码头读署名卡片，或者亲自走到对方身边。')),
+      btn('cross', '去海图看看', 'boat', 'primary'),
+    )
+  }
+  function person(id) {
+    const p = who(w, id)
+    const near = here().find((q) => q.id === id)
+    if (!p && !near) return contacts()
+    const lines = p
+      ? visibleEvents(w)
+          .filter(
+            (x) =>
+              x.participants.includes(id) &&
+              ['message', 'meeting', 'discovery', 'social', 'item'].includes(x.kind),
+          )
+          .slice(0, 24)
+      : []
+    dialog(
+      p?.name || '熟悉的身影',
+      `<div class="who">
+      <div class="portrait mini">${avatar(selfLook(w, id))}</div>
+      <p>${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}<small>${p ? '从 ' + cp.date + ' 一起出发' : '你们似乎在哪里见过。'}</small></p></div>
+      ${near ? row('hello', p ? '聊两句' : '打个招呼', '当面认识彼此', 'user', id) : ''}
+      ${
+        p
+          ? appointment(me.appointments.find((a) => a.target === id)) +
+            `
+        ${row('letter', '写封信', '问候、聊聊近况或一起出发的那天', 'pen', id)}
+        ${!me.appointments.some((a) => a.target === id) ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
+        ${near ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
+        ${lines.length ? '<h3>最近的来往</h3>' + entries(lines) : ''}`
+          : ''
+      }`,
+      p ? link('contacts', '所有来往', 'left') : '',
+    )
+  }
+  function entries(list) {
+    return list
+      .map(
+        (x) => `<article class="entry">
+      <small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small><b>${e(x.verb)}</b>
+      <p>${e(x.detail)}</p></article>`,
+      )
+      .join('')
+  }
+  function compose(id) {
+    const broadcast = id < 0
+    const p = broadcast ? null : who(w, id)
+    if (!broadcast && !p) return contacts()
+    dialog(
+      broadcast ? '留在电台的话' : '写给' + p.name,
+      `<label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '可以问问他，最近在做什么。'}</b>
+      <textarea id="letter" rows="5" maxlength="500" placeholder="${broadcast ? '此时此刻，你想说点什么？' : '见字如面。'}"></textarea></label>
+      <p class="quiet">文字只在这份离线游戏中流转。回信使用本地规则和预设语句。</p>`,
+      btn('send', broadcast ? '公开留言' : '寄出', 'mail', 'primary', id),
+    )
+    $('#letter').focus()
+  }
+  function invite(id) {
+    tick()
+    const p = who(w, id)
+    if (!p) return contacts()
+    dialog(
+      '约' + p.name + '见面',
+      `<div class="form">
+      <label class="field"><b>去哪里</b>${select('a-island', w.islands, me.island)}</label>
+      <label class="field"><b>见面地点</b>${select('a-place', PLACES.slice(1), me.place)}</label>
+      <label class="field"><b>什么时候</b><select id="a-time">${[5, 15, 30, 60, 180, 480, 720, 1440, 2880]
+        .map((n) => `<option value="${w.min + n}" ${n === 15 ? 'selected' : ''}>${stamp(w.min + n)}</option>`)
+        .join('')}</select></label>
+      <small>现在是 ${stamp(w.min)}。寄出时保留上面选定的时刻。约好后你也要自己过去，对方会等半小时。</small>
+    </div>`,
+      link('person', '返回', 'left', id) + btn('offer', '发出邀请', 'calendar', 'primary', id),
+    )
+  }
+
+  function diary() {
+    const c = day()
+    const list = visibleEvents(w).slice(0, 65)
+    dialog(
+      '我的手记',
+      `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${e(me.place)}</p>
+      <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
+      ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
+      <h3>最近发生的事</h3>${entries(list)}`,
+    )
+  }
+  function menu() {
+    dialog(
+      '群岛生活',
+      `<small>本机独立存档　·　${e(cp.name)}　·　${stamp(w.min)}</small>
+      ${saveIssue ? `<p class="warning">${e(saveIssue)}</p>` : ''}
+      ${row('origin', '我的 Checkpoint', '捏人记录与校准结果', 'book')}
+      ${row('saveNow', '保存到本机', !saveIssue ? '行动后自动存档' : '未保存，请检查存储空间或导出', 'check')}
+      ${row('backup', '导出备份', '明文 JSON · 请妥善保管', 'save')}
+      ${row('screen', '切换全屏', '', 'expand')}
+      ${row('help', '玩法与隐私', '', 'info')}
+      ${row('leave', '回到扉页', '离开后按实际经过的时间继续', 'fold')}`,
+      btn('close', '继续生活', 'right', 'primary'),
+    )
+  }
+  function chooseFilm() {
+    const links = w.people
+      .map((p, i) => {
+        const scenes = reels(w, i)
+        const latest = scenes[0]
+        const progress = latest ? stamp(latest.at) + '　·　' + latest.verb : '还没有可以回看的片段'
+        return `<button class="list-row" data-a="showFilm" data-v="${i}" ${latest ? '' : 'disabled'}>
+        <span class="portrait mini">${avatar(selfLook(w, i))}</span>
+        <span><b>${e(p.name)}</b><small>${e(progress)}</small></span>${ic('film', 19)}
+      </button>`
+      })
+      .join('')
+    dialog(
+      '另一个我',
+      `<p>从同一个起点，他们把日子过成了什么样？</p>
+      <div class="film-list">${links}</div>
+      <p class="note">这是给玩家看的片段。你不能接管对方，岛上的 Myself 也不会因此获得见闻、地址或联络权限。</p>`,
+    )
+  }
+  function play(id) {
+    const list = reels(w, id)
+    if (!list.length) return
+    closeDialog()
+    going = ''
+    walkingTo = null
+    archiveTarget = id
+    playback = { list, index: 0, current: list[0] }
+    game.classList.add('watching')
+    showShot()
+  }
+  function showShot() {
+    const r = playback
+    const shot = r.list[r.index]
+    r.current = shot
+    $('#cinema').innerHTML = `<header class="cinema-head">
+      ${btn('filmList', '回看片段', 'left', 'secondary')}
+      <div><span>旁观　/　${e(w.people[archiveTarget].name)}</span><small>本人不会获得这段见闻</small></div>
+      ${btn('returnHere', '回到我身边', 'close', 'secondary')}</header>
+      <article class="subtitle">
+        <small>${stamp(shot.at)}　·　${e(shot.island)}，${e(shot.place)}</small>
+        <h2>${e(shot.verb)}</h2><p>${e(shot.detail)}</p>
+        <footer>
+        ${btn('older', '更早', 'prev', '', 0, r.index >= r.list.length - 1 ? 'disabled' : '')}
+        <span>${r.list.length - r.index} / ${r.list.length}</span>
+        ${btn('newer', '后来', 'next', '', 0, r.index === 0 ? 'disabled' : '')}
+        </footer>
+      </article>`
+    updateScene()
+  }
+  function leaveShot() {
+    playback = null
+    archiveTarget = -1
+    game.classList.remove('watching')
+    $('#cinema').replaceChildren()
+    refresh()
+  }
+  function startHint() {
+    let title, body, controls
+    const prior = api.passed
+    if (prior >= 2) {
+      const count = visibleEvents(w).filter((x) => x.at > w.min - prior && x.target === -1).length
+      title = '欢迎回来，' + cp.name
+      body =
+        '这次过了 ' +
+        (Math.floor(prior / 60) ? Math.floor(prior / 60) + ' 小时 ' : '') +
+        (prior % 60) +
+        ' 分钟。' +
+        (count ? '你收到了 ' + count + ' 条消息。' : '也去看看他们的今天吧。')
+      controls = count ? link('contacts', '查看来信', 'mail') : link('cinema', '看一段生活', 'film')
+    } else if (!record.log.length && w.min <= 1) {
+      title = '你好，' + cp.name
+      body = '你独自抵达了' + me.island + '。另有 ' + w.people.length + ' 位自己，也在别处开始今天。'
+      controls = link('here', '看看码头', 'anchor') + link('cinema', '他们在做什么？', 'film')
+    } else return
+    $('#first-steps').innerHTML =
+      `<article><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
+      <p>${e(body)}</p><div class="inline">${controls}</div></article>`
+  }
+  function changeSite(place) {
+    closeDialog()
+    updateScene()
+    if (place === me.place && atSite()) {
+      scene.cancelWalk?.()
+      return site()
+    }
+    scene.focus(place)
+  }
+  function commitAndReturn() {
+    if (!persist()) {
+      updateHUD()
+      return api.confirm(
+        '当前进度未写入',
+        `<p>${e(saveIssue)}</p><p>建议先取消并导出备份。仍要离开吗？</p>`,
+        '离开',
+        api.leave,
+        true,
+      )
+    }
+    api.leave()
+  }
+  function command(a, v) {
+    const id = +v
+    if (playback) {
+      if (a === 'older' && playback.index < playback.list.length - 1) {
+        playback.index++
+        showShot()
+      }
+      if (a === 'newer' && playback.index > 0) {
+        playback.index--
+        showShot()
+      }
+      if (a === 'filmList') {
+        leaveShot()
+        chooseFilm()
+      }
+      if (a === 'returnHere') leaveShot()
+      return
+    }
+    switch (a) {
+      case 'dismiss':
+        $('#first-steps').replaceChildren()
+        break
+      case 'viewMap':
+        going = ''
+        walkingTo = null
+        mount(!flat)
+        updateHUD()
+        break
+      case 'rotate':
+        scene.rotate(id)
+        break
+      case 'zoom':
+        scene.zoom(id)
+        break
+      case 'recenter':
+        scene.recenter()
+        break
+      case 'gameMenu':
+        return menu()
+      case 'here':
+        return site()
+      case 'places':
+        return places()
+      case 'go':
+        return changeSite(v)
+      case 'cross':
+        return sail()
+      case 'sail': {
+        closeDialog()
+        const target = w.islands[id]
+        if (target !== me.island) {
+          going = ''
+          walkingTo = null
+          perform({ type: 'travel', island: target, place: '码头' })
+        }
+        break
+      }
+      case 'seek': {
+        closeDialog()
+        const result = perform({ type: 'seek' })
+        if (result.ok)
+          refreshToken = setTimeout(() => {
+            if (!closed && !playback && !paper.open) contacts()
+          }, 850)
+        break
+      }
+      case 'bag':
+        return bag()
+      case 'item':
+        return item(id)
+      case 'make':
+        closeDialog()
+        perform({ type: 'make', item: id })
+        break
+      case 'collect':
+        closeDialog()
+        perform({ type: 'collect' })
+        break
+      case 'give': {
+        const [target, item] = v.split(':').map(Number)
+        closeDialog()
+        perform({ type: 'give', target, item })
+        break
+      }
+      case 'contacts':
+        return contacts()
+      case 'person':
+        return person(id)
+      case 'hello': {
+        const result = perform({ type: 'greet', target: id })
+        if (result.ok)
+          dialog(
+            audience(id),
+            `<p>${e(result.message)}</p>`,
+            btn('close', '先离开', '', 'subtle') +
+              (me.known.includes(id) ? btn('person', '查看来往', 'mail', 'primary', id) : ''),
+          )
+        break
+      }
+      case 'letter':
+        return compose(id)
+      case 'broadcast':
+        return compose(-1)
+      case 'send': {
+        const text = $('#letter').value
+        const result = perform(id < 0 ? { type: 'post', text } : { type: 'write', target: id, text })
+        if (result.ok) {
+          closeDialog()
+          notify(result.message)
+        }
+        break
+      }
+      case 'invite':
+        return invite(id)
+      case 'offer': {
+        tick()
+        const at = Number($('#a-time').value)
+        if (at <= w.min) {
+          const island = $('#a-island').value,
+            place = $('#a-place').value
+          invite(id)
+          $('#a-island').value = island
+          $('#a-place').value = place
+          notify('刚才选的时间已经过了。请重新选择。')
+          return
+        }
+        const result = perform({
+          type: 'invite',
+          target: id,
+          island: $('#a-island').value,
+          place: $('#a-place').value,
+          at,
+        })
+        if (result.ok) {
+          closeDialog()
+          notify(result.message)
+        }
+        break
+      }
+      case 'accept':
+      case 'decline':
+        closeDialog()
+        perform({ type: a, target: id })
+        break
+      case 'toDate': {
+        const date = me.appointments.find((x) => x.target === id)
+        if (!date) return contacts()
+        if (me.island !== date.island) perform({ type: 'travel', island: date.island, place: '码头' })
+        return changeSite(date.place)
+      }
+      case 'diary':
+        return diary()
+      case 'origin':
+        return dialog(
+          '我的 Checkpoint',
+          `<p class="quiet">${e(cp.name)} · ${e(cp.date)}　${hm(cp.startMinute)}</p>` + review(record.draft),
+          btn('close', '合上手记', '', 'secondary'),
+          'archive',
+        )
+      case 'cinema':
+        $('#first-steps').replaceChildren()
+        return chooseFilm()
+      case 'showFilm':
+        return play(id)
+      case 'saveNow':
+        closeDialog()
+        notify(persist() ? '游戏已保存。' : saveIssue)
+        updateHUD()
+        break
+      case 'backup':
+        return api.download()
+      case 'leave':
+        return commitAndReturn()
+    }
+  }
+
+  const observer = new MutationObserver(() => updateScene())
+  observer.observe(paper, { attributes: true, attributeFilter: ['open'] })
+  mount(false)
+  api.updateVolume()
+  updateHUD()
+  startHint()
+  gameClock = setInterval(tick, 1000)
+  return {
+    command,
+    flush() {
+      if (pendingSave && !closed && !saveIssue) persist()
+    },
+    key(event) {
+      if (event.repeat) return
+      const key = event.key.toLowerCase()
+      if (playback) {
+        if (key === 'escape') leaveShot()
+        if (key === 'arrowleft') command('older')
+        if (key === 'arrowright') command('newer')
+        return
+      }
+      const action = {
+        escape: 'gameMenu',
+        f: 'here',
+        i: 'bag',
+        l: 'contacts',
+        j: 'diary',
+        m: 'cross',
+        p: 'cinema',
+        '/': 'places',
+        g: 'places',
+      }[key]
+      if (action) {
+        event.preventDefault()
+        command(action)
+      }
+    },
+    destroy() {
+      closed = true
+      clearInterval(gameClock)
+      clearTimeout(refreshToken)
+      observer.disconnect()
+      scene.destroy()
+    },
+  }
+}

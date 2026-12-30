@@ -2,6 +2,27 @@
 
 > 我们拥有相同的过去，但不必拥有相同的未来。
 
+## Checkpoint 开发分支
+
+这里有两款独立运行的原型。下方发行版说明对应 Alpha 2。新版以「我想知道，另一个我会把日子过成什么样」为核心。先做一份数字自我档案，从选定的那一天出发。Myself 和另外 2 至 8 位自己生活在同一片群岛，时间跟现实等速前进。可以上门、写信、送礼、邀约，也可以旁观生活片段。你看过的片段不会成为 Myself 的记忆。
+
+安装 Node.js 22 或更高版本，运行 `npm ci --ignore-scripts` 。新版有单独的命令。
+
+| 目的 | 命令 |
+| --- | --- |
+| 在本机浏览器开发 | `npm run dev:next`，访问 [127.0.0.1:4730](http://127.0.0.1:4730/)，改代码后重启服务 |
+| 打包为独立离线文件 | `npm run build:next` 生成 `dist/CHECKPOINT.html` |
+| 检查模拟和存档 | `npm run test:next`。两版全测用 `npm test` |
+| 在全新浏览器中测试两版 | 两版分别构建后运行 `python3 tools/checkpoint-smoke.py`，需 Python Playwright 和 Chromium |
+
+点「先玩示例」体验虚构人物小满。点地面或按 WASD 走路，F 查看身旁事物，G 选目的地，M 看海图，P 旁观，Esc 返回。没有 WebGL 2 时可用平面地图。核心模拟使用本地规则和预写文本，无需联网或模型密钥。
+
+**开发中的存档请定期导出。** 新版存档、草稿、导出的 JSON 均以明文保存，包含私人经历和信件。更换浏览器、设备、文件路径或升级前先备份。两个版本互不导入。开发快照的规则仍会变动，请同时保留当时的 HTML。
+
+[创作决定](docs/studio/VISION.md) · [开发记录](docs/studio/LOG.md) · [体验评审](docs/studio/REVIEW.md)
+
+## 已发布的 Alpha 2
+
 你住在海湾的一侧。对岸住着另一个你。他记得你们小时候想要一间秘密基地。至于书柜后面藏了什么，得等他愿意开门。
 
 [**下载 Alpha 2 电脑版**](https://github.com/liyu230405/Project-SELF/releases/download/v4.0.0-alpha.2/SELF.html) · [玩法与快捷键](docs/PLAY.md) · [开发路线](docs/ROADMAP.md) · [参与开发](CONTRIBUTING.md)

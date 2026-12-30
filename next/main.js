@@ -1,0 +1,403 @@
+import { $, e, ic, logo, btn, link, tool, row, dialog, closeDialog, notify } from './ui.js'
+import { blank, sample, hm } from './origin.js'
+import { MAX_TEXT, nonce, vault, startRecord, parseRecord, pack, restore, baseWorld } from './vault.js'
+import { openJournal } from './journal.js'
+import { openIsland } from './island.js'
+
+const app = $('#app')
+const paper = $('#paper')
+const importInput = $('#import')
+let db, active, volume, ambient, ask, promptAfter
+try {
+  db = vault(window.localStorage)
+  db.list()
+} catch {
+  db = null
+}
+
+const failure = (err) => {
+  console.error(err?.name || '操作失败') // never dump a world or private text
+  notify(
+    err?.name === 'QuotaExceededError' ? '本机空间不足，请导出档案备份。' : err?.message || '暂时不能完成。',
+  )
+}
+function confirmation(title, content, label, fn, danger = false) {
+  ask = fn
+  dialog(
+    title,
+    content,
+    btn('close', '取消', '', 'subtle') + btn('confirm', label, 'check', danger ? 'danger' : 'primary'),
+  )
+}
+
+function showTitle() {
+  if (active?.destroy) active.destroy()
+  active = null
+  ask = null
+  if (paper.open) closeDialog()
+  let saves = [],
+    draft,
+    error = false
+  try {
+    saves = db?.list() ?? []
+    draft = db?.readDraft()
+  } catch {
+    error = true
+  }
+  const first = saves.find((s) => !s.broken)
+  const start = draft
+    ? btn('draft', '继续捏人', 'pen', 'primary hero-action')
+    : first
+      ? btn('resume', '继续生活', 'boat', 'primary hero-action', first.id)
+      : error
+        ? btn('library', '检查草稿', 'info', 'primary hero-action')
+        : btn('new', '开始捏人', 'pen', 'primary hero-action')
+  app.innerHTML = `<section class="home" aria-label="回声群岛">
+    <header class="home-tools">
+      <div class="home-caption">${logo}<span>SELF STUDIO</span></div>
+      <nav>${tool('sound', '环境声', 'mute') + tool('screen', '切换全屏', 'expand') + tool('help', '玩法与隐私', 'info')}</nav>
+    </header>
+    <div class="landing">
+      <div class="volume"><i></i> P R O J E C T　 S E L F </div>
+      <h1>回声群岛</h1>
+      <p>从同一天出发，<br>另一个我会把日子过成什么样？</p>
+      <div class="home-actions">${start}
+        ${draft || first ? btn('new', '新建人生', 'plus', 'secondary') : btn('sample', '先玩示例', 'compass', 'secondary')}
+      </div>
+      <nav class="home-files">
+        ${draft || first ? link('sample', '体验示例', 'compass') : ''}
+        ${saves.length || error ? link('library', saves.length ? '本机档案 · ' + saves.length : '本机档案', 'book') : ''}
+        ${link('import', '导入存档', 'load')}
+      </nav>
+      ${draft ? `<small class="draft-note">草稿 · ${e(draft.data.name || '未署名')}　${Object.keys(draft.data.answers).length} 道已答</small>` : first ? `<small class="draft-note">${e(first.name)}　·　从 ${e(first.date)} 出发</small>` : ''}
+      ${error ? '<p class="warning">草稿暂时读不出来，原文已保留。请到本机档案检查。</p>' : !db ? '<p class="warning">本机存储暂不可用。游玩后请导出存档。</p>' : ''}
+    </div>
+    <footer class="edition">${ic('wave', 18)} <span>CHECKPOINT　/　预览版</span></footer>
+  </section>`
+  updateVolume()
+}
+
+function library() {
+  const saves = db?.list() || []
+  function damaged(id) {
+    return `<div class="library-row warning"><span>${id === 'draft' ? '捏人草稿' : '档案 · ' + e(id.slice(-6))}暂时无法读取，已保留原文。</span>
+      ${tool('backupBad', '导出原文', 'save', id)}${tool('removeBad', '移除无法读取的记录', 'trash', id)}</div>`
+  }
+  let badDraft = ''
+  try {
+    db?.readDraft()
+  } catch {
+    badDraft = damaged('draft')
+  }
+  dialog(
+    '本机档案',
+    `<p>各份人生独立保存在此浏览器。旧版档案仍在 Alpha 2 中打开。</p>
+    ${badDraft}
+    ${
+      saves
+        .map((r) =>
+          r.broken
+            ? damaged(r.id)
+            : `<div class="library-row">${row('resume', r.name, r.date + ' 出发 · ' + r.count + ' 位自己 · ' + new Date(r.last).toLocaleDateString(), 'book', r.id)}
+      ${tool('exportFile', '导出备份', 'save', r.id)}${tool('erase', '移除此档案', 'trash', r.id)}</div>`,
+        )
+        .join('') || '<p>没有已启程的档案。</p>'
+    }`,
+    link('import', '导入存档', 'load') + btn('close', '返回', '', 'subtle'),
+  )
+}
+
+function help() {
+  dialog(
+    '从同一天出发',
+    `<p>你是岛上的 Myself。还有几位自己，带着相同的过去，在别处开始了新生活。你们能互相影响，各自决定要过怎样的日子。</p>
+    <h3>捏人 · 出发前</h3>
+    <p>选定 Checkpoint，记录截至那天的习惯、看重的事和经历。可做 56 道原创情境题，对照 8 道盲测，亲手校准。无需填满，随时可以回来看草稿。</p>
+    <h3>认识彼此</h3>
+    <p>出发后真实一分钟就是岛上一分钟。点地面或按 WASD 走路，按 F 与身旁的人和物互动。也可以按 G 选地点，乘船去别处，看留言、写信、送礼或邀约。</p>
+    <p>按 Q、E 旋转视角，用滚轮缩放，按空格回正。按 M 看海图，按 P 回看人生，按 Esc 返回。</p>
+    <p>片段是给玩家看的。Myself 不会因此得到地址、联络权或别人的记忆。关掉游戏后，他们的日子照样过，回来时才按实际经过的时间补算。</p>
+    <h3>离线与隐私</h3>
+    <p>不联网，不需要真实姓名。资料和导出的 JSON 都是明文。请不要向他人发送私人存档。换设备、清理浏览器或移动文件前请导出。建议只开一个窗口。</p>
+    <p>SELF 使用原创偏好题和本地角色规则。结果用于游戏，不是人格诊断，也不代表现实中的预测。</p>`,
+    btn('close', '知道了', 'check', 'primary'),
+  )
+}
+function launchJournal(d, revision) {
+  active?.destroy?.()
+  closeDialog()
+  active = openJournal(app, d, {
+    leave: showTitle,
+    confirm: confirmation,
+    save(data) {
+      if (!db) return false
+      revision = db.saveDraft(data, revision)
+      return true
+    },
+    depart(data) {
+      const r = startRecord(data)
+      const w = baseWorld(r)
+      startSession(r, w, () => {
+        if (db && revision) db.clearDraft(revision)
+      })
+    },
+  })
+}
+function newGame() {
+  let draft
+  try {
+    draft = db?.readDraft()
+  } catch {
+    return library()
+  }
+  if (draft)
+    confirmation(
+      '另写一份草稿？',
+      '<p>新建会替换当前捏人草稿，已出发的档案不会改变。</p>',
+      '替换草稿',
+      () => launchJournal(blank(), draft.revision),
+      true,
+    )
+  else launchJournal(blank(), null)
+}
+function startSession(r, w, afterSave = null, passed = 0) {
+  let saved = false
+  try {
+    if (db) {
+      db.write(r, w)
+      saved = true
+      afterSave?.()
+    }
+  } catch (err) {
+    failure(err)
+  }
+  closeDialog()
+  active?.destroy?.()
+  const commit = () => {
+    if (!db) return false
+    db.write(r, w)
+    return true
+  }
+  active = openIsland(app, r, w, {
+    leave: showTitle,
+    commit,
+    confirm: confirmation,
+    passed,
+    download: () => offerDownload(pack(r, w)),
+    help,
+    updateVolume,
+  })
+  if (!saved) notify('暂未写入本机，请通过菜单导出备份。')
+}
+
+async function resume(r, imported = false) {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  promptAfter = cancel
+  dialog('翻开手记', '<p data-progress>正在整理离开后的日子…</p>', btn('close', '取消', '', 'subtle'))
+  try {
+    const w = await restore(r, Date.now(), async (min, end) => {
+      if (controller.signal.aborted) throw Error('已取消读取。')
+      $('[data-progress]').textContent = '正在重现岛上的生活　' + Math.round((100 * min) / end) + '%'
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    if (controller.signal.aborted) return
+    if (imported) {
+      r.id = nonce()
+      r.revision = null
+    }
+    startSession(r, w, null, Math.max(0, w.min - r.min))
+    if (promptAfter === cancel) promptAfter = null
+  } catch (err) {
+    if (controller.signal.aborted || promptAfter !== cancel) return
+    promptAfter = null
+    showTitle()
+    failure(err)
+  }
+}
+function offerDownload(text, raw = false) {
+  confirmation(
+    '导出到这台设备',
+    '<p>备份可能含你的明文经历、测评回答和信件。请保存在私人目录。</p>' +
+      (raw ? '<p>这是无法读取的原文，可能需要修复才能重新导入。</p>' : ''),
+    raw ? '保存原文' : '保存 JSON',
+    () => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.download = 'SELF-Checkpoint-' + Date.now() + (raw ? '-recovery.txt' : '.json')
+      a.href = url
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+    },
+  )
+}
+importInput.addEventListener('change', async () => {
+  const file = importInput.files?.[0]
+  importInput.value = ''
+  if (!file) return
+  try {
+    if (file.size > 3 * MAX_TEXT) throw Error('文件太大，请核对新版存档。')
+    const r = parseRecord(await file.text())
+    confirmation(
+      '在此设备上继续？',
+      `<p>${e(r.draft.name)} · ${e(r.draft.date)} ${hm(r.draft.startMinute)} 启程 · ${r.draft.count} 位自己</p>
+      <p>将新增一份独立存档。补算从上次存档到现在的时间，原有档案不会被覆盖。</p>`,
+      '导入副本',
+      () => resume(r, true),
+    )
+  } catch (err) {
+    failure(err)
+  }
+})
+
+function updateVolume() {
+  document.querySelectorAll('[data-a="sound"]').forEach((node) => {
+    const on = !!ambient && ambient.state === 'running'
+    node.innerHTML = ic(on ? 'sound' : 'mute')
+    node.title = node.ariaLabel = on ? '关闭海浪声' : '开启海浪声'
+    node.setAttribute('aria-pressed', String(on))
+  })
+}
+async function sound() {
+  // Wind and surf only. No external files or musical sequence.
+  if (!ambient) {
+    ambient = new AudioContext()
+    const count = ambient.sampleRate * 9
+    const noise = ambient.createBuffer(1, count, ambient.sampleRate)
+    const data = noise.getChannelData(0)
+    for (let i = 0; i < count; i++) {
+      const t = i / count
+      data[i] =
+        (Math.random() - 0.5) * (0.5 + Math.sin(t * 2 * Math.PI) * 0.21 + Math.sin(t * 4 * Math.PI) * 0.12)
+    }
+    const source = ambient.createBufferSource(),
+      low = ambient.createBiquadFilter()
+    source.buffer = noise
+    source.loop = true
+    volume = ambient.createGain()
+    volume.gain.value = 0.25
+    low.type = 'lowpass'
+    low.frequency.value = 850
+    source.connect(low).connect(volume).connect(ambient.destination)
+    source.start()
+    await ambient.resume()
+  } else if (ambient.state === 'running') await ambient.suspend()
+  else await ambient.resume()
+  updateVolume()
+}
+
+async function command(a, v, node) {
+  switch (a) {
+    case 'confirm': {
+      const fn = ask
+      ask = null
+      closeDialog()
+      return fn?.()
+    }
+    case 'close':
+      promptAfter?.()
+      promptAfter = null
+      ask = null
+      closeDialog()
+      return
+    case 'screen':
+      return document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen()
+    case 'sound':
+      return sound()
+    case 'library':
+      return library()
+    case 'help':
+      return help()
+    case 'import':
+      importInput.click()
+      return
+    case 'exportFile':
+      return offerDownload(JSON.stringify(db.read(v)))
+    case 'backupBad':
+      return offerDownload(db.backupBad(v), true)
+    case 'removeBad': {
+      const raw = db.backupBad(v)
+      const label = v === 'draft' ? '捏人草稿' : '档案 · ' + e(v.slice(-6))
+      return confirmation(
+        '移除无法读取的记录？',
+        `<p>将从这个浏览器移除「${label}」。可能是设备日期或版本不一致，请先检查日期并导出原文。移除后无法撤销。</p>`,
+        '确认移除',
+        () => {
+          db.discardBad(v, raw)
+          showTitle()
+        },
+        true,
+      )
+    }
+    case 'erase': {
+      const r = db.read(v)
+      return confirmation(
+        '移除本机档案？',
+        `<p>将移除 ${e(r.draft.name)} 的这份本机档案。请先导出备份。该操作无法撤销。</p>`,
+        '确认移除',
+        () => {
+          db.remove(v, r.revision)
+          showTitle()
+        },
+        true,
+      )
+    }
+    case 'new':
+      return newGame()
+    case 'draft': {
+      const draft = db.readDraft()
+      return launchJournal(draft.data, draft.revision)
+    }
+    case 'sample': {
+      const a = sample()
+      return confirmation(
+        '体验虚构的「小满」',
+        '<p>小满喜欢画画、读书和航海。将以这份填写过的人格档案出发，同时有三位自己在别的岛生活。你的草稿不受影响。</p>',
+        '上岛看看',
+        () => {
+          const r = startRecord(a, Date.now(), 4201781)
+          startSession(r, baseWorld(r))
+        },
+      )
+    }
+    case 'resume':
+      return resume(db.read(v))
+    default:
+      return active?.command(a, v, node)
+  }
+}
+document.addEventListener('click', (event) => {
+  const b = event.target.closest('[data-a]')
+  if (b && !b.disabled) command(b.dataset.a, b.dataset.v, b).catch(failure)
+})
+paper.addEventListener('cancel', (event) => {
+  event.preventDefault()
+  command('close').catch(failure)
+})
+document.addEventListener('keydown', (event) => {
+  if (
+    paper.open ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey
+  )
+    return
+  if (event.target.matches('textarea,input,select')) return
+  try {
+    active?.key?.(event)
+  } catch (err) {
+    failure(err)
+  }
+})
+window.addEventListener('pagehide', () => active?.flush?.())
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) active?.flush?.()
+})
+window.addEventListener('error', (event) => {
+  if (event.error) failure(event.error)
+})
+showTitle()
