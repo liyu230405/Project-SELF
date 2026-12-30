@@ -22,8 +22,48 @@ export function prepend(list, value, limit) {
   return value
 }
 
-// Only the old, more significant records pass into the second tier. This keeps
-// recent scenes dense without letting a busy day erase months of correspondence.
+// A person's first plan, first completed piece and first exhibition can be
+// three different works. Leave room for a shelved work, a current work, an
+// exhibition in progress and two more recent stories per person. This quota
+// is independent of how many other people live on the islands.
+const storyLimit = 8
+const stepLimit = 16
+
+function protectedStory(story) {
+  const beats = story.steps.map(e => e.thread)
+  if (story.serial === 1 || beats.some(b => b.firstCompleted || b.firstOpened)) return true
+  const stages = new Set(beats.map(b => b.stage))
+  return !stages.has('finish') || (stages.has('reserve') && !stages.has('open'))
+}
+
+// An event moves here only as it falls out of the recent window. Never copy
+// an event between pools: sceneAt and visibleEvents should find it once.
+function retainStep(w, event) {
+  const { kind, owner, serial, stage } = event.thread
+  const archive = w.threadArchive ??= []
+  const group = archive.find(t => t.owner === owner && t.kind === kind)
+  const stories = group ? group.stories : []
+  if (!group) archive.push({ owner, kind, stories })
+  const index = stories.findIndex(s => s.serial === serial)
+  if (index < 0 && stage !== 'start' && serial !== 1) return
+  const story = index >= 0 ? stories.splice(index, 1)[0] : { serial, steps: [] }
+  const earlier = story.steps.findIndex(e => e.thread.stage === stage)
+  if (earlier >= 0) story.steps.splice(earlier, 1)
+  story.steps.push(event)
+  if (story.steps.length > stepLimit) story.steps.splice(1, 1)
+  stories.unshift(story)
+  if (stories.length > storyLimit) {
+    const removable = stories.findLastIndex(s => !protectedStory(s))
+    stories.splice(removable >= 0 ? removable : stories.length - 1, 1)
+  }
+}
+
+function archivePools(w) {
+  const stories = (w.threadArchive ?? []).flatMap(t => t.stories.map(s => s.steps))
+  return [w.personal, w.milestones, w.origins, ...stories]
+}
+
+// Only the old, more significant records pass into the second tier.
 export function record(w, actor, kind, verb, detail, options = {}) {
   const p = person(w, actor)
   const participants = [...new Set([actor, ...(options.with ?? [])])]
@@ -39,11 +79,13 @@ export function record(w, actor, kind, verb, detail, options = {}) {
   if (options.item != null) event.item = options.item
   if (options.milestone) event.milestone = true
   if (options.reason) event.reason = options.reason
+  if (options.thread) event.thread = { ...options.thread }
   w.events.unshift(event)
   if (w.events.length > 1400) {
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
     else if (old.participants.includes(-1)) prepend(w.personal, old, 160)
+    else if (old.thread) retainStep(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
   }
   return event
@@ -65,6 +107,8 @@ function canSee(w, event, viewer) {
 
 function projectEvent(e, viewer, seen) {
   const copy = { ...e, participants: [...e.participants], shot: { ...e.shot, people: [...e.shot.people] } }
+  if (viewer !== 'all') delete copy.thread
+  else if (e.thread) copy.thread = { ...e.thread }
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
   return copy
@@ -75,7 +119,7 @@ function projectEvent(e, viewer, seen) {
 export function visibleEvents(w, viewer = -1) {
   if (viewer !== 'all' && (!Number.isInteger(viewer) || !person(w, viewer))) return []
   const recent = w.events.filter(e => canSee(w, e, viewer))
-  const older = [...w.personal, ...w.milestones, ...w.origins].filter(e => canSee(w, e, viewer)).sort((a, b) => b.id - a.id)
+  const older = archivePools(w).flat().filter(e => canSee(w, e, viewer)).sort((a, b) => b.id - a.id)
   const events = recent.concat(older)
   const seen = new Set(events.map(e => e.id))
   return events.map(e => projectEvent(e, viewer, seen))
@@ -83,7 +127,7 @@ export function visibleEvents(w, viewer = -1) {
 
 export function sceneAt(w, eventId, viewer = -1) {
   if (viewer !== 'all' && (!Number.isInteger(viewer) || !person(w, viewer))) return null
-  const pools = [w.events, w.personal, w.milestones, w.origins]
+  const pools = [w.events, ...archivePools(w)]
   const lookup = id => {
     for (const pool of pools) {
       const e = pool.find(e => e.id === id)

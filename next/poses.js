@@ -1,0 +1,69 @@
+// This module deliberately accepts only information present in the recorded
+// shot. A person's current project, inventory or whereabouts are not evidence
+// that a prop was present in an earlier scene.
+export function poseFor(activity = '', place = '', verb = '') {
+  if (/^(睡觉|睡着了|入睡|打盹|熄灯|熄了灯|小睡一会儿|闭目养神)$/.test(activity) || verb === '熄了灯')
+    return 'sleep'
+  // Exhibition and project titles may themselves contain action words.
+  if (/^(打开|制作|收回|收好|留下第一件展品)/.test(activity)) return 'idle'
+  if (place === '住处' && /^(起床|拉开窗帘)$/.test(activity)) return 'wake'
+  if (/^记下.+计划$/.test(activity)) return 'write'
+  if (/^吃(早|午|晚)?饭$|^吃(早|午|晚)餐$/.test(activity)) return 'eat'
+  if (/^等.+来见面$|等一位朋友|在岸边等雾散/.test(activity)) return 'wait'
+  if (/打招呼|如约相见|碰见另一个自己|遇到老朋友|朋友如约来访|^和.+见面$/.test(activity)) return 'wave'
+  if (
+    /^散步$|^慢跑$|沿沙地走|跑了一段|丈量陈列的位置|走完全程|沿海滩捡拾|回到熟悉的码头|^返航$/.test(activity)
+  )
+    return 'walk'
+  if (/旧借阅卡|重排索引卡|翻出压在抽屉里的旧照片|空白卡纸|空白相纸/.test(activity)) return 'cards'
+  if (
+    /^翻阅|翻书|扉页|薄书|校对书架号|整理索引|夹页|读书/.test(activity) ||
+    /读到制作笔记|翻到日历|摊开旧草稿|旧星图/.test(activity)
+  )
+    return 'read'
+  if (
+    /^写计划$|^写信|新笔记|写在|补上说明|留下制作笔记|在纸|草稿边上|手稿|记下前后/.test(activity) ||
+    /画了三种吃水线|画下篱笆|画了张温度曲线|标上海图|重新描黑|推演北风|在图上/.test(activity) ||
+    /画了一条雾天|登记远处的帆影|删掉三行|从一只搁浅的鞋写起|换了叙述人|把问题当成另一种目录/.test(activity)
+  )
+    return 'write'
+  if (/停下来找原因|想办法|重新打量|完成最后一次检查|比较|推敲方案/.test(activity)) return 'think'
+  if (/把肩背慢慢伸展开/.test(activity)) return 'stretch'
+  if (/听了一会儿浮标|辨认窗外同时响着/.test(activity)) return 'hear'
+  if (/比着岸边的标记猜|试着从地平线反推/.test(activity)) return 'think'
+  if (place === '工坊') {
+    if (/削出一只拇指大的鸟/.test(activity)) return 'carving'
+    if (/一把刨花/.test(activity)) return 'shavings'
+    if (/敲平|铜钉|钉钉/.test(activity)) return 'hammer'
+    if (/刨薄|刨木|加工木材|刨侧板/.test(activity)) return 'plane'
+    if (/一截松木|拆下偏重的那块侧板|把船底改成浅弧形|接缝压进/.test(activity)) return 'timber'
+  }
+  if (place === '菜园' && /种子/.test(activity)) return 'seeds'
+  if (place === '菜园' && /挤在一起的苗|根部的细土|蹲在花盆/.test(activity)) return 'plant'
+  if (place === '面包店' && /揉到面团|面糊揉进|揉面/.test(activity)) return 'knead'
+  if (place === '灯塔') {
+    if (/镜头|三脚架|取景框|留下了一张照片|压低曝光|拍照/.test(activity)) return 'camera'
+    if (/望远镜/.test(activity)) return 'telescope'
+  }
+  if (place === '海边' && /干笔|画下一道浪|把纸边|草图|配了一层灰|顺着水痕/.test(activity)) return 'paint'
+  if (place === '电台' && /试听|声轨|回放|剪去一小段|听到一段广播|听了一阵/.test(activity)) return 'listen'
+  if (place === '潮汐站' && /数字调大|逐项核对输出|重新测试|缺测/.test(activity)) return 'type'
+  return 'idle'
+}
+
+export function directShot({ people = [], place, direction = {} }) {
+  const lead = people.find((p) => p.id === direction.actor) ?? people[0]
+  const activity = direction.activity ?? lead?.activity ?? direction.verb ?? ''
+  const action = poseFor(activity, place, direction.verb)
+  if (action === 'sleep') return { action, cast: [] }
+  const conversation =
+    people.length > 1 &&
+    (['social', 'meeting'].includes(direction.kind) ||
+      /见面|打招呼|交谈|聊天|碰见|遇到|朋友如约来访|交换心意|一起想办法/.test(activity))
+  const cast = people.map((p) => {
+    const main = p === lead
+    const pose = conversation ? (main ? 'talk' : 'reply') : main ? action : 'idle'
+    return { ...p, place, pose }
+  })
+  return { action: conversation ? 'talk' : action, cast }
+}

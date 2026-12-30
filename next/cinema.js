@@ -1,0 +1,361 @@
+import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
+import { calendar } from './origin.js'
+import { markFrame } from './vault.js'
+import { selfLook, reels } from './scenes.js'
+import { collection, highlights } from './threads.js'
+
+// The film catalogue contains only displayable snapshots. No plans, private
+// reasons, action handlers, message bodies or writable character references.
+export function programme(w, owner, marker = null) {
+  const shots = reels(w, owner).reverse()
+  const days = new Map()
+  for (const shot of shots) {
+    const number = calendar(w.checkpoint, shot.at).day
+    if (!days.has(number)) days.set(number, [])
+    days.get(number).push(shot)
+  }
+  const works = collection(w, owner)
+  const origin = shots.find((x) => x.kind === 'opportunity')
+  const featured = []
+  // Keep the original decision visible even when many later works exist.
+  for (const pick of [works[0], works.find((x) => x.firstCompleted), works.find((x) => x.initial)]) {
+    if (pick && !featured.includes(pick)) featured.push(pick)
+  }
+  const after = marker == null ? [] : shots.filter((s) => s.id > marker)
+  return { owner, shots, days, works, featured, origin, after, marker }
+}
+
+export function createCinema(w, record, { show, save, stamp }) {
+  const holder = $('#cinema')
+  const caption = (shot) => stamp(shot.at) + ' · ' + shot.verb
+  const name = (id) => w.people[id].name
+  const dateOf = (shot) => calendar(w.checkpoint, shot.at)
+  const at = (id) => record.markers?.[id] ?? null
+  const portrait = (id) => `<div class="portrait mini">${avatar(selfLook(w, id))}</div>`
+  const dateTitle = (list) => {
+    const c = dateOf(list[0])
+    return `第 ${c.day} 天　·　${c.date}`
+  }
+  let session = null,
+    timer = null,
+    current = null,
+    page = null
+
+  function chooseFilm() {
+    pause()
+    const links = w.people
+      .map((p) => {
+        const list = reels(w, p.id)
+        const last = list[0]
+        const marker = at(p.id)
+        const after = marker && list.filter((x) => x.id > marker)
+        const action = after?.length ? '︱ 有新的片段' : ''
+        return `<div class="film-row">
+        <button class="list-row" data-a="showFilm" data-v="${p.id}" ${last ? '' : 'disabled'}>
+          ${portrait(p.id)}
+          <span><b>${e(p.name)}</b>${marker ? ic('marked', 16) : ''}
+          <small>${last ? e(caption(last)) : '还没留下片段'}${action}</small></span>
+          ${ic('play', 16)}
+        </button>
+        ${btn('filmIndex', '选片', 'book', 'secondary', p.id, `aria-label="在${e(p.name)}的生活中选片"`)}
+      </div>`
+      })
+      .join('')
+    dialog(
+      '另一个我',
+      `<p>从同一个起点，他们把日子过成了什么样？</p>
+      <div class="film-list">${links}</div>
+      <p class="note">这是给玩家看的生活片段。书签只在这里使用。旁观不会给岛上的我增加见闻或通信地址。</p>`,
+      current ? link('resumeFilm', '回到片段', 'left') : '',
+      'film-library',
+    )
+  }
+
+  function workRow(work) {
+    const last = work.steps.at(-1)
+    const tag = work.initial
+      ? '最初的计划'
+      : work.firstCompleted
+        ? '第一件作品'
+        : work.firstOpened
+          ? '第一次开放'
+          : work.theme
+    return row('filmWork', '《' + work.title + '》', tag + '　·　' + caption(last), 'book', work.id)
+  }
+
+  function index(id, day = null) {
+    pause()
+    page = programme(w, id, at(id))
+    const { works, featured, origin, days, marker, after } = page
+    const dates = Array.from(days.keys()).reverse()
+    const number = day ?? dates[0]
+    const more = works.filter((w) => !featured.includes(w))
+    const actions = `<div class="film-tabs">
+      ${origin ? btn('filmFirst', '第一个决定', 'anchor', 'secondary', id) : ''}
+      ${btn('filmDates', '按日翻看', 'calendar', 'secondary', number)}
+    </div>`
+    const pin = marker
+      ? `<div class="watch-pin">
+      ${
+        after.length
+          ? row(
+              'filmAfter',
+              '从书签接着看',
+              after.length + ' 个留存片段 · ' + caption(after.at(-1)),
+              'marked',
+            )
+          : '<p>上回看到的地方还没有新片段。</p>'
+      }
+      <div class="spread">
+        ${page.shots.some((s) => s.id === marker) ? link('filmPast', '回到书签', 'bookmark') : `<small>书签处的画面已不在留存范围。</small>`}
+        ${link('filmUnmark', '取下', 'close', id)}
+      </div></div>`
+      : ''
+    dialog(
+      name(id) + '的生活',
+      `${actions}${pin}
+      <h3>一件事的后来</h3>
+      ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
+      ${more.length ? `<details><summary>其他作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
+      <p class="quiet">近期可按日翻看，更久以前只保留选段。片段只记录发生过的动作。</p>`,
+      link('filmList', '换个人', 'left') + btn('showFilm', '最近一刻', 'play', 'primary', id),
+      'film-library',
+    )
+  }
+
+  function dates(number) {
+    const { days, owner } = page
+    const selected = days.get(number)
+    if (!selected?.length) return index(owner)
+    const groups = [...days.values()].reverse()
+    const position = groups.indexOf(selected)
+    const select = `<label class="field"><b>选择有留存片段的日子</b>
+      <select id="reel-date">${groups
+        .map((group) => {
+          const day = dateOf(group[0]).day
+          return `<option value="${day}" ${day === number ? 'selected' : ''}>${dateTitle(group)} · ${group.length} 段</option>`
+        })
+        .join('')}</select></label>`
+    page.number = number
+    const adjacent = (offset, label, icon) => {
+      const g = groups[position + offset]
+      return btn('filmDates', label, icon, 'link', g ? dateOf(g[0]).day : '', g ? '' : 'disabled')
+    }
+    dialog(
+      name(owner) + '的日历',
+      select +
+        `<div class="spread film-days">
+      ${adjacent(1, '上一天', 'prev')}${adjacent(-1, '下一天', 'next')}</div>
+      ${selected.map((shot, i) => row('filmDayShot', dateOf(shot).time + '　' + shot.verb, shot.island + ' · ' + shot.place, 'play', i)).join('')}`,
+      link('filmIndex', '作品和书签', 'left', owner) + btn('filmDayPlay', '从这天开始看', 'play', 'primary'),
+      'film-library',
+    )
+    $('#reel-date').onchange = (event) => dates(+event.target.value)
+  }
+
+  function work(id) {
+    const entry = page.works.find((x) => x.id === id)
+    if (!entry) return index(page.owner)
+    page.entry = entry
+    const short = highlights(entry)
+    dialog(
+      '《' + entry.title + '》',
+      `<div class="film-origin">${portrait(page.owner)}<span><b>${e(name(page.owner))}的${e(entry.theme)}</b>
+        <small>从 ${stamp(entry.startedAt)} 开始 · 已留下 ${entry.steps.length} 段</small></span></div>
+        ${entry.steps.map((step, i) => row('filmWorkStep', step.verb, stamp(step.at) + '　' + step.place, 'play', i)).join('')}
+        <p class="quiet">按事情发生的先后排列。还没有的结果，留给以后。</p>`,
+      link('filmIndex', '选片', 'left', page.owner) +
+        btn('filmShort', short.length > 1 ? '连看 ' + short.length + ' 幕' : '看这一幕', 'play', 'primary'),
+      'film-library',
+    )
+  }
+  function launch(owner, list, start = 0, title = '', auto = false) {
+    if (!list[start]) return
+    pause()
+    closeDialog()
+    session = { owner, list, index: start, title, auto, remaining: 5 }
+    showFrame()
+  }
+  function showFrame() {
+    clearTimeout(timer)
+    const { owner, list, index, title } = session
+    const shot = list[index]
+    current = shot
+    if (list.length === 1 || index === list.length - 1 || session.remaining <= 1) session.auto = false
+    const startOver = index === list.length - 1
+    holder.innerHTML = `<header class="cinema-head">
+      ${btn('filmList', '换个人', 'left', 'secondary')}
+      <div><span>旁观　/　${e(name(owner))}</span><small>岛上的我不会获得这段见闻</small></div>
+      ${btn('returnHere', '回到我身边', 'close', 'secondary')}</header>
+      <article class="subtitle">
+        <div class="film-strip">
+        ${btn('filmIndex', '选片', 'book', 'link', owner)}
+        <small>${e(title || stamp(shot.at))}</small>
+        ${btn('filmMark', at(owner) === shot.id ? '已标记' : '放书签', at(owner) === shot.id ? 'marked' : 'bookmark', 'link')}
+        </div>
+        <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
+        <p>${e(shot.detail)}</p>
+        <footer>
+        ${btn('older', '更早', 'prev', '', 0, index === 0 ? 'disabled' : '')}
+        <div class="inline">
+          <span>${index + 1} / ${list.length}</span>
+          ${
+            list.length > 1
+              ? btn(
+                  'filmRun',
+                  session.auto ? '暂停' : startOver ? '重看' : '连看',
+                  session.auto ? 'pause' : startOver ? 'reset' : 'play',
+                )
+              : btn('filmThisDay', '按日看', 'calendar', '', dateOf(shot).day)
+          }</div>
+        ${btn('newer', '后来', 'next', '', 0, startOver ? 'disabled' : '')}
+        </footer>
+      </article>`
+    show(shot)
+    if (session.auto)
+      timer = setTimeout(
+        () => {
+          if (!session?.auto || document.hidden || $('#paper').open) return pause()
+          session.index++
+          session.remaining--
+          showFrame()
+        },
+        Math.min(14000, Math.max(4400, shot.detail.length * 155)),
+      )
+  }
+  function pause() {
+    clearTimeout(timer)
+    if (session?.auto) {
+      session.auto = false
+      const run = $('[data-a="filmRun"]', holder)
+      if (run) run.innerHTML = ic('play') + '连看'
+    }
+  }
+  function exit() {
+    pause()
+    closeDialog()
+    session = null
+    current = null
+    page = null
+    holder.replaceChildren()
+    show(null)
+  }
+  function marker(owner, id) {
+    markFrame(record, owner, id)
+    const saved = save()
+    notify(
+      saved
+        ? id
+          ? '放好书签了。每位自己可以留一处。'
+          : '已取下书签。'
+        : '书签暂存于本次游戏，记得导出备份。',
+    )
+  }
+  function command(a, v) {
+    const id = Number(v)
+    switch (a) {
+      case 'cinema':
+      case 'filmList':
+        chooseFilm()
+        break
+      case 'resumeFilm':
+        closeDialog()
+        break
+      case 'showFilm': {
+        const shots = reels(w, id).slice(0, 5).reverse()
+        page = null
+        launch(id, shots, shots.length - 1)
+        break
+      }
+      case 'filmIndex':
+        index(id)
+        break
+      case 'filmFirst': {
+        const i = page.shots.indexOf(page.origin)
+        launch(id, page.shots, i)
+        break
+      }
+      case 'filmThisDay':
+        page = programme(w, session.owner, at(session.owner))
+        dates(id)
+        break
+      case 'filmDates':
+        dates(id)
+        break
+      case 'filmWork':
+        work(v)
+        break
+      case 'filmShort':
+        launch(page.owner, highlights(page.entry), 0, '《' + page.entry.title + '》', true)
+        break
+      case 'filmWorkStep':
+        launch(page.owner, page.entry.steps, id, '《' + page.entry.title + '》')
+        break
+      case 'filmDayShot':
+      case 'filmDayPlay': {
+        const shots = page.days.get(page.number)
+        launch(page.owner, shots, a === 'filmDayShot' ? id : 0, '这一天', a === 'filmDayPlay')
+        break
+      }
+      case 'filmAfter':
+        launch(page.owner, page.after, 0, '上次放下书签之后')
+        break
+      case 'filmPast':
+        launch(
+          page.owner,
+          page.shots,
+          page.shots.findIndex((s) => s.id === page.marker),
+        )
+        break
+      case 'filmMark': {
+        pause()
+        const { owner } = session
+        marker(owner, at(owner) === current.id ? null : current.id)
+        showFrame()
+        break
+      }
+      case 'filmUnmark':
+        marker(id, null)
+        index(id)
+        break
+      case 'filmRun': {
+        if (session.auto) pause()
+        else {
+          if (session.index + 1 === session.list.length) session.index = 0
+          session.remaining = 5
+          session.auto = true
+          showFrame()
+        }
+        break
+      }
+      case 'older':
+      case 'newer': {
+        const i = session.index + (a === 'older' ? -1 : 1)
+        if (session.list[i]) {
+          pause()
+          session.index = i
+          showFrame()
+        }
+        break
+      }
+      case 'returnHere':
+        exit()
+        break
+      default:
+        return false
+    }
+    return true
+  }
+  function hidden() {
+    if (document.hidden) pause()
+  }
+  document.addEventListener('visibilitychange', hidden)
+  return {
+    command,
+    exit,
+    destroy() {
+      pause()
+      document.removeEventListener('visibilitychange', hidden)
+    },
+  }
+}

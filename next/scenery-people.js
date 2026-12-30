@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Model } from './scenery-kit.js'
+import { actionRig } from './scenery-actions.js'
 
 const ink = 0x392c37,
   ivory = 0xfff6d8,
@@ -32,8 +33,6 @@ function face(m, skin, hair, style) {
     m.orb(0xe58a72, side * 0.187, -0.081, 0.301, 0.052, 0.024, 0.019, side * 0.4)
     m.orb(hair, side * 0.139, 0.088, 0.331, 0.048, 0.012, 0.009, side * 0.4, 0, -side * 0.09)
   }
-  m.rod(ink, [-0.043, -0.096, 0.346], [0, -0.108, 0.339], 0.009)
-  m.rod(ink, [0.043, -0.096, 0.346], [0, -0.108, 0.339], 0.009)
   m.orb(hair, 0, 0.106, -0.069, 0.385, 0.349, 0.369)
   m.orb(hair, 0, 0.216, 0.061, 0.37, 0.243, 0.314)
   for (let i = -2; i <= 2; i++) {
@@ -67,49 +66,112 @@ function face(m, skin, hair, style) {
   if (style === 5) m.orb(hair, -0.094, 0.253, 0.282, 0.198, 0.133, 0.112, 0, 0, 0.29)
 }
 
-function prop(m, place) {
-  if (place === '图书馆' || place === '电台') {
-    for (const s of [-1, 1]) {
-      m.box(0x8a4137, s * 0.105, 0, 0, 0.22, 0.04, 0.237, -s * 0.19, 0.6, s * 0.25)
-      m.box(ivory, s * 0.105, 0.025, 0, 0.18, 0.021, 0.224, -s * 0.19, 0.6, s * 0.25)
-    }
-  } else if (place === '面包店') {
-    m.orb(0xf4a74d, 0, 0.02, 0, 0.26, 0.11, 0.104)
-    for (let i = -1; i <= 1; i++) m.box(ivory, i * 0.089, 0.108, 0, 0.041, 0.015, 0.116, 0.33)
-  } else if (place === '菜园') {
-    m.post(0x509f83, 0, 0, 0, 0.126, 0.15, 0.22)
-    m.ring(0x449578, 0.106, 0.015, 0, 0.121, 0.024)
-    m.rod(0x509f83, [-0.08, -0.085, 0], [-0.32, 0.094, 0], 0.033)
-    m.post(0xffad40, -0.32, 0.094, 0, 0.076, 0.024, 0.078, 8, 0, 0, 0.9)
-  } else if (place === '工坊') {
-    m.rod(0x975c3b, [0, -0.1, 0], [0.119, 0.223, 0], 0.032)
-    m.soft(0x486274, 0.117, 0.225, 0, 0.247, 0.088, 0.093, 0, 0, -0.35)
-  } else if (place === '灯塔' || place === '潮汐站') {
-    for (const s of [-1, 1]) {
-      m.post(0x304c57, s * 0.092, 0, 0, 0.084, 0.064, 0.216, 12, 0, Math.PI / 2)
-      m.ring(0xffac3d, s * 0.092, 0, 0.107, 0.081, 0.013)
-    }
-  } else {
-    m.post(0xffe9ba, 0, 0.015, 0, 0.104, 0.079, 0.172)
-    m.ring(0xffe9ba, 0.105, 0.016, 0, 0.049, 0.013)
-    m.post(0x633c2b, 0, 0.102, 0, 0.092, 0.092, 0.01)
+// Solve each elbow from its shoulder, wrist, and the preferred bend plane.
+// This keeps tools attached to a hand through the full motion.
+function arm(body, part, side, coat, skin) {
+  const length = 0.213
+  const upper = part(body, side * 0.198, 0.739, 0, (m) => {
+    m.orb(coat, 0, 0, 0, 0.083)
+    m.post(coat, 0, -length / 2, 0, 0.084, 0.074, length, 9)
+  })
+  const lower = part(body, 0, 0, 0, (m) => {
+    m.orb(coat, 0, 0, 0, 0.075)
+    m.post(coat, 0, -0.071, 0, 0.075, 0.069, 0.143, 9)
+    m.post(ivory, 0, -0.143, 0, 0.074, 0.072, 0.041)
+    m.orb(skin, 0, -length, 0, 0.074, 0.078, 0.07)
+  })
+  const shoulder = upper.position,
+    axis = new T.Vector3(),
+    bend = new T.Vector3()
+  const down = new T.Vector3(0, -1, 0),
+    delta = new T.Vector3()
+  function orient(link, point) {
+    delta.subVectors(point, link.position)
+    link.scale.y = delta.length() / length
+    link.quaternion.setFromUnitVectors(down, delta.normalize())
+  }
+  return (target) => {
+    axis.subVectors(target, shoulder)
+    const d = axis.length()
+    axis.normalize()
+    bend.set(side * 0.81, -1, -0.32)
+    bend.addScaledVector(axis, -bend.dot(axis)).normalize()
+    const offset = Math.sqrt(Math.max(0, length * length - d * d * 0.25))
+    lower.position.copy(shoulder).lerp(target, 0.5).addScaledVector(bend, offset)
+    orient(upper, lower.position)
+    orient(lower, target)
   }
 }
 
-export function makePerson(material, look = {}, place, player = false, activity = '') {
-  const asleep = /睡觉|小睡|打盹/.test(activity)
-  const greeting = /见面|打招呼|靠岸|渡海/.test(activity)
-  const task = /吃早|吃午|吃晚|吃饭/.test(activity)
-    ? '面包店'
-    : /日历|笔记|读书|草稿|写信|翻书/.test(activity)
-      ? '图书馆'
-      : place
+// A small inset over the front window of the cottage. Keep the camera
+// outdoors, with the same face and coat as the person in the street.
+function morningWindow(root, body, head, eyes, skin, coat, part) {
+  body.scale.setScalar(0.597)
+  body.position.z = 0.111
+  head.position.y = 0.033
+  part(body, 0, -0.458, 0, (m) => {
+    m.orb(coat, 0, 0, 0, 0.287, 0.279, 0.205)
+    m.ring(ivory, 0, 0.164, 0.021, 0.154, 0.034, Math.PI / 2)
+    for (const y of [-0.05, 0.039]) m.orb(0xffbf56, 0.024, y, 0.204, 0.018)
+  })
+  part(root, 0, 0, 0, (m) => {
+    m.box(0x473333, 0, 0, 0, 0.74, 0.858, 0.041)
+    m.box(0x64473e, 0, 0, 0.024, 0.65, 0.767, 0.014)
+    m.box(0x64473e, 0, -0.307, 0.143, 0.63, 0.169, 0.026)
+    for (const side of [-1, 1]) {
+      m.box(0x975430, side * 0.34, 0, 0.177, 0.069, 0.81, 0.293)
+      m.box(ivory, side * 0.343, 0, 0.33, 0.074, 0.806, 0.054)
+      m.box(ivory, 0, side * 0.405, 0.18, 0.832, 0.069, 0.389)
+    }
+    m.box(0xb97044, 0, -0.37, 0.279, 0.848, 0.039, 0.233)
+    m.rod(0x734438, [-0.395, 0.354, 0.344], [0.395, 0.354, 0.344], 0.019)
+    for (const s of [-1, 1]) m.orb(0xefb954, s * 0.392, 0.354, 0.344, 0.036)
+  })
+  const drapes = [-1, 1].map((side) => {
+    const curtain = part(root, side * 0.321, 0, 0.342, (m) => {
+      for (let i = 0; i < 6; i++) {
+        const x = -side * (i + 0.5) * 0.054
+        m.soft(i % 2 ? 0xdf733d : 0xf99b47, x, 0.012, 0, 0.057, 0.68, 0.038)
+        m.box(ivory, x, -0.269, 0.019, 0.056, 0.032, 0.011)
+      }
+    })
+    const hand = part(root, 0, 0, 0.357, (m) => m.orb(skin, 0, 0, 0, 0.05, 0.049, 0.052))
+    const sleeve = part(root, side * 0.113, -0.235, 0.129, (m) => {
+      m.orb(coat, 0, 0, 0, 0.063)
+      m.post(coat, 0, 0.09, 0, 0.048, 0.062, 0.181)
+      m.post(ivory, 0, 0.173, 0, 0.051, 0.052, 0.025)
+    })
+    return { side, curtain, hand, sleeve }
+  })
+  const up = new T.Vector3(0, 1, 0),
+    arm = new T.Vector3()
+  function animate(t) {
+    const pull = T.MathUtils.smoothstep(t, 0.08, 1.64)
+    const lower = T.MathUtils.smoothstep(t, 1.6, 2.51)
+    eyes.scale.y = t < 0.58 || (t + 0.96) % 4.73 < 0.11 ? 0.09 : 1
+    head.rotation.set(-0.11 - 0.16 * pull, 0.17 * Math.sin(t * 1.43), 0.07 * Math.cos(t * 2.1))
+    body.position.y = -0.081 * (1 - pull) + 0.008 * Math.sin(t * 3)
+    for (const { side, curtain, hand, sleeve } of drapes) {
+      curtain.scale.x = 1 - 0.812 * pull
+      hand.position.x = side * (0.052 + 0.224 * pull - 0.148 * lower)
+      hand.position.y = -0.112 + 0.076 * Math.sin(pull * Math.PI) - 0.211 * lower
+      hand.position.z = 0.38 - 0.088 * lower
+      sleeve.position.y = -0.232 + body.position.y
+      arm.subVectors(hand.position, sleeve.position)
+      sleeve.scale.y = arm.length() / 0.207
+      sleeve.quaternion.setFromUnitVectors(up, arm.normalize())
+    }
+  }
+  return { root, animate }
+}
+
+export function makePerson(material, look = {}, pose = 'idle') {
   const skin = color(look.skin, 0xf4b48a),
     hair = color(look.hair, 0x492f2a)
   const coat = color(look.coat, 0x248b89)
   const root = new T.Group(),
     body = new T.Group()
-  root.add(body, shadow())
+  root.add(body)
   function part(parent, x, y, z, draw) {
     const m = new Model()
     draw(m)
@@ -126,6 +188,12 @@ export function makePerson(material, look = {}, place, player = false, activity 
       m.orb(0xffffff, s * 0.124 - 0.006, 0.017, 0.361, 0.009)
     }
   })
+  const mouth = part(head, 0, -0.098, 0.34, (m) => {
+    m.rod(ink, [-0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
+    m.rod(ink, [0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
+  })
+  if (pose === 'wake') return morningWindow(root, body, head, eyes, skin, coat, part)
+  root.add(shadow())
   part(body, 0, 0, 0, (m) => {
     m.orb(denim, 0, 0.381, 0, 0.19, 0.141, 0.152)
     m.post(coat, 0, 0.602, 0, 0.164, 0.214, 0.392, 16)
@@ -138,17 +206,10 @@ export function makePerson(material, look = {}, place, player = false, activity 
     m.soft(0xd7924e, 0, 0.664, -0.259, 0.29, 0.149, 0.042)
     m.soft(0xffda81, 0, 0.61, -0.285, 0.053, 0.065, 0.026)
   })
-  const arms = [],
-    legs = []
+  const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
+  const hands = [new T.Vector3(), new T.Vector3()]
+  const legs = []
   for (const s of [-1, 1]) {
-    arms.push(
-      part(body, s * 0.194, 0.733, 0, (m) => {
-        m.post(coat, 0, -0.117, 0, 0.083, 0.076, 0.24, 9)
-        m.orb(coat, 0, 0, 0, 0.082)
-        m.post(ivory, 0, -0.238, 0, 0.078, 0.076, 0.046)
-        m.orb(skin, 0, -0.3, 0.016, 0.078, 0.09, 0.074)
-      }),
-    )
     legs.push(
       part(body, s * 0.096, 0.401, 0, (m) => {
         m.post(denim, 0, -0.155, 0, 0.085, 0.073, 0.302, 9)
@@ -157,38 +218,26 @@ export function makePerson(material, look = {}, place, player = false, activity 
       }),
     )
   }
-  const item = player || asleep || greeting ? null : part(body, 0, 0.606, 0.348, (m) => prop(m, task))
+  const perform = actionRig(pose, root, part)
   let stride = 0,
     blend = 0
   function animate(t, dt, moving) {
     blend += (Number(moving) - blend) * (1 - Math.exp(-dt * 18))
-    if (moving) stride += dt * 11.1
-    const idle = Math.sin(t * 2.7)
-    const wave = Math.cos(stride) * blend
-    const hold = item ? 1 - blend : 0
-    body.position.y = Math.abs(wave) * 0.047 + idle * 0.012
+    if (moving) stride += dt * (pose === 'walk' ? 7.35 : 11.1)
+    const idle = Math.sin(t * 2.7),
+      wave = Math.cos(stride) * blend
+    body.position.y = Math.abs(wave) * 0.047 + idle * 0.009
     body.rotation.z = wave * 0.033
-    head.rotation.x = -0.245 + 0.042 * idle + 0.079 * blend + hold * 0.125
-    head.rotation.y = 0.151 * Math.sin(t * 1.15) * (1 - blend)
-    if (asleep && !moving) {
-      head.rotation.x = 0.191 + idle * 0.032
-      head.rotation.z = -0.184
-    }
-    eyes.scale.y = asleep || Math.abs(t % 4.17) < 0.138 ? 0.081 : 1
+    head.rotation.set(-0.223 + 0.042 * idle + 0.079 * blend, 0.151 * Math.sin(t * 1.15) * (1 - blend), 0)
+    eyes.scale.y = Math.abs((t + 1.37) % 4.17) < 0.138 ? 0.081 : 1
+    mouth.scale.y = 1
     for (let i = 0; i < 2; i++) {
       const s = i === 0 ? -1 : 1
-      legs[i].rotation.x = s * wave * 0.62
-      arms[i].rotation.x = -s * wave * 0.64 - 0.112 - 0.058 * idle - hold * (1.04 + 0.177 * idle)
-      arms[i].rotation.z = s * (0.13 - 0.155 * hold)
-      if (greeting && i === 1 && !moving) arms[i].rotation.z = 2.06 + 0.31 * Math.sin(t * 5.1)
+      legs[i].rotation.x = s * wave * (pose === 'walk' ? 0.42 : 0.62)
+      hands[i].set(s * 0.25, 0.329 + 0.077 * Math.abs(wave), 0.051 + 0.024 * idle + s * wave * 0.212)
     }
-    if (item) {
-      item.visible = blend < 0.3
-      item.position.y = 0.621 + idle * 0.065
-      item.rotation.x = 0.18 * idle
-      if (task === '菜园') item.rotation.z = 0.26 + 0.235 * idle
-      if (task === '工坊') item.rotation.x += 0.42 * Math.sin(t * 4.6)
-    }
+    perform(t, blend > 0.12 || moving, hands[0], hands[1], head, mouth)
+    for (let i = 0; i < 2; i++) arms[i](hands[i])
   }
   return { root, animate }
 }

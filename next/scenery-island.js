@@ -407,12 +407,14 @@ function evening(group, night, lamps) {
   const halo = new T.SpriteMaterial(params),
     pool = new T.MeshBasicMaterial(params)
   const plane = new T.PlaneGeometry(1, 1)
+  const windows = []
   function glow(x, y, z, scale) {
     const lampGlow = new T.Sprite(halo)
     lampGlow.position.set(x, y, z)
     lampGlow.scale.set(scale, scale, 1)
     lampGlow.renderOrder = 3
     lights.add(lampGlow)
+    return lampGlow
   }
   function lightPool(x, z, scale) {
     const lit = new T.Mesh(plane, pool)
@@ -421,6 +423,7 @@ function evening(group, night, lamps) {
     lit.scale.set(scale, scale, 1)
     lit.renderOrder = 2
     lights.add(lit)
+    return lit
   }
   for (const [x, z] of lamps) {
     glow(x, floorY(x, z) + 1.923, z, 2.63)
@@ -428,8 +431,11 @@ function evening(group, night, lamps) {
   }
   for (const s of sites) {
     if (!['住处', '工坊', '图书馆', '面包店', '电台', '灯塔'].includes(s.name)) continue
-    lightPool(s.door[0], s.door[1] - 0.28, 3.98)
-    glow(s.x, 1.76, s.z + s.d * 0.5, 2.31)
+    windows.push({
+      place: s.name,
+      path: lightPool(s.door[0], s.door[1] - 0.28, 3.98),
+      halo: glow(s.x, 1.76, s.z + s.d * 0.5, 2.31),
+    })
   }
   const source = new T.Vector3(6.32, 5.57, -4.84)
   glow(source.x, source.y, source.z, 5.49)
@@ -455,9 +461,10 @@ function evening(group, night, lamps) {
   lights.add(beam)
   const down = new T.Vector3(0, -1, 0),
     aim = new T.Vector3()
-  return (time) => {
+  return (time, darkPlace) => {
     lights.visible = night.value > 0.01
     if (!lights.visible) return
+    for (const w of windows) w.path.visible = w.halo.visible = w.place !== darkPlace
     pool.opacity = night.value * 0.46
     halo.opacity = night.value * (0.77 + 0.044 * Math.sin(time * 2.64))
     aim.set(Math.sin(time * 0.37), -0.425, Math.cos(time * 0.37)).normalize()
@@ -738,14 +745,17 @@ export function islandScene(seed, material, time, night, dusk, software = false,
   }
   group.add(furniture.mesh(material), rocks.mesh(material))
   if (software) bakeGroundShadows(group, ground)
-  function animate(t) {
-    glow(t)
+  function animate(t, darkPlace, closeUp) {
+    glow(t, darkPlace)
     for (const [i, mesh] of fleet.entries()) {
       mesh.position.y = 0.031 + 0.052 * (weather.breeze?.value ?? 1) * Math.sin(i + t * 1.42)
       mesh.rotation.z = 0.048 * Math.sin(i + t * 1.49)
       mesh.rotation.x = 0.035 * Math.sin(i + t * 0.98)
     }
     for (const [i, mesh] of birds.entries()) {
+      // In a close-up an overhead gull could entirely cover a face or tool.
+      mesh.visible = !closeUp
+      if (closeUp) continue
       const a = t * (0.114 + i * 0.004) + i * 0.39 + (i > 2 ? 2 : 0)
       mesh.position.set(
         Math.cos(a) * (12 + i * 0.66),

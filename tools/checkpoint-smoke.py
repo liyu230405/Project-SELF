@@ -303,6 +303,44 @@ def recovery(game):
     check(game.raw(key) == "changed-in-another-window", "Concurrent repair overwritten")
 
 
+def film_library(game):
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("cinema")
+    click("showFilm", 0)
+    click("filmMark")
+    click("returnHere")
+    click("gameMenu")
+    click("leave")
+    mark = game.records()[0]["markers"][0]
+    p.clock.set_fixed_time(EPOCH + 30 * 86400)
+    click("resume")
+    expect(p.locator("#game-day")).to_contain_text("第 31 天")
+    click("cinema")
+    click("filmIndex", 0)
+    click("filmAfter")
+    expect(p.locator("#cinema")).to_contain_text("上次放下书签之后")
+    click("filmIndex", 0)
+    click("filmFirst")
+    expect(p.locator("#cinema")).to_contain_text("做了第一个决定")
+    click("filmIndex", 0)
+    click("filmWork", "work:0:1")
+    click("filmShort")
+    expect(p.locator("#cinema")).to_contain_text("做了第一个决定")
+    p.keyboard.press("ArrowRight")
+    click("filmIndex", 0)
+    click("filmDates")
+    p.select_option("#reel-date", "1")
+    click("filmDayShot", 0)
+    expect(p.locator("#cinema")).to_contain_text("第 1 天")
+    click("returnHere")
+    check(game.records()[0]["markers"][0] == mark, "Viewing changed the manual bookmark")
+    check(not game.records()[0]["log"], "Viewing over time created an action")
+    click("contacts")
+    expect(game.modal).to_contain_text("没有通信地址")
+
+
 def run():
     with sync_playwright() as pw:
         executable = os.getenv("CHROMIUM") or shutil.which("chromium")
@@ -311,6 +349,9 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 365, 735) as game:
+                        film_library(game)
+                        print("✓ thirty-day diary, story replays, bookmark, observation boundaries")
                     with isolated(browser, 390, 844) as game:
                         custom(game)
                         print("✓ narrow screen, profile, sample, eight lives, observation, backup, import, clock")

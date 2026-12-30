@@ -1,0 +1,158 @@
+.film-library {
+  width: min(575px, 94vw);
+}
+.film-list .film-row {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.film-row .list-row {
+  border: none;
+}
+.film-library .list-row {
+  overflow-wrap: anywhere;
+}
+.film-row .list-row span b {
+  vertical-align: middle;
+}
+.film-row .list-row span .icon {
+  color: var(--accent);
+  margin-inline-start: 6px;
+  vertical-align: middle;
+}
+.film-row button.secondary {
+  flex-shrink: 0;
+  font-size: 0.88rem;
+  padding: 8px 12px;
+}
+.film-row button.secondary .icon {
+  width: 15px;
+}
+.film-library details {
+  margin-block: 12px;
+}
+.film-library summary {
+  font-size: 0.94rem;
+}
+.film-tabs {
+  display: flex;
+  gap: 11px;
+  flex-wrap: wrap;
+  margin: 3px 0 19px;
+}
+.watch-pin,
+.film-origin {
+  padding: 9px 14px;
+  border-radius: 13px;
+  background: var(--mint);
+}
+.watch-pin .link {
+  font-size: 0.84rem;
+}
+.film-days {
+  margin: 9px 0 12px;
+}
+.film-origin {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.film-origin .mini {
+  width: 57px;
+  flex-shrink: 0;
+}
+body:has(.watching) > #notice {
+  bottom: auto;
+  top: max(17vh, 86px);
+}
+.cinema-head > div {
+  overflow-wrap: anywhere;
+  padding-inline: 6px;
+  max-width: 62vw;
+}
+.cinema-head button {
+  flex: none;
+}
+#cinema .subtitle {
+  padding-top: 9px;
+}
+.film-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.film-strip .link {
+  font-size: 0.84rem;
+  min-height: 32px;
+  padding: 2px 5px;
+  gap: 5px;
+}
+.film-strip small {
+  font-size: 0.86rem;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.subtitle h2 {
+  margin: 2px 0;
+}
+.subtitle p {
+  margin-bottom: 10px;
+}
+#cinema .subtitle footer .inline button {
+  flex-direction: row;
+}
+@media (max-width: 520px) {
+  .film-row .list-row {
+    gap: 8px;
+    padding-inline: 0;
+  }
+  .film-row button.secondary {
+    padding: 7px 9px;
+  }
+  .film-row button.secondary .icon {
+    display: none;
+  }
+  .film-row .list-row small {
+    font-size: 0.78rem;
+  }
+  .film-tabs .secondary {
+    font-size: 0.83rem;
+    padding: 7px 10px;
+  }
+  .cinema-head .secondary {
+    padding: 7px;
+    font-size: 0.8rem;
+  }
+  .cinema-head small {
+    line-height: 1.45;
+  }
+  .subtitle .film-strip .link {
+    padding-inline: 1px;
+    font-size: 0.79rem;
+  }
+  .subtitle footer button {
+    padding-inline: 6px;
+    font-size: 0.83rem;
+    gap: 1px;
+  }
+  .subtitle footer .inline {
+    gap: 3px;
+  }
+  .subtitle p {
+    max-height: 16vh;
+  }
+}
+@media (max-height: 520px) {
+  #cinema .subtitle {
+    padding: 3px 17px;
+  }
+  .film-strip .link {
+    min-height: 26px;
+  }
+  .subtitle p {
+    max-height: 15vh;
+  }
+}

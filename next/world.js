@@ -6,6 +6,7 @@ import {
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
 import { INTENTS, contactPause, readLetter } from './letters.js'
+import { workBeat } from './threads.js'
 
 export { INTENTS, contactPause, INTERESTS, OPPORTUNITIES, PLACES, VALUES, weatherAt }
 export { sceneAt, visibleEvents, who } from './events.js'
@@ -62,10 +63,12 @@ export function createWorld(checkpoint, starts, seed = 42) {
     p.chronotype = Math.floor(roll(w, p.id, 1) * 81) - 40
     p.routine = planDay(w, p)
     const night = w.min < p.routine.wake || w.min >= p.routine.bed
-    if (p.id !== 0) p.place = night ? '住处' : pick(PLACES.slice(1), roll(w, p.id, 2))
+    // Every crossing follows the same rule. A berth is not a duty roster:
+    // nobody has to wait at a pier to be a tutorial encounter.
+    if (night) p.place = '住处'
     startProject(w, p, true)
-    if (p.id !== 0 && night) sleepUntilMorning(w, p)
-    else p.nextAt = p.id === 0 ? 12 + Math.floor(roll(w, p.id, 3) * 20) : 1 + Math.floor(roll(w, p.id, 3) * 5)
+    if (night) sleepUntilMorning(w, p)
+    else p.nextAt = 1 + Math.floor(roll(w, p.id, 3) * 5)
   }
   return w
 }
@@ -572,6 +575,7 @@ function encounter(w, p) {
   }
   const e = record(w, p.id, 'social', verb, detail, {
     with: [q.id], target: q.id, cause: helps ? struggling.project.source : b.source,
+    thread: helps ? workBeat(struggling, 'help') : null,
     item: share ? item.id : null, milestone: first || !!helps || !!share,
   })
   affect(w, p, q.id, e, helps ? 9 : 5).meetings++

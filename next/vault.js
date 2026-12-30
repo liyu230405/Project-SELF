@@ -40,7 +40,7 @@ const allowed = new Set([
   'post',
   'seek',
 ])
-const recordKeys = ['format', 'id', 'epoch', 'last', 'min', 'revision', 'seed', 'draft', 'log']
+const recordKeys = ['format', 'id', 'epoch', 'last', 'min', 'revision', 'seed', 'draft', 'log', 'markers']
 const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z']
 
 export function minutesAt(record, now = Date.now()) {
@@ -100,6 +100,13 @@ function checkRecord(r, now, creating = false) {
   requireThat(r.epoch >= EARLIEST && r.last <= now + DAY, '请核对设备日期与存档时间。')
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
+  if ('markers' in r) {
+    requireThat(
+      Array.isArray(r.markers) &&
+        r.markers.length === r.draft.count &&
+        r.markers.every((id) => id === null || (Number.isSafeInteger(id) && id > 0)),
+    )
+  }
   let at = 0
   for (const entry of r.log) {
     requireThat(obj(entry) && Number.isSafeInteger(entry.min) && entry.min >= at && entry.min <= r.min)
@@ -133,6 +140,25 @@ export function baseWorld(record) {
 // length incrementally, reserving space for later clocks and a full revision.
 // pack() checks the exact serialized snapshot again before it can be written.
 const sizes = new WeakMap()
+
+// Deliberately outside the timeline of player actions. A bookmark can
+// change the order of the viewer's choices, never a character's memory.
+export function markFrame(record, owner, id) {
+  requireThat(Number.isInteger(owner) && owner >= 0 && owner < record.draft.count)
+  requireThat(id === null || (Number.isSafeInteger(id) && id > 0))
+  const markers = record.markers?.slice() ?? Array(record.draft.count).fill(null)
+  markers[owner] = id
+  const length = JSON.stringify({
+    ...record,
+    markers,
+    revision: record.id,
+    min: Number.MAX_SAFE_INTEGER,
+    last: Number.MAX_SAFE_INTEGER,
+  }).length
+  requireThat(length < MAX_TEXT, '记录空间不足，尚未放入书签。')
+  record.markers = markers
+  sizes.delete(record)
+}
 function sizeAfter(record, entry) {
   const old = sizes.get(record)
   const length =

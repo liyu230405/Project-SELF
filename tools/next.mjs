@@ -21,7 +21,9 @@ const legacy = Object.keys(bundle.metafile.inputs).filter((k) =>
 )
 if (legacy.length) throw new Error('Unexpected Alpha 2 dependency: ' + legacy.join(', '))
 const image = await readFile('art/departure.png')
-const css = (await Promise.all(['theme', 'journal', 'world'].map((n) => text('next/' + n + '.css'))))
+const css = (
+  await Promise.all(['theme', 'journal', 'world', 'cinema'].map((n) => text('next/' + n + '.css')))
+)
   .join('\n')
   .replaceAll('__DEPARTURE__', 'data:image/png;base64,' + image.toString('base64'))
 const license = (await text('LICENSE')) + '\nThree.js\n' + (await text('node_modules/three/LICENSE'))

@@ -150,11 +150,12 @@ export class Model {
 
 // Keep moving foliage and warm window lights in the same draw calls as the
 // architecture. No animated shadow passes are required for the gentle breeze.
-export function paintedMaterial(time, night, breeze = { value: 1 }) {
+export function paintedMaterial(time, night, breeze = { value: 1 }, darkWindows = false) {
   const material = new T.MeshLambertMaterial({ vertexColors: true })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time
     shader.uniforms.uNight = night
+    shader.uniforms.uClosed = { value: darkWindows ? 1 : 0 }
     shader.uniforms.uBreeze = breeze
     shader.vertexShader =
       'attribute vec2 surface; uniform float uTime, uBreeze; varying float glow;\n' +
@@ -167,11 +168,12 @@ export function paintedMaterial(time, night, breeze = { value: 1 }) {
       `,
       )
     shader.fragmentShader =
-      'varying float glow; uniform float uNight;\n' +
+      'varying float glow; uniform float uNight, uClosed;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
       outgoingLight += vec3(1.0,0.49,0.09) * uNight * glow;
+      if (uClosed > 0.5 && glow > 0.) outgoingLight = vec3(.015,.038,.06);
       #include <opaque_fragment>`,
       )
   }

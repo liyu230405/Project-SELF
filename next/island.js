@@ -1,3 +1,4 @@
+import { createCinema } from './cinema.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
 import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
@@ -5,7 +6,7 @@ import { materialAt, practice } from './life.js'
 import { INTENTS, contactPause } from './letters.js'
 import { intervene, minutesAt } from './vault.js'
 import { createDiorama } from './diorama.js'
-import { makeMap, playState, watchState, reels, siteIcon, selfLook, localPeople } from './scenes.js'
+import { makeMap, playState, watchState, siteIcon, selfLook, localPeople } from './scenes.js'
 import { review } from './journal.js'
 
 const empty = (text) => `<p class="note">${e(text)}</p>`
@@ -35,8 +36,7 @@ export function openIsland(app, record, w, api) {
     closed = false,
     going = '',
     walkingTo = null,
-    playback = null,
-    archiveTarget = -1
+    playback = null
   let pendingSave = false,
     saveIssue = '',
     lastMark = w.seq,
@@ -459,62 +459,22 @@ export function openIsland(app, record, w, api) {
       btn('close', '继续生活', 'right', 'primary'),
     )
   }
-  function chooseFilm() {
-    const links = w.people
-      .map((p, i) => {
-        const scenes = reels(w, i)
-        const latest = scenes[0]
-        const progress = latest ? stamp(latest.at) + '　·　' + latest.verb : '还没有可以回看的片段'
-        return `<button class="list-row" data-a="showFilm" data-v="${i}" ${latest ? '' : 'disabled'}>
-        <span class="portrait mini">${avatar(selfLook(w, i))}</span>
-        <span><b>${e(p.name)}</b><small>${e(progress)}</small></span>${ic('film', 19)}
-      </button>`
-      })
-      .join('')
-    dialog(
-      '另一个我',
-      `<p>从同一个起点，他们把日子过成了什么样？</p>
-      <div class="film-list">${links}</div>
-      <p class="note">这是给玩家看的片段。你不能接管对方，岛上的 Myself 也不会因此获得见闻、地址或联络权限。</p>`,
-    )
-  }
-  function play(id) {
-    const list = reels(w, id)
-    if (!list.length) return
-    closeDialog()
-    going = ''
-    walkingTo = null
-    archiveTarget = id
-    playback = { list, index: 0, current: list[0] }
-    game.classList.add('watching')
-    showShot()
-  }
-  function showShot() {
-    const r = playback
-    const shot = r.list[r.index]
-    r.current = shot
-    $('#cinema').innerHTML = `<header class="cinema-head">
-      ${btn('filmList', '回看片段', 'left', 'secondary')}
-      <div><span>旁观　/　${e(w.people[archiveTarget].name)}</span><small>本人不会获得这段见闻</small></div>
-      ${btn('returnHere', '回到我身边', 'close', 'secondary')}</header>
-      <article class="subtitle">
-        <small>${stamp(shot.at)}　·　${e(shot.island)}，${e(shot.place)}</small>
-        <h2>${e(shot.verb)}</h2><p>${e(shot.detail)}</p>
-        <footer>
-        ${btn('older', '更早', 'prev', '', 0, r.index >= r.list.length - 1 ? 'disabled' : '')}
-        <span>${r.list.length - r.index} / ${r.list.length}</span>
-        ${btn('newer', '后来', 'next', '', 0, r.index === 0 ? 'disabled' : '')}
-        </footer>
-      </article>`
-    updateScene()
-  }
-  function leaveShot() {
-    playback = null
-    archiveTarget = -1
-    game.classList.remove('watching')
-    $('#cinema').replaceChildren()
-    refresh()
-  }
+  const cinema = createCinema(w, record, {
+    stamp,
+    save() {
+      pendingSave = true
+      const ok = persist()
+      updateHUD()
+      return ok
+    },
+    show(shot) {
+      playback = shot ? { current: shot } : null
+      going = ''
+      walkingTo = null
+      game.classList.toggle('watching', !!shot)
+      refresh()
+    },
+  })
   function startHint() {
     let title, body, controls
     const prior = api.passed
@@ -561,22 +521,8 @@ export function openIsland(app, record, w, api) {
   }
   function command(a, v) {
     const id = +v
-    if (playback) {
-      if (a === 'older' && playback.index < playback.list.length - 1) {
-        playback.index++
-        showShot()
-      }
-      if (a === 'newer' && playback.index > 0) {
-        playback.index--
-        showShot()
-      }
-      if (a === 'filmList') {
-        leaveShot()
-        chooseFilm()
-      }
-      if (a === 'returnHere') leaveShot()
-      return
-    }
+    if (a === 'cinema') $('#first-steps').replaceChildren()
+    if (cinema.command(a, v) || playback) return
     switch (a) {
       case 'dismiss':
         $('#first-steps').replaceChildren()
@@ -723,11 +669,6 @@ export function openIsland(app, record, w, api) {
           btn('close', '合上手记', '', 'secondary'),
           'archive',
         )
-      case 'cinema':
-        $('#first-steps').replaceChildren()
-        return chooseFilm()
-      case 'showFilm':
-        return play(id)
       case 'saveNow':
         closeDialog()
         notify(persist() ? '游戏已保存。' : saveIssue)
@@ -756,7 +697,7 @@ export function openIsland(app, record, w, api) {
       if (event.repeat) return
       const key = event.key.toLowerCase()
       if (playback) {
-        if (key === 'escape') leaveShot()
+        if (key === 'escape') cinema.exit()
         if (key === 'arrowleft') command('older')
         if (key === 'arrowright') command('newer')
         return
@@ -781,6 +722,7 @@ export function openIsland(app, record, w, api) {
       closed = true
       clearInterval(gameClock)
       clearTimeout(refreshToken)
+      cinema.destroy()
       observer.disconnect()
       scene.destroy()
     },

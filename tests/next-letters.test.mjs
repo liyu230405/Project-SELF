@@ -18,7 +18,7 @@ function perform(w, type, fields = {}) {
 }
 
 function meet(seed = 42, options = {}) {
-  const w = createWorld({ date: '2024-02-28', name: '小满', island: '家', traits, ...options }, people, seed)
+  const w = createWorld({ date: '2024-02-28', startMinute: 600, name: '小满', island: '家', traits, ...options }, people, seed)
   perform(w, 'travel', { island: '风岛' })
   perform(w, 'greet', { target: 0 })
   return w

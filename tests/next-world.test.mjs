@@ -9,7 +9,8 @@ const traits = {
   social: 63, abstraction: 46, empathy: 62, order: 61, risk: 52, persistence: 57, autonomy: 47, novelty: 61,
 }
 const cp = {
-  name: '微蓝', date: '2024-02-28', startMinute: 480, island: '第一座岛', type: 'ESFJ', traits,
+  // Daytime contact fixtures start after even the latest scheduled wake-up.
+  name: '微蓝', date: '2024-02-28', startMinute: 600, island: '第一座岛', type: 'ESFJ', traits,
   interests: ['木工', '阅读'], values: ['助人', '好奇'],
   memories: [{ date: '2023-01-01', title: '私藏旧门票', meaning: '蓝色柜子的第七格' }],
 }
@@ -70,7 +71,10 @@ test('同一份过去有独立副本，相同机会不锁定职业，每个自�
 test('逐帧、跨午夜、整段离线和中途读档都走过相同的约定与人生', () => {
   for (const [seed, startMinute] of [[3, 0], [41, 480], [902, 1439]]) {
     const w = fresh(seed, 5, { startMinute })
-    meet(w)
+    if (w.people[0].sleeping) {
+      perform(w, 'travel', { island: w.people[0].island })
+      perform(w, 'seek')
+    } else meet(w)
     perform(w, 'invite', { target: 0 })
     if (w.me.appointments[0]?.status === 'pending') perform(w, 'accept', { target: 0 })
     perform(w, 'travel', { island: w.people[1].island })
@@ -93,6 +97,23 @@ test('逐帧、跨午夜、整段离线和中途读档都走过相同的约定�
   const w = fresh()
   for (const m of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => advance(w, m))
   assert.equal(w.min, 0)
+})
+
+test('凌晨抵达允许所有人睡觉，任何编号都不用在码头等候。署名卡仍可供本人发现', () => {
+  for (let seed=1;seed<=64;seed++) {
+    const w=fresh(seed,8,{ startMinute:120 })
+    assert.ok(w.people.every(p=>p.place==='住处' && p.sleeping && p.nextAt>0))
+    const target=seed%8
+    perform(w,'travel',{ island:w.people[target].island })
+    assert.equal(act(w,{ type:'greet',target }).ok,false)
+    assert.deepEqual(w.me.known,[])
+    perform(w,'seek')
+    assert.deepEqual(w.me.known,[target])
+    assert.equal(who(w,target).place,'')
+    assert.equal(w.people[target].sleeping,true)
+    advance(w,Math.max(...w.people.map(p=>p.nextAt)))
+    assert.ok(w.people.every(p=>!p.sleeping))
+  }
 })
 
 test('镜头回放与人物可见性分离，旁观不能传递秘密、地点或未公开的因果链', () => {
@@ -176,7 +197,9 @@ test('材料唯一，制作消耗原物，不同地点可以找材料，同一�
 })
 
 test('赠出的木料实际进入对方的工作与跨周展品，岛上留下他人可发现的实物', () => {
-  const w = fresh()
+  // Seed 0 volunteers this piece for display. The separate threads tests
+  // check the opposite choice as well — a first work need not be exhibited.
+  const w = fresh(0)
   const p = w.people[0]
   assert.equal(p.project.theme, '木工')
   perform(w, 'travel', { place: '工坊' })
@@ -403,9 +426,13 @@ test('主动邀请中的回礼来自对方真正做过的作品，离开对方�
   const w = fresh(4)
   meet(w)
   perform(w, 'give', { target: 0, item: w.me.bag[0].id })
-  advance(w, day * 10)
+  // Wait for an actual invitation while the author still has work to give.
+  // Exact clock times depend on the day's plans and the berth they chose.
+  while (w.min<20*day && !(w.me.appointments.length && w.people[0].bag.some(i=>i.kind==='work'&&i.maker===0))) {
+    advance(w,20)
+  }
   const plan = w.me.appointments[0]
-  assert.equal(plan.status, 'pending')
+  assert.equal(plan?.status, 'pending')
   perform(w, 'accept', { target: 0 })
   perform(w, 'travel', { island: plan.island, place: plan.place })
   const priorBag = roundTrip(w.people[0].bag)

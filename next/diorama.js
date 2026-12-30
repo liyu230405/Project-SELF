@@ -3,9 +3,11 @@ import { clamp, disposeScene, paintedMaterial } from './scenery-kit.js'
 import { floorY, islandScene, radius } from './scenery-island.js'
 import { sites } from './scenery-village.js'
 import { makePerson, removePerson } from './scenery-people.js'
-import { proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
+import { directShot, poseFor } from './poses.js'
+import { nearbyDoor, proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
 
 const placeAt = (name) => sites.find((s) => s.name === name) ?? sites[0]
+const deskPoses = new Set(['write', 'paint', 'plane', 'hammer', 'plant', 'knead', 'type'])
 // Frame the subject from the open side of each street. A shot can also
 // include a friend without putting a wall between either person and the lens.
 const shots = {
@@ -116,6 +118,7 @@ export function createDiorama(container, opts = {}) {
   const fog = new T.Fog(0xd7ebec, 45, 80)
   const painted = paintedMaterial(time, night, breeze)
   const cutaway = paintedMaterial(time, night, breeze)
+  const dark = paintedMaterial(time, night, breeze, true)
   Object.assign(cutaway, { transparent: true, depthWrite: true, opacity: 0.105 })
   const marker = new T.Mesh(
     new T.RingGeometry(0.24, 0.292, 32),
@@ -138,7 +141,10 @@ export function createDiorama(container, opts = {}) {
     player = null,
     target = null,
     place = null,
-    returnView = null
+    returnView = null,
+    shot = null,
+    shotKey = '',
+    shotStart = 0
   const door = proximity()
   let width = 0,
     height = 0,
@@ -156,6 +162,10 @@ export function createDiorama(container, opts = {}) {
     lastMotion = 0
   const center = new T.Vector3(),
     destination = new T.Vector3()
+  const mask = new T.Raycaster(),
+    maskedAt = new T.Vector3(),
+    maskHits = []
+  let maskedAngle = NaN
   const playable = () =>
     !closed && state?.mode === 'play' && !state.paused && !document.querySelector('dialog[open]')
   const resize = () => {
@@ -295,14 +305,18 @@ export function createDiorama(container, opts = {}) {
     actors.delete(actor.id)
   }
   function person(p, self = false) {
-    const key = JSON.stringify([p.look, self ? '' : p.place, p.activity])
+    const requested = self ? 'idle' : (p.pose ?? poseFor(p.activity, p.place))
+    // Do not create workbenches across the live walking paths.
+    const pose = !shot && (deskPoses.has(requested) || requested === 'wake') ? 'idle' : requested
+    const key = JSON.stringify([p.look, self ? '' : p.place, pose])
     let actor = actors.get(p.id)
     if (actor?.key === key) return actor
     const prev = actor?.root.position.clone(),
       facing = actor?.facing
     if (actor) forget(actor)
     actor = {
-      ...makePerson(painted, p.look, p.place, self, p.activity),
+      ...makePerson(painted, p.look, pose),
+      pose,
       id: p.id,
       key,
       path: [],
@@ -317,12 +331,10 @@ export function createDiorama(container, opts = {}) {
   }
   function update(next) {
     if (closed) return
+    maskedAngle = NaN
     const previous = state
-    const reset =
-      !previous ||
-      previous.seed !== next.seed ||
-      previous.island !== next.island ||
-      previous.mode !== next.mode
+    const newIsland = !previous || previous.seed !== next.seed || previous.island !== next.island
+    const reset = newIsland || previous.mode !== next.mode
     // Watching reconstructs a historical cast which can include person -1.
     // Store only the live view, never copy a shot's location into the player.
     if (previous?.mode === 'play' && next.mode === 'watch' && player) {
@@ -340,6 +352,12 @@ export function createDiorama(container, opts = {}) {
         snap,
       }
     }
+    const key =
+      next.mode === 'watch' ? JSON.stringify([next.place, next.minute, next.direction, next.people]) : ''
+    const newShot = key && (reset || key !== shotKey)
+    shotKey = key
+    if (!key) shot = null
+    else if (newShot) shot = directShot(next)
     state = { ...next }
     if (state.paused || reset) clearMotion()
     if (reset || previous.paused !== state.paused) stamp = 0
@@ -347,12 +365,22 @@ export function createDiorama(container, opts = {}) {
       stopNavigation()
       for (const actor of actors.values()) forget(actor)
       player = null
-      if (island) disposeScene(island.group)
-      island = islandScene(next.seed ?? 0, painted, time, night, dusk, software, { cloud, mist, breeze })
-      scene.add(island.group)
-      map = walkMap(island.obstacles)
-      renderer.shadowMap.needsUpdate = true
-      for (const prop of island.occluders) prop.userData.box = new T.Box3().setFromObject(prop)
+      if (newIsland) {
+        if (island) disposeScene(island.group)
+        island = islandScene(next.seed ?? 0, painted, time, night, dusk, software, { cloud, mist, breeze })
+        scene.add(island.group)
+        map = walkMap(island.obstacles)
+        renderer.shadowMap.needsUpdate = true
+        for (const prop of island.occluders) prop.userData.box = new T.Box3().setFromObject(prop)
+      } else {
+        // The scenery only depends on the island seed. Reuse its geometry and
+        // baked ground on a local cut, but never reuse a performer or a fade.
+        for (const prop of island.occluders) {
+          prop.visible = true
+          prop.material = painted
+          prop.renderOrder = 0
+        }
+      }
       labels.clear()
       overlay.replaceChildren()
       if (next.mode === 'play') for (const s of sites) tag(s, s.name, () => focus(s.name))
@@ -361,8 +389,9 @@ export function createDiorama(container, opts = {}) {
       if (next.mode === 'play') place = next.place
       snap = true
     }
-    if (next.mode === 'watch' && (reset || next.place !== previous.place)) {
-      azimuth = wantedAngle = shots[next.place]?.[0] ?? -0.21
+    if (newShot) {
+      azimuth = wantedAngle = shot.action === 'wake' ? -0.124 : (shots[next.place]?.[0] ?? -0.21)
+      shotStart = time.value
       snap = true
     }
     overlay.hidden = !playable()
@@ -376,6 +405,8 @@ export function createDiorama(container, opts = {}) {
     sky.color.lerp(new T.Color(0xc6e2f1), cloud.value * (1 - night.value) * 0.65)
     fog.color.set(0xd5e9eb).lerp(new T.Color(0x354a6c), night.value)
     scene.fog = mist.value ? fog : null
+    // A live clock refresh underneath the player must not restart a recorded walk.
+    if (shot && !newShot) return
     if (next.mode === 'play') {
       const isNew = !player
       player = person({ id: -1, look: next.look, place: next.place }, true)
@@ -396,15 +427,24 @@ export function createDiorama(container, opts = {}) {
         center.copy(saved.center)
         snap = saved.snap
         door.sample(saved.position.x, saved.position.z)
+      } else if (isNew && next.away) {
+        // The saved point is the first step outside the door, never a live
+        // instruction to steer the player back there on subsequent updates.
+        const { x, z } = next.away
+        const valid = map.clear(x, z) && !nearbyDoor(x, z) && map.plan(x, z, ...placeAt('码头').door).length
+        const [a, b] = valid ? [x, z] : [0, 2.17]
+        setPosition(player, a, b)
+        door.sample(a, b)
       } else if (isNew || (next.place !== previous.place && next.place !== place)) {
         relocate(placeAt(next.place))
       }
       returnView = null
     }
-    const people = next.mode === 'intro' ? [] : (next.people ?? [])
+    const people = next.mode === 'intro' ? [] : (shot?.cast ?? next.people ?? [])
     const wanted = new Set(people.map((p) => p.id))
     for (const actor of actors.values()) if (actor !== player && !wanted.has(actor.id)) forget(actor)
     const occupied = new Map()
+    const pair = shot?.action === 'talk' && people.length === 2
     // Reserve each doorway for the player, and use the nearest remaining
     // walkable position for each other person at this destination.
     const reserved = next.mode === 'play' ? sites.map((s) => s.door) : []
@@ -415,12 +455,49 @@ export function createDiorama(container, opts = {}) {
       const actor = person(p)
       const index = occupied.get(site.name) ?? 0
       occupied.set(site.name, index + 1)
-      const [a, b] = standingSpot(site, map, reserved, next.mode === 'watch' && !index)
+      const [x, z] = site.door
+      // Keep both faces at the same depth, even at an oblique camera angle.
+      const offset = index ? 0.644 : -0.644
+      const beach = site.name === '海边'
+      const spot = [
+        x + Math.cos(azimuth) * offset + (beach ? 0.23 : 0),
+        z - Math.sin(azimuth) * offset + (beach ? 0.33 : 0),
+      ]
+      const [a, b] =
+        pair && map.clear(...spot) ? spot : standingSpot(site, map, reserved, next.mode === 'watch' && !index)
       reserved.push([a, b])
       const side = Math.sign(a - site.door[0])
       if (!existing || reset || next.mode === 'watch') {
         setPosition(actor, a, b)
-        actor.facing = actor.root.rotation.y = azimuth - side * 0.23
+        const work = shot && deskPoses.has(actor.pose)
+        const profile = actor.pose === 'telescope' ? 0.86 : work ? 0.32 : 0
+        actor.facing = actor.root.rotation.y =
+          azimuth + (pair ? (index ? -1.08 : 1.08) : profile - side * 0.23)
+        if (shot && actor.pose === 'wake') {
+          const cottage = island.buildings.find((m) => m.userData.place === site.name)
+          actor.root.position.copy(cottage.position)
+          actor.root.position.x -= 0.94
+          actor.root.position.y += 1.25
+          actor.root.position.z += (site.d - 0.37) / 2 + 0.125
+          actor.facing = actor.root.rotation.y = 0
+        }
+        if (shot && actor.pose === 'walk') {
+          // The shore path is on the sand, in front of the parasol and trees.
+          // Stay behind the mooring posts on the narrow part of the quay.
+          const z0 = site.name === '海边' ? 7.64 : b
+          setPosition(actor, a, z0)
+          const end = (sign) => {
+            for (let distance = 1.48; distance >= 0.23; distance -= 0.1) {
+              const u = a + (site.name === '码头' ? 0 : sign * distance)
+              const v = z0 + (site.name === '码头' ? sign * distance : 0)
+              if (map.openLine(a, z0, u, v)) return [u, v]
+            }
+            return [a, z0]
+          }
+          actor.stroll = [end(-1), end(1)]
+          actor.nextStop = site.name === '码头' || azimuth > 0 ? 1 : 0
+          actor.path = []
+        }
       } else if (a !== actor.gotoX || b !== actor.gotoZ) {
         const pos = actor.root.position
         actor.path = map.plan(pos.x, pos.z, a, b)
@@ -466,13 +543,25 @@ export function createDiorama(container, opts = {}) {
   }
   function advance(actor, dt) {
     const p = actor.root.position
+    if (shot && actor.stroll && !actor.path.length) {
+      actor.path = [actor.stroll[actor.nextStop]]
+      actor.nextStop = 1 - actor.nextStop
+    }
     const keyboard = actor === player && playable()
     const k = (key) => (keys.has(key) ? 1 : 0)
     const x = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')
     const z = k('KeyS') + k('ArrowDown') - k('KeyW') - k('ArrowUp')
     const manual = keyboard && (x || z)
     const speed =
-      actor !== player ? 1.76 : manual ? (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5.5 : 3.45) : 4.25
+      actor !== player
+        ? shot?.action === 'walk'
+          ? 1.01
+          : 1.76
+        : manual
+          ? keys.has('ShiftLeft') || keys.has('ShiftRight')
+            ? 5.5
+            : 3.45
+          : 4.25
     let budget = speed * dt,
       moving = false
     if (state.mode === 'play' && !playable()) budget = 0
@@ -527,29 +616,40 @@ export function createDiorama(container, opts = {}) {
     }
     const delta = opposite(actor.facing, actor.root.rotation.y)
     actor.root.rotation.y += delta * (1 - Math.exp(-dt * 13))
-    actor.animate(time.value + (Number(actor.id) || 0) * 0.721, dt, moving)
+    actor.animate(shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721, dt, moving)
   }
 
   function positionCamera(dt) {
     const aspect = width / height
     const intro = state.mode === 'intro',
       watch = state.mode === 'watch'
+    const sleeping = shot?.action === 'sleep'
+    const waking = shot?.action === 'wake'
     const follow = 1 - Math.exp(-dt * 10)
     azimuth += (wantedAngle - azimuth) * follow
     scale += (wantedScale - scale) * follow
     const viewH = intro
       ? Math.max(22, 43 / aspect)
       : watch
-        ? Math.max(4.5, 5.15 / aspect)
+        ? sleeping
+          ? Math.max(6.25, 4.85 / aspect)
+          : waking
+            ? Math.max(2.15, 1.89 / aspect)
+            : Math.max(4.15, 3.05 / aspect)
         : clamp(16.8 / aspect, 9.3, 15.5) / scale
     const viewW = viewH * aspect,
-      elevation = watch ? (shots[state.place]?.[1] ?? 0.5) : intro ? 0.744 : 0.72
+      elevation = waking ? 0.267 : watch ? (shots[state.place]?.[1] ?? 0.5) : intro ? 0.744 : 0.72
     if (intro) {
       const shift = viewW * (aspect < 0.92 ? 0.04 : 0.182)
       destination.set(-Math.cos(azimuth) * shift, 1.28, Math.sin(azimuth) * shift)
     } else if (watch) {
-      const [x, z] = placeAt(state.place).door
-      destination.set(x, floorY(x, z) + 0.86, z)
+      const site = placeAt(state.place)
+      const [x, z] = site.door
+      if (sleeping) destination.set(site.x, floorY(site.x, site.z) + 1.12, site.z + 0.3)
+      else if ((waking || shot.action === 'walk') && actors.size) {
+        const p = actors.get(shot.cast.find((p) => p.pose === shot.action).id).root.position
+        destination.set(p.x, p.y + (waking ? -0.18 : 0.51), p.z)
+      } else destination.set(x, floorY(x, z) + 0.51, z)
     } else {
       destination.copy(player.root.position)
       destination.y += 0.87
@@ -572,20 +672,49 @@ export function createDiorama(container, opts = {}) {
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     if (intro) return
+    const at = player?.root.position ?? center
+    if (Math.abs(maskedAngle - azimuth) < 0.001 && maskedAt.distanceToSquared(at) < 0.0001) return
+    maskedAngle = azimuth
+    maskedAt.copy(at)
     const subject = player ? [player] : Array.from(actors.values())
-    ray.ray.direction.copy(camera.position).sub(center).normalize()
+    // The silhouette of a pitched roof or a tree occupies much less than
+    // its box. Only cut an object once a ray hits an actual visible surface.
+    mask.ray.direction.copy(center).sub(camera.position).normalize()
+    mask.far = camera.position.distanceTo(center)
+    const samples = waking
+      ? [[0, 0]]
+      : watch
+        ? [
+            [0, 1.11],
+            [0, 0.36],
+            [-0.27, 0.78],
+            [0.27, 0.78],
+            [0, 0.09],
+          ]
+        : [
+            [0, 1.11],
+            [0, 0.36],
+          ]
     for (const prop of island.occluders) {
-      const fade = subject.some((actor) => {
-        ray.ray.origin.copy(actor.root.position)
-        ray.ray.origin.y += 0.37
-        if (ray.ray.intersectsBox(prop.userData.box)) return true
-        ray.ray.origin.y += 0.73
-        return ray.ray.intersectsBox(prop.userData.box)
-      })
+      const fade = subject.some((actor) =>
+        samples.some(([dx, dy]) => {
+          const origin = mask.ray.origin
+            .copy(actor.root.position)
+            .addScaledVector(mask.ray.direction, -mask.far)
+          origin.y += dy
+          origin.x += dx * Math.cos(azimuth)
+          origin.z -= dx * Math.sin(azimuth)
+          if (!mask.ray.intersectsBox(prop.userData.box)) return false
+          maskHits.length = 0
+          prop.raycast(mask, maskHits)
+          return maskHits.length > 0
+        }),
+      )
       prop.visible = !(watch && fade)
-      prop.material = fade ? cutaway : painted
+      prop.material = fade ? cutaway : sleeping && prop.userData.place === state.place ? dark : painted
       prop.renderOrder = fade ? 3 : 0
     }
+    maskHits.length = 0
   }
   function positionLabels() {
     if (!playable()) return
@@ -641,7 +770,8 @@ export function createDiorama(container, opts = {}) {
     if (closed) return
     frame = requestAnimationFrame(tick)
     if (!state || !width || !height || document.hidden) return
-    if (now - stamp < (state.mode === 'intro' ? 50 : 16)) return
+    const frameDelay = state.mode === 'intro' ? 50 : state.mode === 'play' && state.paused ? 500 : 16
+    if (stamp && now - stamp < frameDelay) return
     if (software) {
       if (
         playable() &&
@@ -652,7 +782,7 @@ export function createDiorama(container, opts = {}) {
           Math.abs(wantedAngle - azimuth) > 0.01)
       )
         lastMotion = now
-      const moving = lastMotion > 0 && now - lastMotion < 500
+      const moving = playable() && lastMotion > 0 && now - lastMotion < 500
       if (moving !== reduced) {
         reduced = moving
         resize()
@@ -665,7 +795,7 @@ export function createDiorama(container, opts = {}) {
     for (const actor of actors.values()) advance(actor, dt)
     if (closed) return
     separatePeople()
-    island.animate(time.value)
+    island.animate(time.value, shot?.action === 'sleep' ? state.place : null, !!shot)
     marker.scale.setScalar(1 + Math.sin(time.value * 6) * 0.13)
     positionCamera(dt)
     positionLabels()
@@ -714,29 +844,34 @@ export function createDiorama(container, opts = {}) {
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY })
     pan = e.button !== 0 || pointers.size > 1
-    lastPinch = 0
+    lastPinch = pinchDistance()
   })
+  function pinchDistance() {
+    const [a, b] = pointers.values()
+    return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
+  }
   listen(canvas, 'pointermove', (e) => {
     const p = pointers.get(e.pointerId)
     if (!playable() || !p) return
+    const dx = e.clientX - p.x
+    p.x = e.clientX
+    p.y = e.clientY
     if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 6) pan = true
     if (pan) {
       canvas.style.cursor = 'grabbing'
-      if (pointers.size === 1) wantedAngle -= (e.clientX - p.x) * 0.007
+      if (pointers.size === 1) wantedAngle -= dx * 0.007
       else {
-        const [a, b] = [...pointers.values()]
-        const distance = Math.hypot(a.x - b.x, a.y - b.y)
+        const distance = pinchDistance()
         if (distance > 5 && lastPinch > 5) zoom(distance / lastPinch)
         lastPinch = distance
       }
     }
-    p.x = e.clientX
-    p.y = e.clientY
   })
   listen(canvas, 'pointerup', (e) => {
     if (playable() && pointers.has(e.pointerId) && !pan && e.button === 0) pick(e)
     pointers.delete(e.pointerId)
     if (!pointers.size) clearPointer()
+    else lastPinch = pinchDistance()
   })
   listen(canvas, 'pointercancel', clearPointer)
   listen(document, 'visibilitychange', clearMotion)
@@ -773,6 +908,7 @@ export function createDiorama(container, opts = {}) {
     abort.abort()
     observer.disconnect()
     disposeScene(scene)
+    dark.dispose()
     cutaway.dispose()
     painted.dispose()
     renderer.dispose()

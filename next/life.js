@@ -1,4 +1,5 @@
 import { DAY, clamp, dayOf, islandOf, midnight, pick, prepend, record, remember, roll } from './events.js'
+import { workBeat } from './threads.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -190,7 +191,7 @@ export function startProject(w, p, first = false) {
     p.goal = '再试一次《' + p.project.title + '》'
     p.activity = '摊开旧草稿'
     const e = record(w, p.id, 'project', '重新开工', '把《' + p.project.title + '》从箱底找了出来。这一次想换个办法。', {
-      cause: p.project.source, activity: p.activity, milestone: true,
+      cause: p.project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'resume'),
     })
     p.project.source = e.id
     remember(p, e)
@@ -220,7 +221,7 @@ export function startProject(w, p, first = false) {
     : fromOpportunity ? '手边正好有条件，不妨拿它练习。' : '想试试不熟悉的事。'
   const e = record(w, p.id, first ? 'opportunity' : 'project', first ? '做了第一个决定' : '立了新计划',
     opening + '《' + title + '》，第一步去' + spec.place + '找' + spec.material + '。', {
-      cause: spark?.source ?? prev?.source, reason, milestone: true, activity: p.activity,
+      cause: spark?.source ?? prev?.source, reason, milestone: true, activity: p.activity, thread: workBeat(p, 'start'),
     })
   p.project.source = e.id
   if (spark || (p.inspiration && dayOf(w) - dayOf(w, p.inspiration.at) >= 7)) p.inspiration = null
@@ -232,7 +233,9 @@ function publish(w, p, item, source) {
   if (roll(w, p.id, 320) >= share) return
   const detail = '我做完了《' + item.name + '》。' + (has(p, '诚实') && p.project.setback
     ? '中途返工过，连出错的那一页也留下了。' : '做法记在留言册里，想试的人可以拿去用。')
-  const event = record(w, p.id, 'public', '留下制作笔记', detail, { public: true, cause: source, item: item.id, milestone: true })
+  const event = record(w, p.id, 'public', '留下制作笔记', detail, {
+    public: true, cause: source, item: item.id, milestone: true, thread: workBeat(p, 'publish', item),
+  })
   prepend(w.notices, { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name }, 32)
 }
 
@@ -244,7 +247,7 @@ function addressObstacle(w, p, spec) {
     p.goal = '暂时放下《' + project.title + '》'
     project.status = '搁置'
     const e = record(w, p.id, 'project', '把计划搁在一边', '《' + project.title + '》还没解决「' + project.obstacle + '」的问题。今天不想硬撑了。', {
-      cause: project.source, activity: p.activity, milestone: true,
+      cause: project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'pause'),
     })
     project.source = e.id
     p.shelved = { ...project, steps: [...project.steps] }
@@ -254,7 +257,7 @@ function addressObstacle(w, p, spec) {
   const lead = project.helper ? '把上次听来的建议试了一遍，' : '拆开来又看了一遍，'
   p.activity = spec.fix
   const e = record(w, p.id, 'project', '找到办法', lead + spec.fix + '。《' + project.title + '》又能往下做了。', {
-    cause: project.source, activity: p.activity, milestone: true,
+    cause: project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'fix'),
   })
   project.status = '在做'
   project.obstacle = ''
@@ -276,7 +279,7 @@ function reserveForDisplay(w, p, item, source) {
   const title = displays[item.theme]
   const e = record(w, p.id, 'project', '留下第一件展品',
     '没有把《' + item.name + '》收进柜子。想在' + p.place + '做一处' + title + '，让以后路过的人也能用得上。', {
-      cause: source, item: item.id, milestone: true,
+      cause: source, item: item.id, milestone: true, thread: workBeat(p, 'reserve', item),
     })
   p.series = {
     title, theme: item.theme, item, place: p.place, startedAt: w.min, nextAt: w.min + 2 * DAY,
@@ -299,7 +302,7 @@ export function workOnDisplay(w, p) {
     const e = record(w, p.id, 'project', p.activity, planning
       ? '找到了摆放' + s.title + '的地方，来回走了两趟，确认不会挡住过道。'
       : '把《' + s.item.name + '》的来历写在' + s.title + '旁边，又把字放大了一点。', {
-      cause: s.source, item: s.item.id, milestone: true,
+      cause: s.source, item: s.item.id, milestone: true, thread: workBeat(p, planning ? 'measure' : 'label', s.item),
     })
     s.source = e.id
     s.nextAt = w.min + (planning ? 3 : 4) * DAY
@@ -309,14 +312,14 @@ export function workOnDisplay(w, p) {
   p.activity = '打开' + s.title
   const detail = s.title + '开放了。来' + p.island + '的' + s.place + '，就能看到《' + s.item.name + '》。'
   const e = record(w, p.id, 'public', '向路过的人开放', detail, {
-    public: true, cause: s.source, activity: p.activity, item: s.item.id, milestone: true,
+    public: true, cause: s.source, activity: p.activity, item: s.item.id, milestone: true, thread: workBeat(p, 'open', s.item),
   })
   const previous = w.landmarks.findIndex(x => x.island === p.island && x.place === s.place)
   if (previous >= 0) {
     const [old] = w.landmarks.splice(previous, 1)
     prepend(w.people[old.maker].shelf, old, 12)
     record(w, p.id, 'item', '收回旧展品', '把上一次陈列的《' + old.name + '》收回家中的架子上。', {
-      item: old.id, cause: old.sourceEvent,
+      item: old.id, cause: old.sourceEvent, thread: old.maker === p.id ? workBeat(p, 'retire', old) : null,
     })
   }
   w.landmarks.unshift({ ...s.item, island: p.island, place: s.place, title: s.title, openedAt: w.min, sourceEvent: e.id })
@@ -332,6 +335,7 @@ function finishProject(w, p, spec) {
   project.status = '完成'
   project.finishedAt = w.min
   const item = newItem(w, p, 'work', project.theme, project.title, project.input)
+  item.workId = project.id
   storeItem(p, item)
   p.skills[project.theme]++
   p.completed++
@@ -339,14 +343,22 @@ function finishProject(w, p, spec) {
   p.goal = '想想《' + project.title + '》接下来的用处'
   p.mood = clamp(p.mood + 14)
   const e = record(w, p.id, 'project', '完成作品', '《' + project.title + '》做完了。' + spec.test + '。', {
-    cause: project.source, activity: p.activity, item: item.id, milestone: true,
+    cause: project.source, activity: p.activity, item: item.id, milestone: true, thread: workBeat(p, 'finish', item),
   })
   project.source = e.id
   remember(p, e)
   publish(w, p, item, e.id)
-  if (!p.series && (p.completed === 1 || roll(w, p.id, 325) < 0.35 + p.traits.empathy * 0.004)) {
-    reserveForDisplay(w, p, item, e.id)
-  }
+  if (p.series) return
+  // Publishing notes leaves the original in hand. Making it available to
+  // visitors instead costs the piece itself and several days of work.
+  const previous = p.skills[project.theme] - 1
+  const share = 0.14 + p.traits.empathy * 0.0032 + p.traits.social * 0.002 - (p.traits.autonomy - 50) * 0.001 +
+    (has(p, '助人') ? 0.14 : 0) + (has(p, '创造') ? 0.06 : 0) + (project.helper ? 0.11 : 0) +
+    Math.min(previous, 3) * 0.04
+  if (roll(w, p.id, 325) < share) reserveForDisplay(w, p, item, e.id)
+  else record(w, p.id, 'project', '先把原作留在身边', '小心地收好《' + item.name + '》。这回先不布展了。', {
+    cause: e.id, item: item.id, thread: workBeat(p, 'keep', item),
+  })
 }
 
 const revisions = [
@@ -376,7 +388,7 @@ export function workOnProject(w, p) {
       storeItem(p, item)
       p.activity = '备好' + item.name
       const e = record(w, p.id, 'item', '收集材料', '在' + p.place + '找到了' + item.name + '，打算留给《' + project.title + '》。', {
-        cause: project.source, activity: p.activity, item: item.id,
+        cause: project.source, activity: p.activity, item: item.id, thread: workBeat(p, 'supply'),
       })
       project.source = e.id
       return
@@ -399,7 +411,7 @@ export function workOnProject(w, p) {
       p.goal = '解决《' + project.title + '》遇到的麻烦'
       p.mood = clamp(p.mood - 13)
       const e = record(w, p.id, 'project', '遇到难处', '《' + project.title + '》出了点岔子，' + spec.snag + '。', {
-        cause: project.source, activity: p.activity, milestone: true,
+        cause: project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'block'),
       })
       project.source = e.id
       remember(p, e)
@@ -425,8 +437,9 @@ export function workOnProject(w, p) {
   const prefix = before === 0 ? '《' + project.title + '》开工了。用上' + spec.material + '，'
     : before < project.target / 2 && project.progress >= project.target / 2 ? '《' + project.title + '》过半了。' : ''
   const e = record(w, p.id, 'project', verb, prefix + step + '。', {
-      cause: project.source, item: project.input, activity: p.activity,
-    })
+    cause: project.source, item: project.input, activity: p.activity,
+    thread: before === 0 ? workBeat(p, 'craft') : null,
+  })
   project.source = e.id
 }
 

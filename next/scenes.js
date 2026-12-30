@@ -49,7 +49,12 @@ export function reels(w, id) {
     'rest',
   ])
   return visibleEvents(w, 'all')
-    .filter((ev) => ev.actor === id && ev.shot && allowed.has(ev.kind))
+    .filter(
+      (ev) =>
+        ev.shot &&
+        allowed.has(ev.kind) &&
+        (ev.actor === id || (ev.kind === 'social' && ev.shot.people.includes(id))),
+    )
     .map((ev) => {
       const { id, actor, at, detail, verb, place, island, kind, shot } = ev
       return { id, actor, at, detail, verb, place, island, kind, shot }
