@@ -214,10 +214,101 @@ def check_future(browser, builds, sample):
         print("✓ future rule and unknown draft fields can only be backed up", flush=True)
 
 
+def check_continuation(browser, builds):
+    """Use the actual window build, including its pagehide handler, to save the plant."""
+    with fresh_page(browser, builds) as page:
+        page.set_viewport_size({"width": 340, "height": 690})
+        page.goto(BEFORE)
+        click(page, "sample")
+        click(page, "confirm")
+        click(page, "gameMenu")
+        click(page, "leave")
+        source = slots(page, CURRENT)[0]
+        check(source["rules"] == "isles-sill-7", "Expected the e0223bf build")
+        source["seed"] = 3
+        source["draft"].update(dict(name="秋池", date="2023-06-01", startMinute=120, count=2,
+                                    interests=["种植"], memories=[], ink=[], answers={}, values=[],
+                                    probes={}, overrides={}))
+        key = CURRENT + source["id"]
+        store(page, key, json.dumps(source, ensure_ascii=False))
+        page.reload()
+        click(page, "resume")
+        click(page, "go", "菜园")
+        click(page, "collect")
+        click(page, "make")
+        click(page, "go", "住处")
+        click(page, "window")
+        click(page, "tryPot")
+        click(page, "tryPot", "3:1")
+        click(page, "placePot")
+        click(page, "markPot")
+        expect(page.locator("dialog[open]")).to_contain_text("入夜")
+        page.goto(SITE)
+        original = raw(page, key)
+        old = json.loads(original)
+        check(old["min"] == 0 and len(old["log"]) >= 6, "Missing previous actions")
+        page.clock.set_fixed_time(EPOCH / 1000 + 8 * 3600)
+        page.goto(AFTER)
+        click(page, "historical", source["id"])
+        expect(page.locator("dialog[open]")).to_contain_text("在副本中继续")
+        page.locator("#archive-restart").click()
+        expect(page.locator("dialog[open]")).to_contain_text("从共同起点新建")
+        click(page, "close")
+        check(len(slots(page, CURRENT)) == 1 and raw(page, key) == original, "Inspected copy was saved")
+        click(page, "library")
+        export = download(page, "exportArchive", source["id"])
+        check(export == original.encode(), "Export changed bytes")
+        click(page, "library")
+        click(page, "historical", source["id"])
+        click(page, "confirm")
+        expect(page.locator("#game-day")).to_contain_text("10:00")
+        click(page, "here")
+        click(page, "window")
+        expect(page.locator("dialog[open]")).to_contain_text("高过了")
+        click(page, "turnPot")
+        click(page, "markPot")
+        page.goto(SITE)
+        copies = [r for r in slots(page, CURRENT) if r["id"] != source["id"]]
+        check(len(copies) == 1, "Expected exactly one continuation")
+        copy = copies[0]
+        check(copy["epoch"] == source["epoch"] and copy["min"] == 480, "Continuation reset the clock")
+        check(copy["chapters"] == [dict(rules=old["rules"], min=480, count=len(old["log"]))],
+              "Wrong moment or action count at the boundary")
+        check(copy["log"][:-2] == old["log"], "Previous actions changed")
+        check(raw(page, key) == original, "Old slot changed")
+        new_key = CURRENT + copy["id"]
+        copy_bytes = raw(page, new_key)
+        page.goto(BEFORE)
+        click(page, "library")
+        expect(page.locator('dialog [data-a="resume"]')).to_have_count(1)
+        expect(page.locator('dialog [data-a="historical"]')).to_have_count(1)
+        check(raw(page, new_key) == copy_bytes, "Old client updated the new archive")
+        page.goto(AFTER)
+        click(page, "resume", copy["id"])
+        click(page, "here")
+        click(page, "window")
+        expect(page.locator("dialog[open]")).to_contain_text("刻痕 2 / 8")
+        click(page, "close")
+        click(page, "gameMenu")
+        click(page, "leave")
+        page.locator("#import").set_input_files({
+            "name": "synthetic.json", "mimeType": "application/json", "buffer": export,
+        })
+        expect(page.locator("dialog[open]")).to_contain_text("在副本中继续")
+        click(page, "confirm")
+        expect(page.locator("#game-day")).to_contain_text("10:00")
+        click(page, "here")
+        click(page, "window")
+        expect(page.locator("dialog[open]")).to_contain_text("刻痕 1 / 8")
+        check(len(slots(page, CURRENT)) == 3 and raw(page, key) == original, "Import changed original")
+        print("✓ resumed old windows in two independent copies after eight hours, original unchanged", flush=True)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preview", type=Path, help="CHECKPOINT.html built from commit 5be299f")
     parser.add_argument("current", type=Path, help="CHECKPOINT.html with versioned saves")
+    parser.add_argument("--sill", type=Path, help="Also rehearse continuation from the e0223bf window build")
     args = parser.parse_args()
     builds = {BEFORE: args.preview.resolve(strict=True), AFTER: args.current.resolve(strict=True)}
     with sync_playwright() as pw:
@@ -228,6 +319,8 @@ def run():
             for seed in (1, 3, 10, 4201781):
                 check_transition(browser, builds, sample, seed)
             check_future(browser, builds, sample)
+            if args.sill:
+                check_continuation(browser, {BEFORE: args.sill.resolve(strict=True), AFTER: builds[AFTER]})
         finally:
             browser.close()
 

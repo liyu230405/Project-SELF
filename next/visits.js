@@ -1,8 +1,14 @@
 import { clamp, dayOf, islandOf, midnight, pick, record, roll } from './events.js'
 import { fairKit } from './fair-kit.js'
+import { FAIR, since } from './editions.js'
 
 // These are things a visitor can do alone even if nobody else turns up.
 const venues = ['图书馆', '菜园', '工坊', '海边', '电台', '灯塔', '面包店', '潮汐站']
+// The old outing may be a bookmarked frame. Preserve exactly what the
+// visitor intended to do, including its wording, while replaying that day.
+const previous = ['整理旧借阅卡', '辨认当季的种子', '修补旧物', '沿海滩捡拾漂流物',
+  '试听各岛的声音', '登记远处的帆影', '试一批新面粉', '对照今天的潮线']
+const activity = (w, place) => since(w, FAIR) ? fairKit(place).activity : previous[venues.indexOf(place)]
 const sessions = [[600, 675], [870, 960], [1160, 1215]]
 
 // The calendar is public before anyone decides to travel. Shuffle all islands
@@ -23,7 +29,7 @@ export function openDay(w, day = dayOf(w)) {
   const [from, to] = sessions[(round + offset) % sessions.length]
   const zero = midnight(w, day)
   const place = pick(venues, roll(w, -1, 335, day))
-  return { day, island, place, start: zero + from, end: zero + to, activity: fairKit(place).activity }
+  return { day, island, place, start: zero + from, end: zero + to, activity: activity(w, place) }
 }
 
 export function atOpenDay(w, p = w.me) {
@@ -147,7 +153,7 @@ export function stepOuting(w, p, { weatherAt, keepPromise, onPier }) {
   } else {
     p.place = place
     p.energy = clamp(p.energy - 3)
-    p.activity = cause ? '寻找广播里的声音' : fairKit(place).activity
+    p.activity = cause ? '寻找广播里的声音' : activity(w, place)
     if (cause) {
       record(w, p.id, 'travel', '循着广播来访', '昨天听过一段来自' + island + '的广播。今天决定亲自来电台看看。', {
         cause, activity: p.activity,

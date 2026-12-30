@@ -10,6 +10,8 @@ import {
   restore,
   baseWorld,
   archivedOrigin,
+  canContinue,
+  continueRecord,
 } from './vault.js'
 import { openJournal } from './journal.js'
 import { openIsland } from './island.js'
@@ -55,13 +57,16 @@ function showTitle() {
     error = true
   }
   const first = saves.find((s) => !s.broken && !s.archived)
+  const previous = !first && saves.find((s) => s.archived && canContinue(s.rules))
   const start = draft
     ? btn('draft', '继续捏人', 'pen', 'primary hero-action')
     : first
       ? btn('resume', '继续生活', 'boat', 'primary hero-action', first.id)
-      : error
-        ? btn('library', '检查草稿', 'info', 'primary hero-action')
-        : btn('new', '开始捏人', 'pen', 'primary hero-action')
+      : previous
+        ? btn('historical', '继续上次的生活', 'boat', 'primary hero-action', previous.id)
+        : error
+          ? btn('library', '检查草稿', 'info', 'primary hero-action')
+          : btn('new', '开始捏人', 'pen', 'primary hero-action')
   app.innerHTML = `<section class="home" aria-label="回声群岛">
     <header class="home-tools">
       <div class="home-caption">${logo}<span>SELF STUDIO</span></div>
@@ -72,14 +77,14 @@ function showTitle() {
       <h1>回声群岛</h1>
       <p>从同一天出发，<br>另一个我会把日子过成什么样？</p>
       <div class="home-actions">${start}
-        ${draft || first ? btn('new', '新建人生', 'plus', 'secondary') : btn('sample', '先玩示例', 'compass', 'secondary')}
+        ${draft || first || previous ? btn('new', '新建人生', 'plus', 'secondary') : btn('sample', '先玩示例', 'compass', 'secondary')}
       </div>
       <nav class="home-files">
-        ${draft || first ? link('sample', '体验示例', 'compass') : ''}
+        ${draft || first || previous ? link('sample', '体验示例', 'compass') : ''}
         ${saves.length || error ? link('library', saves.length ? '本机档案 · ' + saves.length : '本机档案', 'book') : ''}
         ${link('import', '导入存档', 'load')}
       </nav>
-      ${draft ? `<small class="draft-note">草稿 · ${e(draft.data.name || '未署名')}　${Object.keys(draft.data.answers).length} 道已答</small>` : first ? `<small class="draft-note">${e(first.name)}　·　从 ${e(first.date)} 出发</small>` : ''}
+      ${draft ? `<small class="draft-note">草稿 · ${e(draft.data.name || '未署名')}　${Object.keys(draft.data.answers).length} 道已答</small>` : first ? `<small class="draft-note">${e(first.name)}　·　从 ${e(first.date)} 出发</small>` : previous ? `<small class="draft-note">${e(previous.name)}　·　可在副本里继续，原档保留</small>` : ''}
       ${error ? '<p class="warning">草稿暂时读不出来，原文已保留。请到本机档案检查。</p>' : !db ? '<p class="warning">本机存储暂不可用。游玩后请导出存档。</p>' : ''}
     </div>
     <footer class="edition">${ic('wave', 18)} <span>CHECKPOINT　/　预览版</span></footer>
@@ -100,7 +105,8 @@ function library() {
     if (r.draft)
       return `<div class="library-row">${row('copyOldDraft', r.draft, '早期捏人草稿 · 只读原件', 'pen', r.id)}
       ${tool('exportLegacy', '备份原文', 'save', r.id)}</div>`
-    return `<div class="library-row">${row('historical', r.name, r.date + ' · 其他版本 · 查看起点', 'book', r.id)}
+    const label = canContinue(r.rules) ? ' · 可接续进度 · 原档只读' : ' · 其他版本 · 查看起点'
+    return `<div class="library-row">${row('historical', r.name, r.date + label, 'book', r.id)}
               ${tool('exportArchive', '导出原档', 'save', r.id)}</div>`
   }
   let badDraft = ''
@@ -216,23 +222,26 @@ function startSession(r, w, afterSave = null, passed = 0) {
   if (!saved) notify('暂未写入本机，请通过菜单导出备份。')
 }
 
-async function resume(r, imported = false) {
+async function resume(r, imported = false, priorText = null) {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   promptAfter = cancel
   dialog('翻开手记', '<p data-progress>正在整理离开后的日子…</p>', btn('close', '取消', '', 'subtle'))
   try {
-    const w = await restore(r, Date.now(), async (min, end) => {
+    const progress = async (min, end) => {
       if (controller.signal.aborted) throw Error('已取消读取。')
       $('[data-progress]').textContent = '正在重现岛上的生活　' + Math.round((100 * min) / end) + '%'
       await new Promise((resolve) => setTimeout(resolve, 0))
-    })
+    }
+    const continuation = priorText !== null ? await continueRecord(priorText, Date.now(), progress) : null
+    if (continuation) r = continuation.record
+    const w = continuation?.world ?? (await restore(r, Date.now(), progress))
     if (controller.signal.aborted) return
     if (imported) {
       r.id = nonce()
       r.revision = null
     }
-    startSession(r, w, null, Math.max(0, w.min - r.min))
+    startSession(r, w, null, continuation?.passed ?? Math.max(0, w.min - r.min))
     if (promptAfter === cancel) promptAfter = null
   } catch (err) {
     if (controller.signal.aborted || promptAfter !== cancel) return
@@ -241,8 +250,21 @@ async function resume(r, imported = false) {
     failure(err)
   }
 }
-function showArchive(origin) {
+function showArchive(origin, text) {
   const d = origin.draft
+  if (text && canContinue(origin.rules)) {
+    confirmation(
+      '把日子接着过下去',
+      `<p>${e(d.name)} · ${e(d.date)} ${hm(d.startMinute)} 启程 · ${d.count} 位自己</p>
+      <p>先按当时的生活规则补完离开的时间。手记、约定和书签都带到新副本里，从此刻起用这一版的规则。</p>
+      <p>原档「${e(origin.rules)}」仍在原处。两份人生独立，之后的经历各自保留。</p>
+      <button type="button" class="link" id="archive-restart">${ic('book')}我只想沿用起点</button>`,
+      '在副本中继续',
+      () => resume(null, false, text),
+    )
+    $('#archive-restart').onclick = () => showArchive(origin)
+    return
+  }
   confirmation(
     '这段生活属于另一版游戏',
     `<p>${e(d.name)} · ${e(d.date)} ${hm(d.startMinute)} · ${d.count} 位自己</p>
@@ -279,7 +301,7 @@ importInput.addEventListener('change', async () => {
     if (file.size > 3 * MAX_TEXT) throw Error('文件太大，请核对新版存档。')
     const text = await file.text()
     const archive = archivedOrigin(text)
-    if (archive) return showArchive(archive)
+    if (archive) return showArchive(archive, text)
     const r = parseRecord(text)
     confirmation(
       '在此设备上继续？',
@@ -358,8 +380,10 @@ async function command(a, v, node) {
       return
     case 'exportFile':
       return offerDownload(JSON.stringify(db.read(v)))
-    case 'historical':
-      return showArchive(db.archive(v).origin)
+    case 'historical': {
+      const { origin, text } = db.archive(v)
+      return showArchive(origin, text)
+    }
     case 'exportArchive':
       return offerDownload(db.archive(v).text)
     case 'exportLegacy':

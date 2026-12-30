@@ -4,6 +4,7 @@ import { beginFilmMarks, finishFilmMarks, setFilmMark } from './film-marks.js'
 import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { FAIR_ACTIONS, validFairAction } from './fair.js'
+import { checkChapters, currentEdition, supportsEdition, useEdition } from './editions.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -13,7 +14,7 @@ import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.
 export const FORMAT = 'self.checkpoint/session-1'
 // The container and simulation evolve independently. Change this identifier
 // when a new decision can reinterpret a previously successful intervention.
-export const RULES = 'isles-fair-8'
+export const RULES = currentEdition
 // The unversioned client would treat a new "rules" field as corruption.
 // Keep every new write, including unfinished drafts, out of its namespace.
 export const PREFIX = 'self.checkpoint.v2.'
@@ -65,6 +66,7 @@ const recordKeys = [
   'log',
   'markers',
   'pencil',
+  'chapters',
 ]
 const actionKeys = ['type', 'text', 'target', 'place', 'island', 'item', 'at', 'intent', 'x', 'z', 'beacon']
 
@@ -77,6 +79,10 @@ export function minutesAt(record, now = Date.now()) {
 // the choice history nor its seed can be replaced under a running simulation.
 function lockOrigin(r) {
   freezeTree(r.draft)
+  if (r.chapters) {
+    freezeTree(r.chapters)
+    Object.defineProperty(r, 'chapters', { writable: false, configurable: false })
+  }
   for (const key of ['format', 'rules', 'epoch', 'seed', 'draft']) {
     Object.defineProperty(r, key, { writable: false, configurable: false })
   }
@@ -135,9 +141,10 @@ function sameRules(r) {
   requireThat(r.rules === RULES, '这份档案使用另一版生活规则。请用启程时的游戏打开，或用共同起点重新出发。')
 }
 
-function checkRecord(r, now, creating = false) {
+function checkRecord(r, now, creating = false, continuing = false) {
   requireThat(obj(r) && r.format === FORMAT, '只能读取新版 Checkpoint 档案。旧版存档请在 Alpha 2 打开。')
-  sameRules(r)
+  if (!continuing) sameRules(r)
+  else requireThat(canContinue(r.rules), '这份档案需要用启程时的版本打开。')
   requireThat(Object.keys(r).every((k) => recordKeys.includes(k)))
   requireThat(validId(r.id) && (validId(r.revision) || r.revision === null))
   requireThat(Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff)
@@ -145,6 +152,7 @@ function checkRecord(r, now, creating = false) {
   requireThat(r.min <= Math.floor((r.last - r.epoch) / MINUTE), '时间记录不一致。')
   requireThat(r.epoch >= EARLIEST && r.last <= now + DAY, '请核对设备日期与存档时间。')
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
+  checkChapters(r)
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
   if ('markers' in r) {
     requireThat(
@@ -205,13 +213,19 @@ export function archivedOrigin(text) {
   requireThat(Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff)
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG && safeTime(r.min))
   checkDraft(r.draft, true, lastDepartureDay(r.epoch))
-  return freezeTree({ id: r.id, rules: r.rules ?? '未标记的内测版', draft: r.draft, seed: r.seed })
+  const last = canContinue(r.rules) && safeTime(r.last) ? r.last : 0
+  return freezeTree({ id: r.id, rules: r.rules ?? '未标记的内测版', draft: r.draft, seed: r.seed, last })
 }
 
 export function baseWorld(record) {
   sameRules(record)
+  return initialWorld(record)
+}
+
+function initialWorld(record) {
+  checkChapters(record)
   const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
-  return createWorld(checkpoint, starts, record.seed)
+  return createWorld(checkpoint, starts, record.seed, record.chapters?.[0].rules ?? record.rules)
 }
 
 // The log normally only grows by appending one action. Count its serialized
@@ -302,13 +316,18 @@ export function intervene(record, w, action) {
 }
 
 export async function restore(record, now = Date.now(), yieldFrame = async () => {}) {
-  const w = baseWorld(record)
+  sameRules(record)
+  return replay(record, now, yieldFrame)
+}
+
+async function replay(record, now, yieldFrame) {
+  const w = initialWorld(record)
   if (record.markers) beginFilmMarks(w, record.markers, record.min)
   const target = minutesAt(record, now)
   let started = performance.now()
-  for (let i = 0; i <= record.log.length; i++) {
-    const entry = record.log[i]
-    const until = entry ? entry.min : target
+  const chapters = record.chapters ?? []
+  let part = 0
+  async function runUntil(until) {
     requireThat(safeTime(until) && until >= w.min && until <= target, '行动时间与存档不一致。')
     while (w.min < until) {
       const before = w.min
@@ -319,6 +338,15 @@ export async function restore(record, now = Date.now(), yieldFrame = async () =>
         started = performance.now()
       }
     }
+  }
+  for (let i = 0; i <= record.log.length; i++) {
+    while (chapters[part]?.count === i) {
+      await runUntil(chapters[part].min)
+      part++
+      useEdition(w, chapters[part]?.rules ?? record.rules)
+    }
+    const entry = record.log[i]
+    if (!entry || w.min !== entry.min) await runUntil(entry ? entry.min : target)
     if (entry) {
       const action = structuredClone(entry.action)
       checkAction(action, record.draft.count)
@@ -327,6 +355,30 @@ export async function restore(record, now = Date.now(), yieldFrame = async () =>
   }
   if (record.markers) record.markers = finishFilmMarks(w)
   return w
+}
+
+export const canContinue = (rules) => supportsEdition(rules) && rules !== RULES
+
+// Replay every elapsed minute with its original decisions first. Only the
+// newly named copy can take a new action under today's rules. No storage is
+// touched here, even when validation fails or the player cancels the replay.
+export async function continueRecord(text, now = Date.now(), yieldFrame = async () => {}) {
+  const source = decode(text)
+  checkRecord(source, now, false, true)
+  const w = await replay(source, now, yieldFrame)
+  const boundary = { rules: source.rules, count: source.log.length, min: w.min }
+  const next = {
+    ...source,
+    id: nonce(),
+    revision: null,
+    rules: RULES,
+    chapters: [...(source.chapters ?? []), boundary],
+    min: w.min,
+    last: Math.max(source.last, now),
+  }
+  useEdition(w, RULES)
+  pack(next, w, now)
+  return { record: lockOrigin(next), world: w, passed: w.min - source.min }
 }
 
 export function pack(record, world, now = Date.now()) {
@@ -447,7 +499,7 @@ export function vault(storage) {
           out.push({
             id,
             archived: true,
-            last: 0,
+            last: origin.last,
             name: origin.draft.name,
             date: origin.draft.date,
             rules: origin.rules,
@@ -477,7 +529,7 @@ export function vault(storage) {
           out.push({
             id,
             archived: true,
-            last: 0,
+            last: origin.last,
             name: origin.draft.name,
             date: origin.draft.date,
             rules: origin.rules,

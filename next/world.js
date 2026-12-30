@@ -11,6 +11,7 @@ import { readPage } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
+import { SILL, FAIR, currentEdition, since, useEdition } from './editions.js'
 import { stepOuting } from './visits.js'
 import { seatAtTable, tryTableTalk, availableToMeet, recallTableTalk, finishTableTalks } from './table-talk.js'
 import { CARD_ACTIONS, cardAction, handOut } from './postcards.js'
@@ -46,7 +47,7 @@ function newSelf(cp, start, id) {
   }
 }
 
-export function createWorld(checkpoint, starts, seed = 42) {
+export function createWorld(checkpoint, starts, seed = 42, edition = currentEdition) {
   if (!Array.isArray(starts) || starts.length < 2 || starts.length > 8) throw RangeError('请从同一个起点出发，设定 2 至 8 位自己。')
   const cp = JSON.parse(JSON.stringify(checkpoint))
   cp.island = cp.island?.trim() || '起点岛'
@@ -69,6 +70,7 @@ export function createWorld(checkpoint, starts, seed = 42) {
     },
     people: entries.map((s, id) => newSelf(cp, s, id)),
   }
+  useEdition(w, edition)
   if (cp.ink) handOut(w)
   storeItem(w.me, newItem(w, w.me, 'work', '绘画', '印着港口风景的书签'))
   record(w, -1, 'travel', '抵达码头', '把出发日的明信片收进口袋。海图上标着' + entries.length + '座别的岛，暂时还没有谁的地址。')
@@ -502,8 +504,8 @@ function dueAppointment(w, date) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (CARD_ACTIONS.includes(a.type)) return cardAction(w, a)
-  if (SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
-  if (FAIR_ACTIONS.includes(a.type)) return fairAction(w, a)
+  if (since(w, SILL) && SILL_ACTIONS.includes(a.type)) return sillAction(w, a)
+  if (since(w, FAIR) && FAIR_ACTIONS.includes(a.type)) return fairAction(w, a)
   if ('beacon' in a && (a.type !== 'post' || typeof a.beacon !== 'boolean')) return reject('只有广播时才能附上电台路线。')
   if ('intent' in a && a.type !== 'write') return reject('只有写信时才能选择用意。')
   if ('actor' in a || 'target' in a && ['stepAway', 'travel', 'collect', 'make', 'post', 'seek'].includes(a.type)) return reject('只能替自己行动。')
@@ -768,7 +770,7 @@ function decide(w, p) {
     const before = w.seq
     duration = stepOuting(w, p, { weatherAt, keepPromise, onPier:noticePrint })
     const entry = w.events[0]
-    if (entry?.id > before && entry.verb === '参加开放日') visitFair(w, p, entry)
+    if (since(w, FAIR) && entry?.id > before && entry.verb === '参加开放日') visitFair(w, p, entry)
     seatAtTable(w, p, trip, duration)
   } else if (p.location !== p.island) {
     goHome(w, p)
@@ -791,7 +793,7 @@ function decide(w, p) {
       duration += 28
     } else takeBreak(w, p)
   }
-  tendSill(w, p)
+  if (since(w, SILL)) tendSill(w, p)
   if (p.place !== '住处') {
     if (!meetingFriend && !tryTableTalk(w, p)) encounter(w, p)
     if (!p.talkingUntil) checkBulletin(w, p)
