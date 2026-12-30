@@ -89,6 +89,14 @@ function retainExchange(w, event) {
 // comparison album (up to 32 in a bag, plus the one at the window).
 function retainMeasurement(w, old) {
   if (!old?.sill || old.actor !== -1 || !['placePot', 'markPot'].includes(old.sillAction)) return
+  // The diary and the older measurement can age out many seasons after
+  // their pot was put away. Keep its page with the original until retrieved.
+  const stored = w.me.chest?.[old.item]
+  if (stored) {
+    const pages = stored.album ??= []
+    if (old.sillAction !== 'placePot' || !pages.some(e => e.sillAction === 'placePot')) pages.push(old)
+    return
+  }
   const owned = (id) => w.me.sill?.id === id || w.me.bag.some(item => item.id === id)
   const album = w.measurements = (w.measurements ?? []).filter(e => owned(e.item))
   if (!owned(old.item)) return

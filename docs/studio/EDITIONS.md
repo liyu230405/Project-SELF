@@ -19,6 +19,12 @@
 
 从「最后一角面包」或更早的版本接续时，旧日的「交换心意」保留原来的作品归属。以后，另一个我把作品递给朋友，朋友可以拒绝。双方都有这段经历，玩家能在「另一个我 → 选片 → 递到手边的作品」回看，岛上的我不会因此认识他们。没有发生过的递送不会出现在选片里。
 
+「门后的木箱」从自己的岛上开。背包满了，先回住处，点「门后的木箱」。一批可以选一到八件，背包和家里的东西可以一起选。在「核对清单」里划掉挑错的那一件，或者直接关上，确认以前都不会搬动物件。确认后可以接着整理。再回来，试试搜「双环 第 1 天」或当时去过的岛名。
+
+木箱里的盆栽和背包里一样暂停生长。原来量过的高度和画面随盆保留。取出来摆回窗台，又能跟过去对照。回礼纸包、随身材料和亲手做的东西可以收好。晚饭的纸包、明信片和还在窗台上的盆栽另有去处。
+
+接续旧档时，箱子从空的开始，原来的背包不变。每次确认清单记一笔行动。箱子没有另设件数上限，仍受整份档案的行动和文字限额约束。如果用掉最后一笔，之后只能查看或导出，不能再取出或放入。
+
 ## 给后续制作团队
 
 第一批接续覆盖 `isles-encounters-6`（47f9ed4）和 `isles-sill-7`（e0223bf）到开放日版。支持的顺序见 `next/editions.js`。容器格式和模拟规则各自演进。仅调整镜头、按钮和布局通常无需改变规则。若会改变人物决定、物品归属、事件及顺序、旧操作能否成功或旧片段的事实，需要给规则单独命名。
@@ -40,6 +46,7 @@ npm run build
 python3 tools/checkpoint-smoke.py
 node tools/checkpoint-history.mjs /tmp/47f9ed4 /tmp/e0223bf
 node tools/checkpoint-bread.mjs --full
+node tools/checkpoint-chest.mjs --full
 python3 tools/checkpoint-compat.py /tmp/5be299f/dist/CHECKPOINT.html dist/CHECKPOINT.html --sill /tmp/e0223bf/dist/CHECKPOINT.html
 ```
 

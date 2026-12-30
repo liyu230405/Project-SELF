@@ -14,7 +14,8 @@ import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { nextTurn, sortChest } from './chest.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
 import {
@@ -177,6 +178,7 @@ function travel(w, a) {
   const from = w.me.island
   w.me.island = island
   w.me.place = place
+  if (place === '住处' && since(w, CHEST)) nextTurn(w.me)
   w.me.activity = sailing ? '渡海抵达' : '散步'
   noteVisit(w.me, island)
   const detail = (sailing ? '从' + from + '乘船到' + island + '，来到' : '走到') + place + '。'
@@ -203,7 +205,9 @@ function collect(w) {
   const day = dayOf(w)
   const samePlace = r => r.day === day && r.island === p.island && r.place === p.place
   if (p.collected.some(samePlace)) return reject('今天已经在这里取过材料了，明天再来。')
-  if (p.bag.length >= 32) return reject('背包满了，可以先把东西用掉或送给朋友。')
+  if (p.bag.length >= 32) return reject(since(w, CHEST)
+    ? '背包满了。可以回' + p.home + '的住处，放几件到木箱里。'
+    : '背包满了，可以先把东西用掉或送给朋友。')
   const item = newItem(w, p, 'material', theme, practice(theme).material, site?.id)
   storeItem(p, item)
   tagMaterial(w, item)
@@ -375,6 +379,7 @@ function write(w, p, a) {
 
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
+  if (since(w, CHEST) && a.type === 'sortChest') return sortChest(w, a)
   if (!since(w, BREAK)) return perform(w, a)
   if (since(w, BREAD) && BREAD_ACTIONS.includes(a.type)) return breadAction(w, a)
   if (since(w,TALK) && a.type==='speak') return sayIt(w,a)

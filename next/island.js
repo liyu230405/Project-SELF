@@ -1,4 +1,5 @@
 import { createPocket } from './pocket.js'
+import { createChestRoom } from './chest-room.js'
 import { createCinema } from './cinema.js'
 import { createPostOffice } from './post-office.js'
 import { createNotebook } from './notebook.js'
@@ -379,7 +380,7 @@ export function openIsland(app, record, w, api) {
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
-      ${me.place === '住处' ? windows.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
+      ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
@@ -633,7 +634,8 @@ export function openIsland(app, record, w, api) {
       return ok
     },
   })
-  const pocket = createPocket(w, { stamp, audience, here, windows, office, table })
+  const chest = createChestRoom(w, record, { atSite, stamp, audience, tick, applyNow, unsaved: () => !!saveIssue })
+  const pocket = createPocket(w, { stamp, audience, here, windows, office, table, chest })
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
@@ -725,6 +727,7 @@ export function openIsland(app, record, w, api) {
     if (
       cinema.command(a, v) ||
       playback ||
+      chest.command(a, v) ||
       table.command(a, v) ||
       rests.command(a, v) ||
       agenda.command(a, v) ||

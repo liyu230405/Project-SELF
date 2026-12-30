@@ -921,6 +921,109 @@ def four_knots(game):
     check(game.records()[0]["log"] == before, "Filtering or looking at an item wrote an action")
 
 
+def home_chest(game):
+    """Only the actual owner may pack things. An exchange needs one explicit confirmation."""
+    p, click = game.page, game.click
+    full_bag_fixture(game)
+    log = lambda: game.records()[0]["log"]
+    click("bag")
+    expect(game.modal).to_contain_text("背包满了")
+    expect(game.modal.locator('[data-a="chest"]')).to_have_count(0)
+    click("go", "住处")
+    expect(game.modal).to_contain_text("门后的木箱", timeout=30000)
+    last = log()
+    click("chest")
+    search, pieces = p.locator("#chest-search"), game.modal.locator(".chest-piece")
+    expect(pieces).to_have_count(12)
+    expect(game.modal.locator(".chest-art .pocket-art")).to_have_count(0)
+    expect(game.modal.locator('[data-a="chestReview"]')).to_be_disabled()
+    p.select_option("#chest-jump", value="2")
+    expect(pieces).to_have_count(8)
+    pieces.first.click()
+    p.select_option("#chest-jump", value="0")
+    for index in range(7):
+        pieces.nth(index).click()
+    pieces.nth(7).click()
+    expect(pieces.nth(7)).to_have_attribute("aria-pressed", "false")
+    expect(game.modal).to_contain_text("已经选了 8 件")
+    click("chestReview")
+    expect(pieces).to_have_count(8)
+    pieces.first.click()
+    expect(pieces).to_have_count(7)
+    click("chestBack")
+    expect(game.modal).to_contain_text("7/8")
+    click("close")
+    check(last == log(), "Leaving a packing list moved something")
+    click("bag")
+    click("chest")
+    search.fill("双环 第 1 天")
+    expect(pieces).to_have_count(4)
+    from_coast = pieces.filter(has_text="望潮岛")
+    coast_id = int(from_coast.get_attribute("data-v"))
+    from_coast.focus()
+    p.keyboard.press("Space")
+    expect(from_coast).to_have_attribute("aria-pressed", "true")
+    click("chestReview")
+    expect(pieces).to_have_count(1)
+    expect(pieces).to_contain_text("08:36")
+    check(log() == last, "Review moved the item before the owner agreed")
+    click("chestApply")
+    expect(game.modal).to_contain_text("放下 1 件")
+    expect(game.modal.locator(".chest-art .pocket-art")).to_have_count(1)
+    check(log()[-1]["action"] == dict(type="sortChest", turn=1, put=[coast_id], take=[]),
+          "Unexpected item or extra trip home")
+    click("close")
+    click("places")
+    click("go", "菜园")
+    click("collect")
+    if game.modal.count():
+        click("close")
+    return_later(game, 180 * 24)
+    click("bag")
+    expect(game.modal).to_contain_text("32 / 32")
+    click("go", "住处")
+    click("chest")
+    click("chestTab", "take")
+    search.fill("望潮岛 第1天")
+    expect(pieces).to_have_count(1)
+    expect(pieces).to_contain_text("入箱 · 第 91 天")
+    before = log()
+    pieces.first.click()
+    expect(game.modal).to_contain_text("背包还差 1 格")
+    click("chestReview")
+    expect(game.modal.locator('[data-a="chestApply"]')).to_be_disabled()
+    click("chestBack")
+    click("chestTab", "put")
+    search.fill("双环 南栖")
+    expect(pieces).to_have_count(1)
+    other_id = int(pieces.get_attribute("data-v"))
+    pieces.first.click()
+    click("chestReview")
+    expect(pieces).to_have_count(2)
+    expect(game.modal).to_contain_text("确认交换")
+    check(log() == before, "One half of an exchange was applied first")
+    click("chestApply")
+    check(log()[len(before):] == [dict(min=180 * 1440, action=dict(type="sortChest", turn=3,
+                                                                   put=[other_id], take=[coast_id]))],
+          "Wrong physical item, time or number of exchanges")
+    click("chestTab", "take")
+    expect(pieces).to_have_count(1)
+    expect(pieces).to_contain_text("南栖")
+    expect(pieces).to_contain_text("入箱 · 第 181 天")
+    return_later(game, 181 * 24)
+    click("bag")
+    expect(game.modal).to_contain_text("32 / 32")
+    click("item", coast_id)
+    expect(game.modal).to_contain_text("望潮岛 · 码头")
+    expect(game.modal).to_contain_text("08:36")
+    click("bagBack")
+    click("chest")
+    click("chestTab", "take")
+    expect(pieces).to_have_count(1)
+    expect(pieces).to_have_attribute("data-v", str(other_id))
+    check(p.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Chest overflow")
+
+
 def introduction_fixture(game, seed, minute, **choices):
     """Fictional contact cards, three minutes apart. Play every subsequent action through the UI."""
     p, click = game.page, game.click
@@ -1090,6 +1193,45 @@ def failed_first_write(game):
     expect(game.modal).to_contain_text("已在别处更新")
     expect(game.modal.locator('[data-a="origin"]')).to_be_focused()
     check(game.raw(SLOT + copy["id"]) == revised, "The old tab wrote over a newer revision")
+
+
+def last_chest(game):
+    """A 25,000th action can be the last. State this before the owner decides."""
+    p, click = game.page, game.click
+    blank_fixture(game)
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    data["log"] = [dict(min=0, action=dict(type="travel", place="码头" if i % 2 else "图书馆"))
+                   for i in range(24998)]
+    data["log"].append(dict(min=0, action=dict(type="travel", place="住处")))
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    p.reload()
+    click("resume")
+    click("bag")
+    click("chest")
+    click("chestPick", 1)
+    click("chestReview")
+    p.evaluate("document.documentElement.style.fontSize='22px'")
+    note = game.modal.locator(".chest-review-note")
+    expect(note).to_contain_text("最后一笔")
+    expect(note).to_contain_text("无法再存取")
+    check(note.evaluate("e => e.clientHeight >= e.scrollHeight"), "Last action warning clipped")
+    click("chestBack")
+    click("chestReview")
+    check(len(game.records()[0]["log"]) == 24999, "Revisiting checklist used the last action")
+    click("chestApply")
+    expect(game.modal).to_contain_text("行动记录已满")
+    click("chestTab", "take")
+    click("chestPick", 1)
+    click("chestReview")
+    expect(game.modal.locator('[data-a="chestApply"]')).to_be_disabled()
+    expect(game.modal).to_contain_text("导出")
+    click("close")
+    click("gameMenu")
+    copied = json.loads(game.backup("backup"))
+    check(len(copied["log"]) == 25000 and copied["log"][-1]["action"] ==
+          dict(type="sortChest", turn=1, put=[1], take=[]), "Lost the last action")
 
 
 def last_place(game, webgl=False):
@@ -2115,6 +2257,9 @@ def run():
                     with isolated(browser, 320, 568) as game:
                         four_knots(game)
                         print("✓ four matching knots, independent source labels and a filtered bag after ninety days")
+                    with isolated(browser, 320, 568) as game:
+                        home_chest(game)
+                        print("✓ cancel a batch, keep the original at home, swap matching knots and recover both labels")
                     with isolated(browser, 320, 600) as game:
                         clipping_returns(game)
                         print("✓ first letter after 183 days, travel to original page, preview, change and put back a line")
@@ -2157,6 +2302,9 @@ def run():
                     with isolated(browser, 568, 320) as game:
                         last_place(game)
                         print("✓ real last journey, full actions refuse, private backup and passive viewing")
+                    with isolated(browser, 568, 320) as game:
+                        last_chest(game)
+                        print("✓ last action warning, inspect stored originals and export at the ledger limit")
                     with isolated(browser, 320, 568) as game:
                         meal_draft(game)
                         print("✓ optional food habit, changing mind and continuing a copy of a v3 draft")

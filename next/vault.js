@@ -10,6 +10,7 @@ import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { FAIR_ACTIONS, validFairAction } from './fair.js'
 import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
 import { BREAD_ACTIONS, validBreadAction } from './bread.js'
+import { validChestAction } from './chest.js'
 import {
   BREAD,
   checkChapters,
@@ -137,6 +138,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (a?.type === 'sortChest') {
+    requireThat(validChestAction(a), '木箱清单里的物件或先后顺序不对。')
+    return
+  }
   if (BREAD_ACTIONS.includes(a?.type)) {
     requireThat(validBreadAction(a), '这顿饭没有相应的地点或纸包。')
     return
@@ -420,6 +425,19 @@ export function recordSpace(record, minute = record.min) {
   }
 }
 
+// Evaluate a concrete list and, optionally, its reverse at this minute.
+// This is a preview, not a reservation. It cannot predict another write.
+export function fitsActions(record, minute, ...actions) {
+  const { rows, units } = recordSpace(record, minute)
+  if (rows < actions.length) return false
+  let left = units
+  for (let i = 0; i < actions.length; i++) {
+    left -= entryLength(record, { min: minute, action: actions[i] })
+    if (i && !record.log.length) left--
+  }
+  return left >= 0
+}
+
 // Leaving the edge of a site is a real command. Don't spend a player's
 // last row on the first step when they meant to reach the next door.
 export function canWalk(record, at, action) {
@@ -446,6 +464,7 @@ export function intervene(record, w, action) {
       }),
     '请核对这次操作。',
   )
+  if (action.type === 'sortChest') checkAction(action, record.draft.count)
   const copy = structuredClone(action)
   checkAction(copy, record.draft.count)
   requireThat(
