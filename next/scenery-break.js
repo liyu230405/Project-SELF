@@ -73,7 +73,7 @@ const atTable = {
 }
 export const breakLayout = (pose) => (pose === 'wish' || pose === 'table' ? atTable : room)
 
-function chair(m, indoor) {
+export function chair(m, indoor) {
   m.glow = 0.044
   m.orb(0x75412d, 0, 0.007, 0, 0.282, 0.006, 0.247)
   for (const s of sides) {
@@ -96,7 +96,7 @@ function chair(m, indoor) {
   for (let i = -1; i <= 1; i++) m.box(wood, i * 0.101, 0.405, -0.226, 0.043, 0.33, 0.034, 0, -0.165)
 }
 
-function readingWindow(m) {
+export function readingWindow(m) {
   const cottage = sites.find((s) => s.name === '住处')
   const w = cottage.w - 0.23,
     d = cottage.d - 0.37
@@ -221,6 +221,29 @@ function cupShape(m) {
   m.ring(ivory, 0, 0, 0.082, 0.082, 0.007, halfPi)
 }
 
+// Both chairs use the same hip, leg lengths and joint pivot. Prop
+// targets live in seat coordinates. The inverse takes them to the arms.
+export function seatActor(seated, body, coat, skin, part) {
+  part(seated, 0, 0, 0, seatedLegs)
+  part(body, 0, 0, 0, (m) => {
+    m.orb(coat, 0, 0.603, 0, 0.205, 0.244, 0.179)
+    m.post(coat, 0, 0.518, 0, 0.197, 0.203, 0.225, 13)
+    m.post(skin, 0, 0.841, 0, 0.098, 0.114, 0.126)
+    m.ring(ivory, 0, 0.793, 0, 0.145, 0.035, halfPi)
+    m.box(ivory, 0, 0.59, 0.187, 0.024, 0.296, 0.022, 0, -0.076)
+    for (const h of [0.518, 0.601, 0.692]) m.orb(honey, 0, h, 0.203, 0.017)
+  })
+  const hip = new T.Vector3(0, 0.381, 0)
+  const local = new T.Matrix4()
+  return (lean, twist, roll) => {
+    body.rotation.set(lean, twist, roll, 'YXZ')
+    body.position.copy(hip).applyQuaternion(body.quaternion).negate()
+    body.position.y += hipY
+    body.updateMatrix()
+    return local.copy(body.matrix).invert()
+  }
+}
+
 export function seatedBreak(pose, { root, body, head, eyes, mouth, skin, coat, part, arms }) {
   const layout = breakLayout(pose)
   const {
@@ -241,15 +264,7 @@ export function seatedBreak(pose, { root, body, head, eyes, mouth, skin, coat, p
     else longTable(m)
     m.at(x, 0, z, yaw, () => chair(m, indoor))
   })
-  part(seated, 0, 0, 0, seatedLegs)
-  part(body, 0, 0, 0, (m) => {
-    m.orb(coat, 0, 0.603, 0, 0.205, 0.244, 0.179)
-    m.post(coat, 0, 0.518, 0, 0.197, 0.203, 0.225, 13)
-    m.post(skin, 0, 0.841, 0, 0.098, 0.114, 0.126)
-    m.ring(ivory, 0, 0.793, 0, 0.145, 0.035, halfPi)
-    m.box(ivory, 0, 0.59, 0.187, 0.024, 0.296, 0.022, 0, -0.076)
-    for (const h of [0.518, 0.601, 0.692]) m.orb(honey, 0, h, 0.203, 0.017)
-  })
+  const sit = seatActor(seated, body, coat, skin, part)
   const cup = water && part(body, 0, 0, 0, cupShape)
   // On hardware with shadow maps, sunlight shadows may have been baked
   // before the cottage roof was cut away. Light the room independently.
@@ -258,9 +273,7 @@ export function seatedBreak(pose, { root, body, head, eyes, mouth, skin, coat, p
       if (obj.isMesh) obj.receiveShadow = false
     })
   const rest = new T.Vector3(0, 0.625, 0.229)
-  const hip = new T.Vector3(0, 0.381, 0)
-  const local = new T.Matrix4(),
-    lip = new T.Vector3()
+  const lip = new T.Vector3()
   const hands = [new T.Vector3(), new T.Vector3()]
   function animate(t) {
     const ease = (a, b) => T.MathUtils.smoothstep(t, a, b)
@@ -272,12 +285,7 @@ export function seatedBreak(pose, { root, body, head, eyes, mouth, skin, coat, p
     const reach = water ? ease(0.21, 0.94) - ease(2.62, 3.44) : 0
     const lean = 0.085 + 0.013 * breath + 0.233 * worry - 0.236 * settle - 0.051 * turn
     const twist = -0.219 * turn
-    body.rotation.set(lean, twist, -0.021 * worry, 'YXZ')
-    // Keep the pivot on the hip while the torso and arms reach.
-    body.position.copy(hip).applyQuaternion(body.quaternion).negate()
-    body.position.y += hipY
-    body.updateMatrix()
-    local.copy(body.matrix).invert()
+    const local = sit(lean, twist, -0.021 * worry)
     const gaze = water ? 0 : -0.064 + 0.081 * Math.sin(1.6 * t) * (1 - turn) - 0.842 * turn - 0.292 * settle
     const nod = water ? 0.236 - 0.07 * sip : 0.028 + 0.029 * breath + 0.172 * worry - 0.193 * settle
     head.rotation.set(nod, gaze, -0.057 * settle - 0.088 * worry, 'YXZ')

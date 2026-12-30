@@ -1,5 +1,7 @@
 import { calendar } from './origin.js'
 import { breakPose } from './break-frame.js'
+import { breadFrame } from './bread-frame.js'
+import { breadArt } from './bread-art.js'
 import { breakArt } from './break-art.js'
 import { beginningArt } from './beginning-art.js'
 import { meetingPose } from './meet-frame.js'
@@ -61,6 +63,7 @@ export function reels(w, id) {
 
 export function watchState(w, event) {
   const shot = event.shot
+  const bread = breadFrame(event)
   const people = shot.people.map((id) => ({
     id,
     place: shot.place,
@@ -76,8 +79,15 @@ export function watchState(w, event) {
     sillAction: event.kind === 'sill' ? event.sillAction : null,
     fairPage: event.kind === 'fair' && event.fairPage ? structuredClone(event.fairPage) : null,
     breakPose: breakPose(event),
+    bread,
     meetingPose: meetingPose(event),
-    direction: { actor: event.actor, activity: shot.activity, kind: event.kind, verb: event.verb },
+    direction: {
+      ...(bread ? { id: event.id } : {}),
+      actor: event.actor,
+      activity: shot.activity,
+      kind: event.kind,
+      verb: event.verb,
+    },
     weather: weatherAt(w, shot.island, event.at),
     island: shot.island,
     seed: (w.seed + w.islands.indexOf(shot.island) * 37) >>> 0,
@@ -120,13 +130,13 @@ export function makeMap(surface, { onArrive, onPerson }) {
     // Measure its actual edge, including the safe space for the controls.
     const style = getComputedStyle(sub)
     const beside =
-      (current.meetingPose && style.getPropertyValue('--beside').trim() === '1') ||
+      ((current.meetingPose || current.bread) && style.getPropertyValue('--beside').trim() === '1') ||
       style.getPropertyValue('--first-side').trim() === '1'
     const bottom = beside ? bounds.bottom : title.top
     const width = beside ? title.left - bounds.left : bounds.width
     const ratio = current.fairPage
       ? 480 / 216
-      : current.breakPose || current.meetingPose || current.direction?.kind === 'opportunity'
+      : current.breakPose || current.bread || current.meetingPose || current.direction?.kind === 'opportunity'
         ? 500 / 316
         : 460 / 310
     const height = Math.max(0, bottom - top - 20)
@@ -157,6 +167,13 @@ export function makeMap(surface, { onArrive, onPerson }) {
       }
       if (state.meetingPose) {
         return showStill(meetArt(state, { id: 'meeting-film', label: state.direction.verb }))
+      }
+      if (state.bread) {
+        const { bread, minute, place, weather, direction } = state
+        const look = state.people.find((p) => p.id === direction.actor)?.look
+        return showStill(
+          breadArt({ ...bread, minute, place, weather, look }, { id: 'bread-film', label: direction.verb }),
+        )
       }
       if (state.breakPose) {
         const { seed, minute, weather, breakPose: pose } = state

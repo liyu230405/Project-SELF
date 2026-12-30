@@ -1,5 +1,6 @@
 import { fairKit } from './fair-kit.js'
 import { seatPose } from './break-frame.js'
+import { breadPose } from './bread-frame.js'
 import { meetAction } from './meet-frame.js'
 import { PLACES } from './life.js'
 
@@ -160,10 +161,10 @@ function pageOnScreen({ mode, direction, place, people, island, fairPage: page }
   )
 }
 
-// These are separate moments in one person's day. A wish for company
-// has no second performer. Never infer a result from text or a later chat.
-function breakOnScreen({ mode, people, place, direction, breakPose }) {
-  if (!breakPose || mode !== 'watch' || !direction || people?.length !== 1) return null
+// A wish for company has no second performer. A meal title says nothing
+// about the last piece. Only the recorded actor can perform this gesture.
+function soloAction({ mode, people, place, direction, bread, breakPose }) {
+  if ((!bread && !breakPose) || mode !== 'watch' || !direction || people?.length !== 1) return null
   const lead = people[0]
   if (
     !lead ||
@@ -173,7 +174,7 @@ function breakOnScreen({ mode, people, place, direction, breakPose }) {
     direction.activity !== direction.verb
   )
     return null
-  return seatPose({ ...direction, place, breakPose })
+  return { ...direction, place, bread, breakPose }
 }
 
 // Only the shared, historical shot can put these two hands together. The
@@ -213,7 +214,10 @@ export function directShot(state) {
   )
     return { action: 'idle', cast: people.map((p) => ({ ...p, pose: 'idle' })) }
   const lead = people.find((p) => p.id === direction.actor) ?? people[0]
-  const breakPose = breakOnScreen(state)
+  const solo = soloAction(state)
+  const bread = solo && breadPose(solo)
+  if (bread) return { action: 'bread', cast: [{ ...lead, pose: 'bread' }], bread }
+  const breakPose = solo && seatPose(solo)
   if (breakPose) {
     return { action: 'break', cast: [{ ...lead, place, pose: 'break' }], breakPose }
   }

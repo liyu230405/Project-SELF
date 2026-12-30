@@ -4,6 +4,7 @@ import { actionRig } from './scenery-actions.js'
 import { tendWindow } from './scenery-sill.js'
 import { fairRig } from './scenery-fair.js'
 import { seatedBreak } from './scenery-break.js'
+import { seatedMeal } from './scenery-bread.js'
 import { meetingRig } from './scenery-meet.js'
 
 const ink = 0x392c37,
@@ -30,11 +31,11 @@ function shadow() {
   return mesh
 }
 
-function face(m, skin, hair, style, meeting) {
+function face(m, skin, hair, style, closeUp) {
   m.orb(skin, 0, 0, 0.026, 0.34, 0.331, 0.335)
   for (const side of [-1, 1]) {
     // At this angle a sliver of ear would poke through the long hair.
-    if (!meeting || (style !== 2 && style !== 3)) m.orb(skin, side * 0.325, -0.042, 0, 0.066, 0.085, 0.057)
+    if (!closeUp || (style !== 2 && style !== 3)) m.orb(skin, side * 0.325, -0.042, 0, 0.066, 0.085, 0.057)
     m.orb(0xe58a72, side * 0.187, -0.081, 0.301, 0.052, 0.024, 0.019, side * 0.4)
     m.orb(hair, side * 0.139, 0.088, 0.331, 0.048, 0.012, 0.009, side * 0.4, 0, -side * 0.09)
   }
@@ -172,6 +173,8 @@ function morningWindow(root, body, head, eyes, skin, coat, part) {
 
 export function makePerson(material, look = {}, pose = 'idle', shot) {
   const meeting = shot?.action === 'meet' && (pose === 'meet' || pose === 'myMeet')
+  const meal = pose === 'bread' && shot?.action === 'bread' && !!shot.bread
+  const seated = pose === 'break' || meal
   const skin = color(look.skin, 0xf4b48a),
     hair = color(look.hair, 0x492f2a)
   const coat = color(look.coat, 0x248b89)
@@ -183,10 +186,10 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     draw(m)
     // Close-ups at the window or worktable catch warm lamplight after
     // dark. The street and other performers keep their ambient light.
-    if (pose === 'sill' || pose === 'fair' || pose === 'break' || meeting)
+    if (pose === 'sill' || pose === 'fair' || seated || meeting)
       for (const p of m.parts) {
-        if (p.color === skin) p.glow = pose === 'break' || meeting ? 0.326 : 0.19
-        else if (p.color === coat) p.glow = pose === 'break' ? 0.185 : 0.107
+        if (p.color === skin) p.glow = meal ? 0.036 : seated || meeting ? 0.326 : 0.19
+        else if (p.color === coat) p.glow = meal ? 0.034 : seated ? 0.185 : 0.107
       }
     const mesh = m.mesh(material)
     mesh.castShadow = false
@@ -194,7 +197,7 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     parent.add(mesh)
     return mesh
   }
-  const head = part(body, 0, 1.116, 0, (m) => face(m, skin, hair, Number(look.style) || 0, meeting))
+  const head = part(body, 0, 1.116, 0, (m) => face(m, skin, hair, Number(look.style) || 0, meeting || meal))
   const eyes = part(head, 0, 0, 0, (m) => {
     for (const s of [-1, 1]) {
       m.orb(ink, s * 0.124, 0.002, 0.337, 0.029, 0.051, 0.027, s * 0.3)
@@ -205,9 +208,10 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     m.rod(ink, [-0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
     m.rod(ink, [0.043, 0.006, 0.006], [0, -0.007, 0], 0.009)
   })
-  if (pose === 'break' && shot?.breakPose) {
+  if (meal || (pose === 'break' && shot?.breakPose)) {
     const arms = [-1, 1].map((side) => arm(body, part, side, coat, skin))
-    return seatedBreak(shot.breakPose, { root, body, head, eyes, mouth, skin, coat, part, arms })
+    const rig = { root, body, head, eyes, mouth, skin, coat, part, arms }
+    return meal ? seatedMeal(shot, rig) : seatedBreak(shot.breakPose, rig)
   }
   if (pose === 'wake') return morningWindow(root, body, head, eyes, skin, coat, part)
   if (pose === 'sill' && shot?.sill) {

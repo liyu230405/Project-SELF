@@ -14,6 +14,8 @@
 
 歇息回放会在两段不相连的日子之间停下。能核对时会写「略去几回」。从旧版接续来的片段会写「间隔未记」。旧手记没能留下的那几天也不会补写。
 
+从「逐一发现」和更早的版本接续时，过去的晚饭保持原样。旧问卷里的食堂试吃题并没有问起面包，不能代替本人确认旧吃法，也不会在旧晚饭里补上纸包。新副本里的人从第一次亲自遇见这份晚饭开始积累经验。以前的捏人草稿还在「本机档案」里，点开副本可以重新选。
+
 ## 给后续制作团队
 
 第一批接续覆盖 `isles-encounters-6`（47f9ed4）和 `isles-sill-7`（e0223bf）到开放日版。支持的顺序见 `next/editions.js`。容器格式和模拟规则各自演进。仅调整镜头、按钮和布局通常无需改变规则。若会改变人物决定、物品归属、事件及顺序、旧操作能否成功或旧片段的事实，需要给规则单独命名。
@@ -32,6 +34,7 @@ npm run build:next
 npm run build
 python3 tools/checkpoint-smoke.py
 node tools/checkpoint-history.mjs /tmp/47f9ed4 /tmp/e0223bf
+node tools/checkpoint-bread.mjs --full
 python3 tools/checkpoint-compat.py /tmp/5be299f/dist/CHECKPOINT.html dist/CHECKPOINT.html --sill /tmp/e0223bf/dist/CHECKPOINT.html
 ```
 

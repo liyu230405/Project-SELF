@@ -6,6 +6,8 @@ import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
 import { myBreakFrames, pauseCuts } from './break-frame.js'
+import { mealPages } from './bread-frame.js'
+import { mealRows } from './bread-room.js'
 import { meetingPages } from './meet-frame.js'
 import { visibleEvents } from './events.js'
 import { selfLook, reels } from './scenes.js'
@@ -76,12 +78,13 @@ export function programme(w, owner, marker = null) {
     plantTitle,
     fair,
     pauses,
+    meals: mealPages(shots, owner),
     conversations,
     bookmarked,
   }
 }
 
-export function createCinema(w, record, { show, save, stamp, backToBreak, backToMeet }) {
+export function createCinema(w, record, { show, save, stamp, backToBreak, backToMeet, backToBread }) {
   const holder = $('#cinema')
   const caption = (shot) => stamp(shot.at) + ' · ' + shot.verb
   const name = (id) => w.people[id].name
@@ -203,6 +206,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ${page.plant.length ? row('filmPlant', page.plantTitle, caption(page.plant.at(-1)), 'sprout') : ''}
       ${page.fair.length ? row('fairFilm', '开放日的手记', '选页 · ' + caption(page.fair.at(-1)), 'calendar') : ''}
       ${page.pauses.length ? row('breakFilm', '忙了一阵以后', '歇息选段 · ' + caption(page.pauses.at(-1)), 'sun') : ''}
+      ${page.meals.length ? row('breadFilms', '最后一角面包', '从晚饭看起 · ' + stamp(page.meals[0].frames[0].at), 'bread') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他留有片段的作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -313,14 +317,14 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       !shot.meetingPose &&
       !shot.sill &&
       !shot.breakPose
-    holder.classList.toggle('single-scene', solo)
-    const back = shot.meetingPose ? 'backToMeet' : 'backToBreak'
+    holder.classList.toggle('single-scene', solo || !!shot.bread)
+    const back = shot.meetingPose ? 'backToMeet' : shot.bread ? 'backToBread' : 'backToBreak'
     const longName = !mine && name(owner).length > 5
     holder.innerHTML = `<header class="cinema-head${longName ? ' long-name' : ''}">
       ${mine ? btn(back, '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
       <div tabindex="-1" role="heading" aria-level="2" aria-describedby="film-detail">${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我看不到这段回放</small>`}</div>
       ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
-      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : ''}">
+      <article class="subtitle${shot.meetingPose ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : shot.bread ? ' bread-subtitle' : ''}">
         <div class="film-strip">
         ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
         <small>${e(title || stamp(shot.at))}</small>
@@ -485,6 +489,33 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       case 'breakFilm':
         launch(page.owner, page.pauses, 0, '忙完后 · 歇息选段')
         break
+      case 'breadFilms':
+        if (page?.meals.length)
+          dialog(
+            name(page.owner) + '的最后一角面包',
+            '<p>有热汤，有面包。那一角，是趁热吃掉，还是留到明天？</p>' + mealRows(page.meals, stamp),
+            link('filmIndex', '选片', 'left', page.owner),
+            'film-library',
+          )
+        break
+      case 'breadFilm': {
+        const meal = page?.meals.find((x) => x.source === id)
+        if (meal) launch(page.owner, meal.frames, 0, '最后一角面包')
+        break
+      }
+      case 'myBreadFilm': {
+        if (current) break
+        const meal = mealPages(visibleEvents(w), -1).find((x) => x.source === id)
+        if (meal) launch(-1, meal.frames, 0, '最后一角面包')
+        break
+      }
+      case 'backToBread': {
+        if (!current?.bread || session?.owner !== -1) break
+        const source = current.bread.source
+        exit()
+        backToBread(source)
+        break
+      }
       case 'myBreakFilm': {
         if (current) break
         const frames = myBreakFrames(w)
@@ -493,7 +524,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         break
       }
       case 'backToBreak': {
-        if (current?.actor !== -1 || current?.meetingPose) break
+        if (current?.actor !== -1 || current?.meetingPose || current?.bread) break
         const previous = current.id
         exit()
         backToBreak(previous)

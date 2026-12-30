@@ -308,8 +308,7 @@ body:has(.watching) > #notice {
   }
 }
 
-/* Only the brief opening. Preserve the other album layouts and all
-   character timelines. The cut and the subtitle measure the same panel. */
+/* The opening and the meal close-ups measure the same caption panel. */
 .watching #cinema.single-scene {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -400,6 +399,9 @@ body:has(.watching) > #notice {
   padding-bottom: 17vh;
 }
 @media (min-width: 450px) and (max-height: 530px) {
+  #cinema.single-scene .bread-subtitle {
+    --beside: 1;
+  }
   #cinema.single-scene .subtitle {
     --first-side: 1;
     justify-self: end;

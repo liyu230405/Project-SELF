@@ -12,7 +12,8 @@ import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
 import {
   AFTER_ACTIONS, afterAction, askOrSkip, cancelForPause, markWork, noticeBreak, settle,
@@ -55,6 +56,9 @@ function newSelf(cp, start, id) {
 export function createWorld(checkpoint, starts, seed = 42, edition = currentEdition) {
   if (!Array.isArray(starts) || starts.length < 2 || starts.length > 8) throw RangeError('请从同一个起点出发，设定 2 至 8 位自己。')
   const cp = JSON.parse(JSON.stringify(checkpoint))
+  // An earlier departure never confirmed a table habit. Do not infer
+  // one on upgrade, even if the old questionnaire included a supper.
+  if (!hasRule(edition, BREAD)) delete cp.table
   cp.island = cp.island?.trim() || '起点岛'
   cp.startMinute ??= 480
   if (!Number.isInteger(cp.startMinute) || cp.startMinute < 0 || cp.startMinute >= DAY) throw RangeError('请检查出发时间。')
@@ -366,6 +370,7 @@ function write(w, p, a) {
 export function act(w, a) {
   if (!a || typeof a !== 'object') return reject('没有这项行动。')
   if (!since(w, BREAK)) return perform(w, a)
+  if (since(w, BREAD) && BREAD_ACTIONS.includes(a.type)) return breadAction(w, a)
   if (since(w,TALK) && a.type==='speak') return sayIt(w,a)
   if (since(w,NOTES) && CLIPPING_ACTIONS.includes(a.type)) return clippingAction(w,a)
   if (since(w,MEETING) && MEETING_ACTIONS.includes(a.type))

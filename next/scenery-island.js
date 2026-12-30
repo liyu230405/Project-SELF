@@ -750,15 +750,15 @@ export function islandScene(seed, material, time, night, dusk, software = false,
   const groundDetails = furniture.mesh(material)
   group.add(groundDetails, rocks.mesh(material))
   if (software) bakeGroundShadows(group, ground)
-  const home = sites.find((s) => s.name === '住处')
   function animate(t, darkPlace, action) {
     const closeUp = !!action,
-      seated = action === 'break' || action === 'meet'
+      seated = action === 'break' || action === 'meet' || action === 'bread'
     // The low plants are one decorative batch. A random bush near a
     // doorway can poke through a reading ledge or the long table.
     groundDetails.visible = action !== 'fair' && !seated
     // Leave the rain outside the cutaway, visible behind the back window.
-    rain.material.uniforms.shelter.value = seated && darkPlace === home.name ? home.z - home.d / 2 : 20
+    const room = seated && darkPlace && sites.find((s) => s.name === darkPlace)
+    rain.material.uniforms.shelter.value = room ? room.z - room.d / 2 : 20
     glow(t, darkPlace, seated)
     for (const [i, mesh] of fleet.entries()) {
       mesh.position.y = 0.031 + 0.052 * (weather.breeze?.value ?? 1) * Math.sin(i + t * 1.42)

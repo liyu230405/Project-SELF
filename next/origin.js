@@ -1,5 +1,6 @@
 import { AXES, ITEMS, PROBES, assess, predict } from './identity.js'
 import { deriveHabits } from './habits.js'
+import { tableOrigin } from './bread-choice.js'
 import { validateInk } from './ink.js'
 import { DEMO_INK } from './sketches.js'
 import { INTERESTS, OPPORTUNITIES, VALUES } from './world.js'
@@ -134,6 +135,7 @@ export function checkDraft(a, final = false, latest = dateString()) {
       'overrides',
       'probes',
       'ink',
+      'bread',
       'count',
       'custom',
       'branches',
@@ -149,6 +151,10 @@ export function checkDraft(a, final = false, latest = dateString()) {
       COATS.includes(l.coat),
   )
   requireThat(validAnswers(a.answers, ITEMS) && validAnswers(a.probes, PROBES))
+  requireThat(
+    !Object.hasOwn(a, 'bread') || ['warm', 'save'].includes(a.bread),
+    '请核对晚饭时的吃法，也可以留空。',
+  )
   requireThat(!Object.hasOwn(a, 'ink') || validateInk(a.ink), '请核对出发日的明信片，最多留八笔。')
   requireThat(
     isObj(a.overrides) &&
@@ -277,5 +283,6 @@ export function seal(draft, seed, latest = dateString()) {
     traits,
     type,
   }
+  if (Object.hasOwn(a, 'bread') || Object.hasOwn(a.answers, 'supper')) checkpoint.table = tableOrigin(a)
   return freezeTree({ checkpoint, starts })
 }

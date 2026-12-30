@@ -2,6 +2,7 @@ import { captureFilmMark } from './film-marks.js'
 import { keepsPaper, rememberStep, trimPapers } from './work-memory.js'
 import { GLIMPSE, TALK, since } from './editions.js'
 import { trimPauses } from './break-frame.js'
+import { retainBread } from './bread-frame.js'
 
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
@@ -157,7 +158,8 @@ function archivePools(w) {
   return [w.personal, w.milestones, w.origins, w.cardArchive ?? [], w.sillArchive ?? [],
     w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
     ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept),
-    ...Object.values(w.greetingArchive ?? {}).flat().map(g => g.kept), w.talkPapers ?? []]
+    ...Object.values(w.greetingArchive ?? {}).flat().map(g => g.kept), w.talkPapers ?? [],
+    ...Object.values(w.breadArchive ?? {}).flat()]
 }
 
 // Only the old, more significant records pass into the second tier.
@@ -185,6 +187,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     captureFilmMark(w)
     const old = w.events.pop()
     if (old.kind === 'opportunity') w.origins.unshift(old)
+    else if (old.bread) retainBread(w,old)
     else if (old.participants.includes(-1)) {
       if (w.personal.length === 160) {
         retainMeasurement(w, w.personal.at(-1))
@@ -237,6 +240,7 @@ function projectEvent(e, viewer, seen) {
   if (viewer !== 'all' && viewer !== e.actor) delete copy.reason
   if (e.sill) copy.sill = structuredClone(e.sill)
   if (e.fairPage) copy.fairPage = structuredClone(e.fairPage)
+  if (e.bread) copy.bread = { ...e.bread }
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
   if (copy.recalledId != null && !seen.has(copy.recalledId)) delete copy.recalledId
   return copy

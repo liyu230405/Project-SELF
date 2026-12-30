@@ -9,7 +9,16 @@ import { CARD_ACTIONS, EXTRA_INK, validCardAction } from './postcards.js'
 import { SILL_ACTIONS, validSillAction } from './sill.js'
 import { FAIR_ACTIONS, validFairAction } from './fair.js'
 import { AFTER_ACTIONS, validAfterAction } from './afterwork.js'
-import { checkChapters, currentEdition, GLIMPSE, hasRule, supportsEdition, useEdition } from './editions.js'
+import { BREAD_ACTIONS, validBreadAction } from './bread.js'
+import {
+  BREAD,
+  checkChapters,
+  currentEdition,
+  GLIMPSE,
+  hasRule,
+  supportsEdition,
+  useEdition,
+} from './editions.js'
 import { checkDraft, dateString, freezeTree, requireThat, seal } from './origin.js'
 
 // Only the confirmed origin, wall clock and successful interventions cross the
@@ -26,7 +35,12 @@ export const PREFIX = 'self.checkpoint.v2.'
 const PREVIOUS = 'self.checkpoint.v1.'
 const PREVIOUS_SLOT = PREVIOUS + 'voyage.'
 const SLOT = PREFIX + 'voyage.'
-export const DRAFT = 'self.checkpoint.v3.draft'
+const olderDrafts = new Map([
+  ['v1.draft', PREVIOUS + 'draft'],
+  ['v2.draft', PREFIX + 'draft'],
+  ['v3.draft', 'self.checkpoint.v3.draft'],
+])
+export const DRAFT = 'self.checkpoint.v4.draft'
 const MAX_LOG = 25000
 // String.length counts UTF-16 code units. A JSON file written by this app
 // needs at most three UTF-8 bytes per unit, even for non-BMP characters.
@@ -113,6 +127,10 @@ export function startRecord(draft, now = Date.now(), seed = crypto.getRandomValu
 }
 
 function checkAction(a, count) {
+  if (BREAD_ACTIONS.includes(a?.type)) {
+    requireThat(validBreadAction(a), '这顿饭没有相应的地点或纸包。')
+    return
+  }
   if (a?.type === 'speak') {
     requireThat(validSpeech(a) && a.target < count, '这句当面说的话没有对应的约纸或见面记录。')
     return
@@ -180,6 +198,8 @@ function checkRecord(r, now, creating = false, continuing = false) {
   requireThat(Array.isArray(r.log) && r.log.length <= MAX_LOG)
   checkChapters(r)
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
+  if ('bread' in r.draft)
+    requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BREAD), '旧起点没有留下这项吃法。')
   if ('glimpses' in r) {
     const seen = r.glimpses
     requireThat(
@@ -511,27 +531,25 @@ export function vault(storage) {
       requireThat(otherRules(ref, raw), '档案已更新，请重新打开。')
       return raw
     }
-    requireThat(typeof ref === 'string' && /^(?:v2\.draft|v1\.(?:draft|[a-f0-9]{24}))$/.test(ref))
-    const key =
-      ref === 'v2.draft'
-        ? PREFIX + 'draft'
-        : ref === 'v1.draft'
-          ? PREVIOUS + 'draft'
-          : PREVIOUS_SLOT + ref.slice(3)
+    requireThat(olderDrafts.has(ref) || (typeof ref === 'string' && /^v1\.[a-f0-9]{24}$/.test(ref)))
+    const key = olderDrafts.get(ref) ?? PREVIOUS_SLOT + ref.slice(3)
     const text = storage.getItem(key)
     requireThat(text !== null, '原档已移走。')
     return text
   }
   function oldDraft(id = 'v1.draft') {
-    requireThat(id === 'v1.draft' || id === 'v2.draft')
-    return draftFrom(legacyText(id))
+    requireThat(olderDrafts.has(id))
+    const d = draftFrom(legacyText(id))
+    requireThat(!Object.hasOwn(d.data, 'bread'))
+    return d
   }
   function list() {
     const out = []
     for (let i = 0; i < storage.length; i++) {
       const k = storage.key(i)
-      if (k === PREVIOUS + 'draft' || k === PREFIX + 'draft') {
-        const row = { id: k === PREVIOUS + 'draft' ? 'v1.draft' : 'v2.draft', archived: true, last: 0 }
+      const draftId = Array.from(olderDrafts).find(([, key]) => key === k)?.[0]
+      if (draftId) {
+        const row = { id: draftId, archived: true, last: 0 }
         try {
           row.draft = oldDraft(row.id).data.name || '未署名'
         } catch {

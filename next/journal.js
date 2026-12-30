@@ -1,6 +1,7 @@
 import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
 import { deriveHabits, HABITS, habitSummary } from './habits.js'
 import { inkArt, mountInk } from './ink.js'
+import { breadNote, usualBread } from './bread-note.js'
 import { INTERESTS, VALUES, OPPORTUNITIES } from './world.js'
 import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
 import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify } from './ui.js'
@@ -73,6 +74,7 @@ function past(d) {
     `<h3>那时，你愿意花时间做什么？</h3>${chips('interests', INTERESTS)}
     <h3>有些事情撞在一起，你会先顾什么？</h3>
     <p class="quiet">按在意的顺序选。越靠前，做决定时分量越大。再点一次可以取消。</p>${chips('values', VALUES)}
+    ${breadNote(d, true)}
     <div class="spread"><h3>经历　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
     <div class="memories">${
       d.memories
@@ -231,6 +233,8 @@ export function review(d, edit = false) {
     <p>${e(ASSESSMENT_NOTE)}</p>
   </div>
   ${everyday(d, r, edit)}
+  ${breadNote(d)}
+  ${edit && d.bread ? link('editHabit', '改一改晚饭的习惯', 'pen') : ''}
   ${
     r.conflicts.length
       ? `<details><summary>有 ${r.conflicts.length} 处因情境而异　·　查看对照</summary>
@@ -451,6 +455,7 @@ export function openJournal(app, d, api) {
       <p>${e(d.date)} ${hm(d.startMinute)}<br>${report.answered} 道回答 · ${d.memories.length} 段经历<br>${d.count} 位自己与我同时出发</p>
     </div></div>
     <p class="launch-place">我将在 ${e(d.island)} 靠岸。</p>
+    ${d.bread ? `<small>餐包剩下一角时，我以前会${usualBread(d)}。</small>` : ''}
     <div class="launch-paper">
       ${inkArt(d.ink)}
       <span>${d.ink.length ? '出发前的 ' + d.ink.length + ' 笔' : '留白的明信片'}
@@ -600,6 +605,19 @@ export function openJournal(app, d, api) {
       case 'style':
         d.look.style = +v
         break
+      case 'editHabit':
+        go(1)
+        $('.bread-note .chip[aria-pressed="true"]', root)?.focus()
+        return
+      case 'breadHabit':
+        if (v !== 'save' && v !== 'warm') return
+        if (d.bread === v) delete d.bread
+        else d.bread = v
+        dirty = true
+        flush()
+        draw(true)
+        $(`.bread-note [data-v="${v}"]`, root)?.focus({ preventScroll: true })
+        return
       case 'interests':
       case 'values':
         d[a] = d[a].includes(v) ? d[a].filter((t) => t !== v) : [...d[a], v]

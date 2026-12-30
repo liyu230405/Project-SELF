@@ -4,7 +4,8 @@ import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { rememberMethod } from './work-memory.js'
 import { rememberGiftUse } from './gifts.js'
-import { BREAK, NOTES, TALK, since } from './editions.js'
+import { BREAK, NOTES, TALK, BREAD, since } from './editions.js'
+import { mealCorner } from './bread.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -500,9 +501,11 @@ const breakfasts = ['切开一只热面包', '煎了个边缘焦脆的蛋', '把
 const dishes = ['把番茄煨进一小锅面里', '用剩菜炒了一碗饭', '冲开一碗热汤，慢慢喝完', '烤了几片土豆，撒上一点盐', '给饭团裹上脆海苔']
 
 export function eat(w, p) {
-  const at = p.routine.meals.shift() - midnight(w)
+  const planned = p.routine.meals.shift()
+  const at = planned - midnight(w)
   const meal = at < 630 ? '早饭' : at < 960 ? '午饭' : '晚饭'
-  const outdoors = weatherAt(w, p.location) === '晴朗'
+  const weather = weatherAt(w, p.location)
+  const outdoors = weather === '晴朗'
   const options = p.location === p.island ? ['住处', '面包店'] : ['面包店', '码头']
   if (outdoors) options.push('海边', '菜园')
   const alone = p.location === p.island && roll(w, p.id, 341) > 0.28 + p.traits.social * 0.006
@@ -511,9 +514,19 @@ export function eat(w, p) {
   p.energy = clamp(p.energy + 8)
   p.mood = clamp(p.mood + 2)
   const packed = p.place !== '住处' && p.place !== '面包店'
+  // Arriving late can change where I dine. It should not re-roll the
+  // evening menu if I still eat at the very same table.
+  const current = since(w, BREAD)
+  const menu = meal === '早饭' ? breakfasts : dishes
+  const index = Math.floor(menu.length * roll(w, p.id, 343, current && meal === '晚饭' ? planned : w.min))
   const detail = packed ? pick(['把带来的饭盒搁在膝上，慢慢吃完', '拆开包饭团的纸，折好留着下回用', '坐下来分了几口吃完带来的三明治'], roll(w, p.id, 344))
-    : pick(meal === '早饭' ? breakfasts : dishes, roll(w, p.id, 343))
-  record(w, p.id, 'activity', p.activity, detail + '。')
+    : menu[index]
+  const event = record(w, p.id, 'activity', p.activity, detail + '。')
+  if (current) {
+    const soup = !packed && meal === '晚饭' ? (index === 2 ? 'broth' : index === 3 ? 'potato' : null) : null
+    const freshRoll = !packed && meal === '早饭' && index === 0
+    mealCorner(w, p, event, weather, soup, freshRoll ? 'fresh' : 'other')
+  }
 }
 
 const household = [

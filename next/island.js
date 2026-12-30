@@ -7,6 +7,7 @@ import { isPot } from './sill.js'
 import { createFairDesk } from './fair-desk.js'
 import { createFairAlbum } from './fair-album.js'
 import { createBreakRoom } from './break-room.js'
+import { createBreadRoom } from './bread-room.js'
 import { createAddressBook } from './address-book.js'
 import { deliveredToMe, whileAway } from './returning.js'
 import { createAgenda } from './agenda.js'
@@ -103,7 +104,7 @@ export function openIsland(app, record, w, api) {
     const weather = weatherAt(w, me.island)
     $('#game-day').innerHTML = `<button data-a="diary" title="查看日期与手记">
         ${ic(t.minute >= 360 && t.minute < 1080 ? 'sun' : 'moon', 26)}
-        <span><b>${e(me.island)}<time>${t.time}</time></b><small>${e(FORMATTER.format(Date.parse(t.date)))} · 第 ${t.day} 天 · ${weather}</small></span>
+        <span><b><span class="island-title">${e(me.island)}</span><time>${t.time}</time></b><small>${e(FORMATTER.format(Date.parse(t.date)))} · 第 ${t.day} 天 · ${weather}</small></span>
       </button>`
     const people = here()
     const seeing = people.find((p) => currentVisit(w, p.id))
@@ -148,6 +149,7 @@ export function openIsland(app, record, w, api) {
       desk.update()
       agenda.update()
       talk.update()
+      table.update()
       refreshPresence()
       if ($('#first-steps [data-return]')) startHint(true)
     }
@@ -208,6 +210,8 @@ export function openIsland(app, record, w, api) {
     scene.focus(p.place)
   }
   function mount(useMap) {
+    const retry = !!scene && !useMap
+    let unavailable = false
     scene?.destroy()
     const opts = {
       onArrive: arrive,
@@ -237,11 +241,16 @@ export function openIsland(app, record, w, api) {
       surface.replaceChildren()
       scene = makeMap(surface, opts)
       updateScene()
-      notify('三维画面暂不可用，已切换到平面地图。')
+      unavailable = true
+      if (retry) notify('三维画面暂不可用，继续用平面地图。')
     }
     game.classList.toggle('use-map', flat)
     const toggle = $('[data-a="viewMap"]')
-    toggle.title = toggle.ariaLabel = flat ? '切回三维视图' : '切换平面地图'
+    toggle.title = toggle.ariaLabel = unavailable
+      ? '已使用平面地图，点此重试三维视图'
+      : flat
+        ? '切回三维视图'
+        : '切换平面地图'
     toggle.innerHTML = ic(flat ? 'compass' : 'map')
   }
   function hours(fair) {
@@ -321,6 +330,7 @@ export function openIsland(app, record, w, api) {
     const fair = atOpenDay(w) ? openDay(w) : null
     const content = `<p>${caption[me.place]}</p>
       ${rests.siteLink()}
+      ${table.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
       ${people.map((p) => agenda.currentLink(p.id) || row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
@@ -330,13 +340,13 @@ export function openIsland(app, record, w, api) {
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
       ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small, 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
-      ${row('bag', '打开背包', me.bag.length + ' 件随身物品', 'bag')}`
+      ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
   function bag() {
     dialog(
       '我的背包',
-      `${office.bagLink()}<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
+      `${table.bagLink()}${office.bagLink()}<p>材料可以制作成作品。想赠送东西时，走到对方身边再打开背包。</p>${
         me.bag
           .map((item) =>
             row(
@@ -347,7 +357,8 @@ export function openIsland(app, record, w, api) {
               item.id,
             ),
           )
-          .join('') || empty('背包空了，去各个地点走走。')
+          .join('') ||
+        empty(me.supper?.packet ? '没有能用来制作或赠送的东西。' : '背包空了，去各个地点走走。')
       }`,
       btn('here', '看看周围', 'pin', 'secondary'),
     )
@@ -561,6 +572,7 @@ export function openIsland(app, record, w, api) {
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
       ${album.entrance()}
       ${rests.diaryLink()}
+      ${table.diaryLink()}
       ${agenda.diaryLink()}
       ${notebook.indexLink()}
       <h3>最近发生的事</h3>${entries(list)}`,
@@ -584,6 +596,7 @@ export function openIsland(app, record, w, api) {
   const desk = createFairDesk(w, { perform, stamp, atSite, tick })
   const album = createFairAlbum(w)
   const rests = createBreakRoom(w, { perform, stamp, atSite, tick })
+  const table = createBreadRoom(w, { tick, applyNow, atSite, stamp })
   const notebook = createNotebook(w, { tick, applyNow, atSite, stamp, changeSite })
   const talk = createTalkSheet(w, { tick, applyNow, atSite, stamp })
   const address = createAddressBook(w, { tick, applyNow, stamp, person })
@@ -602,6 +615,7 @@ export function openIsland(app, record, w, api) {
   const cinema = createCinema(w, record, {
     stamp,
     backToBreak: (id) => rests.past(id),
+    backToBread: table.diary,
     backToMeet: agenda.pages,
     save() {
       pendingSave = true
@@ -636,6 +650,7 @@ export function openIsland(app, record, w, api) {
           atSite() && me.place === '住处'
             ? link('window', '看看窗台', 'sprout')
             : link('go', '回住处', 'home', '住处')
+      if (me.supper?.packet) controls += link('breadTable', '看看纸包', 'bread')
     } else if (!record.log.length && w.min <= 1) {
       title = '你好，' + cp.name
       body =
@@ -688,6 +703,7 @@ export function openIsland(app, record, w, api) {
     if (
       cinema.command(a, v) ||
       playback ||
+      table.command(a, v) ||
       rests.command(a, v) ||
       agenda.command(a, v) ||
       talk.command(a, v) ||
