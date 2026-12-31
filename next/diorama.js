@@ -9,6 +9,7 @@ import { directShot, poseFor, sillOnScreen } from './poses.js'
 import { liveSill, sillHeight } from './scenery-sill.js'
 import { breakLayout } from './scenery-break.js'
 import { breadLayout, breadMark, breadStill } from './scenery-bread.js'
+import { benchLayout, benchRest, benchStill, benchWindow } from './scenery-shelf.js'
 import { indoors } from './bread-frame.js'
 import { meetingCenter, meetingLayout, meetingMark, meetingStill } from './scenery-meet.js'
 import { nearbyDoor, proximity, standingSpot, walkMap, yieldPosition } from './scenery-walk.js'
@@ -33,6 +34,7 @@ const shots = {
 function shotAngle(shot, place) {
   if (shot.action === 'break') return breakLayout(shot.breakPose).angle
   if (shot.action === 'bread') return breadLayout.angle
+  if (shot.action === 'bench') return benchLayout.angle
   if (shot.action === 'meet') return meetingLayout.angles[place]
   if (shot.action === 'sill') return 0.239
   if (shot.action === 'wake') return -0.124
@@ -376,7 +378,12 @@ export function createDiorama(container, opts = {}) {
       p.look,
       self ? '' : p.place,
       pose,
-      pose === 'sill' || pose === 'fair' || pose === 'break' || pose === 'bread' || shot?.action === 'meet'
+      pose === 'sill' ||
+      pose === 'fair' ||
+      pose === 'break' ||
+      pose === 'bread' ||
+      pose === 'bench' ||
+      shot?.action === 'meet'
         ? shotKey
         : '',
     ])
@@ -439,13 +446,14 @@ export function createDiorama(container, opts = {}) {
             next.meetingPose,
             next.peerGift,
             next.bread,
+            next.bench,
           ])
         : ''
     const newShot = key && (reset || key !== shotKey)
     shotKey = key
     if (!key) shot = null
     else if (newShot) shot = directShot(next)
-    state = { ...next, print: null, sill: null, fairPage: null, breakPose: null, bread: null }
+    state = { ...next, print: null, sill: null, fairPage: null, breakPose: null, bread: null, bench: null }
     if (state.paused || reset) clearMotion()
     if (
       reset ||
@@ -535,6 +543,10 @@ export function createDiorama(container, opts = {}) {
       }
       returnView = null
     }
+    // In the maker's line of sight the table fills the entire picture.
+    // Leave the roof, rain and outdoor props outside that indoor shot.
+    if (!island.group.visible && !shot?.bench) renderer.shadowMap.needsUpdate = true
+    island.group.visible = !shot?.bench
     island.post.show(publicPrint(next, door.near))
     island.sill.show(next.mode === 'play' ? sillOnScreen(next, door.near) : null)
     // A live clock refresh underneath the player must not restart a recorded walk.
@@ -555,6 +567,13 @@ export function createDiorama(container, opts = {}) {
       const index = occupied.get(site.name) ?? 0
       occupied.set(site.name, index + 1)
       const [x, z] = site.door
+      if (shot?.bench) {
+        setPosition(actor, site.x, site.z)
+        actor.root.position.y += 0.82
+        actor.facing = actor.root.rotation.y = 0
+        actor.tableLight.intensity = 0.24 + 1.35 * night.value + 0.29 * cloud.value
+        continue
+      }
       if (shot?.action === 'bread') {
         const [a, b, floor] = breadMark(site)
         setPosition(actor, a, b)
@@ -752,10 +771,10 @@ export function createDiorama(container, opts = {}) {
     const delta = opposite(actor.facing, actor.root.rotation.y)
     actor.root.rotation.y += delta * (1 - Math.exp(-dt * 13))
     let t = shot ? time.value - shotStart : time.value + (Number(actor.id) || 0) * 0.721
-    // A slow frame can span the entire instant of contact with the soup.
+    // A slow frame can span the instant of contact with the soup or a pencil stroke.
     // Show that instant once without shifting any later action or the clock.
-    if (shot?.bread && dt > 0.05) {
-      const contact = breadStill[shot.bread.stage]
+    if ((shot?.bread || shot?.bench) && dt > 0.05) {
+      const contact = shot.bench ? benchStill[shot.bench.beat] : breadStill[shot.bread.stage]
       if (t >= contact && t - dt < contact) t = contact
     }
     actor.animate(still ?? t, dt, moving)
@@ -769,14 +788,17 @@ export function createDiorama(container, opts = {}) {
     const top = header ? header.offsetTop + header.offsetHeight : 0
     const sub = cinema?.querySelector('.subtitle')
     const beside =
-      (layout === meetingLayout || layout === breadLayout) &&
+      (layout === meetingLayout || layout === breadLayout || layout === benchLayout) &&
       sub &&
-      getComputedStyle(sub).getPropertyValue('--beside').trim() === '1'
+      getComputedStyle(sub)
+        .getPropertyValue(layout === benchLayout ? '--first-side' : '--beside')
+        .trim() === '1'
+    if (layout === benchLayout) layout = benchWindow(shot.bench)
     const bottom = beside ? height : sub?.offsetTop || height
     const roomAspect = beside ? Math.max(1, sub.offsetLeft - 12) / height : aspect
     const room = Math.max(height * 0.31, bottom - top - 12)
     const span = layout
-      ? Math.max(2.1, layout.width / roomAspect, (layout.height * height) / room)
+      ? Math.max(layout.minimum ?? 2.1, layout.width / roomAspect, (layout.height * height) / room)
       : fair
         ? Math.max(2.08, 1.41 / aspect, (1.6 * height) / room)
         : Math.max(1.54, 1.25 / aspect, (1.03 * height) / room)
@@ -799,11 +821,11 @@ export function createDiorama(container, opts = {}) {
     const seat = shot?.action === 'break' ? breakLayout(shot.breakPose) : null
     const meeting = shot?.action === 'meet'
     const meal = shot?.action === 'bread'
-    const layout = meeting ? meetingLayout : meal ? breadLayout : seat
+    const layout = meeting ? meetingLayout : meal ? breadLayout : shot?.bench ? benchLayout : seat
     const close = tending || fair || !!layout
     if (close && !windowFrame) {
       windowFrame = frameWindow(aspect, fair, layout)
-      if (meeting || meal) snap = true
+      if (meeting || meal || shot?.bench) snap = true
     }
     const posting = byBoard(shot?.action)
     const follow = 1 - Math.exp(-dt * 10)
@@ -853,11 +875,11 @@ export function createDiorama(container, opts = {}) {
       } else if ((waking || close || shot.action === 'walk') && actors.size) {
         const p = actors.get(shot.cast.find((p) => p.pose === shot.action).id).root.position
         if (seat) destination.set(p.x + seat.x, p.y + windowFrame.y, p.z + seat.z)
-        else if (meal)
+        else if (meal || shot?.bench)
           destination.set(
             p.x + Math.cos(azimuth) * windowFrame.x,
             p.y + windowFrame.y,
-            p.z + breadLayout.z - Math.sin(azimuth) * windowFrame.x,
+            p.z + layout.z - Math.sin(azimuth) * windowFrame.x,
           )
         else if (fair)
           destination.set(p.x + 0.36 * Math.sin(azimuth), p.y + windowFrame.y, p.z + 0.36 * Math.cos(azimuth))
@@ -913,7 +935,7 @@ export function createDiorama(container, opts = {}) {
     camera.lookAt(center)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    if (intro) return
+    if (intro || shot?.bench) return
     const at = player?.root.position ?? center
     if (Math.abs(maskedAngle - azimuth) < 0.001 && maskedAt.distanceToSquared(at) < 0.0001) return
     maskedAngle = azimuth
@@ -1035,9 +1057,13 @@ export function createDiorama(container, opts = {}) {
     if (closed) return
     frame = 0
     if (!state || !width || !height || document.hidden) return
-    // A reduced-motion meeting or meal freezes the light, sea and actors. Reuse
-    // that exposure until a new shot, resize, context restore or motion change.
-    if (windowFrame?.held && motion.matches) return
+    // Reuse an exposure until a new shot, resize, context restore or
+    // motion change. The bench fills the screen, with no sea or weather
+    // left to animate once the hands are at rest.
+    if (windowFrame?.held && (motion.matches || shot?.bench)) {
+      if (shot?.bench) stamp = 0
+      return
+    }
     const paused = state.mode === 'play' && state.paused
     if (!paused) wake()
     const moving =
@@ -1061,8 +1087,13 @@ export function createDiorama(container, opts = {}) {
     const dt = stamp && !starting ? Math.min(slow && shot?.bread ? 0.34 : 0.22, (now - stamp) / 1000) : 1 / 60
     // Don't switch resolution repeatedly within the same walk when the
     // cheaper buffer itself relieves the pressure that triggered it.
-    const economize =
-      (slow || reduced) && (settling || (!!shot?.bread && !motion.matches && time.value - shotStart < 3.4))
+    // Restore a full-resolution image before the last pose is held,
+    // including on software renderers that skip much of a gesture.
+    const elapsed = time.value - shotStart
+    const gesture =
+      (shot?.bread && elapsed < 3.4) ||
+      (shot?.bench && shot.bench.beat !== 'show' && elapsed < benchRest - 0.3)
+    const economize = (slow || reduced) && (settling || (!!gesture && !motion.matches))
     if (economize !== reduced) {
       reduced = economize
       resize()
@@ -1074,7 +1105,9 @@ export function createDiorama(container, opts = {}) {
         ? meetingStill[shot.meetingPose]
         : shot?.bread
           ? breadStill[shot.bread.stage]
-          : null
+          : shot?.bench
+            ? benchStill[shot.bench.beat]
+            : null
     if (still == null) time.value += dt
     if (state.mode === 'play' && !playable()) keys.clear()
     for (const actor of actors.values()) advance(actor, dt, still)
@@ -1090,7 +1123,9 @@ export function createDiorama(container, opts = {}) {
     positionLabels()
     renderer.render(scene, camera)
     if (!paused) pace.drawn(now)
-    if ((shot?.meetingPose || shot?.bread) && windowFrame) windowFrame.held = motion.matches
+    if (shot?.bench && windowFrame)
+      windowFrame.held = motion.matches || shot.bench.beat === 'show' || time.value - shotStart >= benchRest
+    else if ((shot?.meetingPose || shot?.bread) && windowFrame) windowFrame.held = motion.matches
   }
 
   function pick(event) {

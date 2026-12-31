@@ -16,7 +16,7 @@ SITE = "http://127.0.0.1:4730/"
 NEXT = SITE + "CHECKPOINT.html"
 ALPHA = SITE + "SELF.html"
 SLOT = "self.checkpoint.v2.voyage."
-DRAFT = "self.checkpoint.v4.draft"
+DRAFT = "self.checkpoint.v5.draft"
 LEGACY = "self.archipelago.v4.1.local"
 EPOCH = 1798617600  # A fixed wall clock. Time in the game should start on the chosen date.
 
@@ -107,6 +107,11 @@ def custom(game):
     game.field("memories.0.axis").select_option("social")
     game.field("memories.0.shift").press("End")
     click("forward")
+    expect(p.locator(".info-line")).to_contain_text("按 1 或 2")
+    expect(p.locator(".answer")).to_have_count(2)
+    p.keyboard.press("5")
+    expect(p.locator(".question > small")).to_contain_text("01 / 56")
+    expect(p.locator(".test-head")).to_contain_text("0 / 56")
     click("skipQ")
     p.keyboard.press("1")
     expect(p.locator(".question > small")).to_contain_text("03 / 56")
@@ -128,8 +133,14 @@ def custom(game):
     for i in range(1, 64):
         n, size = (i + 1, 56) if i < 56 else (i - 55, 8)
         expect(p.locator(".question > small")).to_contain_text(f"{n:02d} / {size:02d}")
+        if i in (8, 47, 48, 55, 56):
+            options = 5 if i < 48 else 2
+            expect(p.locator(".answer")).to_have_count(options)
+            expect(p.locator(".answer").last).to_have_attribute("aria-keyshortcuts", str(options))
+            expect(p.locator(".info-line")).to_contain_text("按 1–5" if options == 5 else "按 1 或 2")
         p.keyboard.press(str(1 + i % 2))
     expect(p.locator(".type-strip")).to_contain_text("56 / 56")
+    expect(p.get_by_text("修改画像会重新推测", exact=False)).to_have_count(1)
     p.locator(".day-habits summary").click()
     expect(p.locator(".day-habits article")).to_have_count(9)
     expect(p.locator(".day-habits")).to_contain_text("忙完之后")
@@ -1551,6 +1562,232 @@ def last_place(game, webgl=False):
     check(len(game.records()[0]["log"]) == 25000, "Watching wrote to a full action log")
 
 
+def last_bench(game):
+    """A bookmarked scene can outlive its entire calendar day."""
+    p, click = game.page, game.click
+    click("sample")
+    click("confirm")
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    data["seed"] = 206
+    data["draft"].update(count=8, date="2024-06-01", startMinute=500, marking="edge")
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.clock.set_fixed_time(EPOCH + 90 * 86400)
+    p.reload()
+    click("resume")
+    click("cinema")
+    click("filmFind")
+    click("filmIndex", 6)
+    click("benchFilms")
+    click("benchFilm", 7294)
+    expect(p.locator("#film-detail")).to_contain_text("索引卡")
+    click("filmMark")
+    click("returnHere")
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 365 * 86400)
+    click("resume")
+    click("cinema")
+    click("peekMarked", 6)
+    expect(p.locator("#cinema")).to_contain_text("第 45 天")
+    click("filmThisDay")
+    expect(game.modal).to_contain_text("只剩书签里的这一幕")
+    click("resumeFilm")
+    expect(p.locator("#film-detail")).to_contain_text("索引卡")
+    click("filmMark")
+    click("resumeFilm")
+    click("returnHere")
+    data = game.records()[0]
+    check(not data["log"] and data["markers"][6] == 7294, "The archived day changed its own bookmark")
+
+
+def new_exhibit(game, wait=True):
+    p, click = game.page, game.click
+    blank_fixture(game, 8, name="白桨", count=8, startMinute=480, interests=[], marking="edge")
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 119717 * 60)
+    click("resume")
+    click("cross")
+    click("sail", 3)
+    click("places")
+    click("go", "图书馆")
+    expect(game.modal).to_contain_text("可制作折页短笺")
+    prior = game.records()[0]["log"]
+    p.clock.set_fixed_time(EPOCH + 119718 * 60)
+    if wait:
+        expect(game.modal).to_contain_text("这里有变化")
+    click("collect")
+    check(game.records()[0]["log"] == prior, "A changed exhibit substituted a different craft")
+    expect(game.modal).to_contain_text("群岛阅读地图")
+    expect(game.modal).to_contain_text("可制作索引书签")
+    click("collect")
+    expect(p.locator("#notice")).to_contain_text("索引书签")
+    check(len(game.records()[0]["log"]) == len(prior) + 1, "Gather lost or repeated")
+
+
+def midpoints(game):
+    p, click = game.page, game.click
+    click("new")
+    game.field("name").fill("栖叶")
+    click("chapter", 2)
+    click("group", 1)
+    for i in (8, 15):
+        click("jumpQ", i)
+        p.keyboard.press("3")
+    click("chapter", 4)
+    habits = p.locator(".day-habits")
+    expect(habits.locator("summary")).to_contain_text("2 个场景")
+    expect(habits.locator("summary")).to_contain_text("「忙完之后」选了「两者差不多」")
+    p.locator('[data-axis="social"] summary').click()
+    game.field("overrides.social").press("End")
+    expect(habits.locator("summary")).to_contain_text("「忙完之后」选了「两者差不多」")
+    habits.locator("summary").click()
+    expect(habits.locator("article").first).to_contain_text("稍偏向「找熟人小聚」")
+    expect(habits.locator("article").last).to_contain_text("稍偏向「和人聊聊读到的内容」")
+    habits.locator('[data-a="reviewQ"]').first.click()
+    expect(p.locator(".question > small")).to_contain_text("09 / 56")
+    expect(p.locator(".answer").nth(2)).to_have_attribute("aria-pressed", "true")
+
+
+def bench_origin(game):
+    p, click = game.page, game.click
+    click("new")
+    game.field("name").fill("白桨")
+    click("forward")
+    btn = p.locator('[data-a="markTry"]')
+    expect(btn).to_contain_text("可留空")
+    click("breadHabit", "warm")
+    click("markTry")
+    expect(game.modal.locator('[data-a="markApply"]')).to_be_disabled()
+    click("markPlace", "paper")
+    click("markPiece", "2")
+    expect(game.modal.locator(".mark-hint")).to_contain_text("纸上还有图")
+    click("markPlace", "edge")
+    expect(game.modal.locator(".mark-hint")).to_contain_text("一截红线")
+    p.keyboard.press("Escape")
+    expect(btn).to_be_focused()
+    expect(btn).to_contain_text("可留空")
+    click("exitDraft")
+    old = "self.checkpoint.v4.draft"
+    before = game.raw(DRAFT)
+    check("marking" not in json.loads(before)["data"], "Trying the slats left a habit")
+    p.evaluate("k=>localStorage.removeItem(k)", DRAFT)
+    game.set_raw(old, before)
+    p.reload()
+    click("library")
+    click("copyOldDraft", "v4.draft")
+    click("confirm")
+    click("chapter", 1)
+    expect(btn).to_contain_text("可留空")
+    expect(p.locator('.bread-note [aria-pressed="true"]')).to_contain_text("蘸着汤")
+    click("markTry")
+    click("markPlace", "edge")
+    click("markPiece", 4)
+    click("markApply")
+    expect(btn).to_contain_text("实物边缘")
+    click("markTry")
+    click("markClear")
+    expect(btn).to_contain_text("可留空")
+    click("markTry")
+    click("markPlace", "paper")
+    click("markApply")
+    click("exitDraft")
+    raw = json.loads(game.raw(DRAFT))["data"]
+    check(raw["marking"] == "paper" and raw["bread"] == "warm", "Optional gestures interfered")
+    check(game.raw(old) == before, "The source of the copy changed")
+
+
+def another_boat(game, mark="edge", webgl=False):
+    p, click = game.page, game.click
+    blank_fixture(game, 211, name="白桨", count=8, startMinute=480, interests=[], marking=mark)
+    click("gameMenu")
+    click("leave")
+    p.clock.set_fixed_time(EPOCH + 90 * 86400)
+    click("resume")
+    expect(p.locator("#game-day")).to_contain_text("第 91 天")
+    click("cinema")
+    click("filmFind")
+    click("filmIndex", 1)
+    click("benchFilms")
+    expect(game.modal.locator('[data-a="benchFilm"]')).to_have_count(6)
+    click("benchFilm", 4014)
+    first = "cut" if mark == "edge" else "paper"
+    still = p.locator(".scene-still .shelf-art")
+    for i, beat in enumerate([first, "check", "note", first, "check", "show"]):
+        if i:
+            click("newer")
+        expect(p.locator("#cinema")).to_contain_text(f"{i+1} / 6")
+        if not webgl:
+            expect(still).to_have_attribute("data-beat", beat)
+        else:
+            expect(p.locator("#isle canvas")).to_be_visible()
+            expect(still).to_have_count(0)
+        if i == 2:
+            click("filmMark")
+            expect(p.locator('[data-a="filmMark"]')).to_contain_text("已标记")
+            if not webgl:
+                p.set_viewport_size({"width": 568, "height": 320})
+        click("benchZoom")
+        expect(game.modal.locator("svg.shelf-art")).to_have_attribute("data-beat", beat)
+        expect(game.modal.locator("figcaption")).to_contain_text("带帆的木舟")
+        if i == 3:
+            expect(game.modal).to_contain_text("翻开从家里带来的纸")
+        if i == 2 and not webgl:
+            expect(game.modal.locator(".shelf-art")).to_be_in_viewport(ratio=0.99)
+        click("resumeFilm")
+        if i == 3 and not webgl:
+            p.set_viewport_size({"width": 320, "height": 568})
+    click("returnHere")
+    check(not game.records()[0]["log"], "Looking at the shelf created an action")
+    click("cross")
+    click("sail", 2)
+    click("places")
+    click("go", "工坊")
+    site = game.modal.locator(".print")
+    expect(site.locator(".shelf-item")).to_be_visible(timeout=20000)
+    expect(site).to_contain_text("带帆的木舟·第2辑")
+    if mark == "edge":
+        expect(site).to_contain_text("一道短线")
+    else:
+        expect(site).not_to_contain_text("短线")
+    for private in ["小屿", "草稿", "旧作", "从家里"]:
+        expect(site).not_to_contain_text(private)
+    click("close")
+    click("diary")
+    click("foldBox")
+    click("foldBrowse", "own")
+    game.modal.locator(".fold-option").filter(has_text="带帆的木舟").click()
+    click("foldConfirm")
+    sheet = game.modal.locator('.fold-sheet[data-face="display"]')
+    expect(sheet.locator(".shelf-item")).to_be_visible()
+    picture = sheet.locator(".shelf-item").get_attribute("aria-label")
+    click("close")
+    click("gameMenu")
+    click("leave")
+    saved = game.records()[0]
+    actions = [e["action"]["type"] for e in saved["log"]]
+    check(actions in (["travel", "travel"], ["travel", "stepAway", "travel"])
+          and saved["markers"][1] == 11495, f"Travel and viewing got mixed {actions}")
+    p.clock.set_fixed_time(EPOCH + 180 * 86400)
+    click("resume")
+    click("cinema")
+    click("peekMarked", 1)
+    expect(p.locator("#cinema")).to_contain_text("第 71 天")
+    click("benchZoom")
+    expect(game.modal.locator(".shelf-art")).to_have_attribute("data-beat", "note")
+    expect(game.modal).to_contain_text("搬到桌上")
+    click("resumeFilm")
+    click("returnHere")
+    click("diary")
+    click("foldBox")
+    click("foldRead")
+    expect(sheet.locator(".shelf-item")).to_have_attribute("aria-label", picture)
+    expect(sheet).not_to_contain_text("小屿")
+    check(saved["log"] == game.records()[0]["log"], "Replaying the mark changed my past")
+
+
 def meal_draft(game):
     p, click = game.page, game.click
     click("new")
@@ -2049,6 +2286,11 @@ def address_limits(game):
     click("person", 0)
     click("letter", 0)
     p.fill("#letter", "她说：“不要再邀约。”我只是想说一声谢谢。")
+    expect(p.locator("#mail-effect")).to_contain_text("收信安排不变")
+    p.fill("#letter", "今天想和你说句话，收到不用回信。")
+    expect(p.locator("#mail-effect")).to_contain_text("这一封不用回")
+    expect(p.locator("#mail-effect")).not_to_contain_text("停收")
+    p.fill("#letter", "她说，收到不用回信。")
     expect(p.locator("#mail-effect")).to_contain_text("收信安排不变")
     p.fill("#letter", "我来问候。请不要再邀约。")
     expect(p.locator("#mail-effect")).to_contain_text("邀约停收，等我恢复")
@@ -2756,6 +2998,22 @@ def run():
             try:
                 if not webgl:
                     with isolated(browser, 320, 568) as game:
+                        last_bench(game)
+                        print("✓ the only surviving frame of day 45 stays accessible from its bookmark on day 366")
+                    with isolated(browser, 320, 568) as game:
+                        new_exhibit(game)
+                        print("✓ late library opening cannot spend today's gathering on a different craft")
+                    with isolated(browser, 320, 568) as game:
+                        midpoints(game)
+                        print("✓ two neutral replies still quoted after calibration, return to the original choice")
+                    with isolated(browser, 320, 568) as game:
+                        bench_origin(game)
+                        print("✓ trying, cancelling and clearing a mark, keeping an older supper habit and original")
+                    for mark in ("edge", "paper"):
+                        with isolated(browser, 320, 568) as game:
+                            another_boat(game, mark)
+                            print("✓ one visit and two sailboats, old shelf, new exhibit and day 181 bookmark", mark)
+                    with isolated(browser, 320, 568) as game:
                         talking_in_person(game)
                         print("✓ first work visit, unspoken drafts, spoken choice, goodbye, original words on reload")
                     with isolated(browser, 320, 568) as game:
@@ -2880,6 +3138,9 @@ def run():
                     play(game, webgl)
                     print("✓ travel, craft, contacts, restore,", "WebGL" if webgl else "map fallback")
                 if webgl:
+                    with isolated(browser, 390, 740) as game:
+                        another_boat(game, webgl=True)
+                        print("✓ workbench in WebGL, same day 71 paper, in-person drawing and returned film bookmark")
                     with isolated(browser, 390, 844) as game:
                         camera_reading(game)
                         print("✓ parked camera, live eight-hour clock, motion preference and WebGL loss during a walk")

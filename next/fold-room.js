@@ -2,6 +2,7 @@ import { $, e, btn, link, row, ic, dialog, notify } from './ui.js'
 import { availableLeaves, foldedPages, LEAF_LIMIT } from './folds.js'
 import { editFolds } from './vault.js'
 import { foldArt } from './fold-art.js'
+import { shelfItem } from './shelf-art.js'
 
 const letter = (page) => page.kind === 'letter'
 const title = (page) => (letter(page) ? page.name + '的来信' : page.verb)
@@ -64,7 +65,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
 
   function face(p, illustrated = true) {
     return `<article class="fold-sheet ${letter(p) ? 'fold-mail' : 'fold-own'}" data-face="${p.kind}">
-      ${illustrated ? foldArt(p.kind) : ''}
+      ${illustrated ? (p.exhibit ? shelfItem(p.exhibit) : foldArt(p.kind)) : ''}
       <div class="fold-ink">
       <small>${e(label(p))}</small>
       <h3>${e(letter(p) ? p.name + ' 写给我' : p.verb)}</h3>

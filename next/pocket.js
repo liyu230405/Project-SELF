@@ -1,9 +1,10 @@
 import { $, btn, dialog, e, ic, row } from './ui.js'
 import { itemTrail } from './item-trail.js'
 import { practice } from './life.js'
-import { pocketArt } from './pocket-art.js'
+import { carriedArt } from './pocket-art.js'
+import { exhibit } from './shelf-room.js'
 
-const illustration = (item) => pocketArt(item) || ic(item.kind === 'material' ? 'shell' : 'star', 36)
+const illustration = (item) => carriedArt(item) || ic(item.kind === 'material' ? 'shell' : 'star', 36)
 const where = (event) => event.island + ' · ' + event.place
 
 // Describe an object by the events that actually put it in my hands.
@@ -109,6 +110,7 @@ export function createPocket(w, { stamp, audience, here, windows, office, table,
     dialog(
       x.name,
       paperTag(x, describe(x)) +
+        exhibit(x) +
         (x.kind === 'material'
           ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id)
           : '') +

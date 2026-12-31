@@ -1,6 +1,7 @@
 import { fairKit } from './fair-kit.js'
 import { seatPose } from './break-frame.js'
 import { breadPose } from './bread-frame.js'
+import { benchPose } from './shelf-frame.js'
 import { meetAction } from './meet-frame.js'
 import { offerAnswer } from './offer-frame.js'
 import { PLACES } from './life.js'
@@ -209,8 +210,39 @@ export function meetingOnScreen({ mode, people, place, island, direction, meetin
   return meetAction({ ...direction, meetingPose })
 }
 
+// Only a single recorded pair of hands can work on this piece. A label
+// like "调整细节" says nothing about which side of the board was marked.
+function workbench(state) {
+  const { mode, people, place, direction, bench } = state
+  if (
+    mode !== 'watch' ||
+    !direction ||
+    !Array.isArray(people) ||
+    people.length !== 1 ||
+    typeof direction.activity !== 'string' ||
+    !direction.activity ||
+    state.bread ||
+    state.breakPose ||
+    state.meetingPose ||
+    state.peerGift ||
+    state.sill ||
+    state.fairPage ||
+    state.print
+  )
+    return null
+  const lead = people[0]
+  if (!lead || lead.id !== direction.actor || lead.place !== place || lead.activity !== direction.activity)
+    return null
+  return benchPose({ ...direction, place, bench })
+}
+
 export function directShot(state) {
   const { people = [], place, direction = {} } = state
+  if (state.bench) {
+    const bench = workbench(state)
+    if (bench) return { action: 'bench', cast: [{ ...people[0], pose: 'bench' }], bench }
+    return { action: 'idle', cast: Array.isArray(people) ? people.map((p) => ({ ...p, pose: 'idle' })) : [] }
+  }
   const meetingPose = meetingOnScreen(state)
   if (meetingPose) {
     const cast = people.map((p, i) => ({

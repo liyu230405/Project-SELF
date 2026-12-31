@@ -16,6 +16,7 @@ import { captureLeaves, changeLeaves, checkFolds, finishLeaves } from './folds.j
 import { bindBook, sameBook } from './book-owner.js'
 import {
   BREAD,
+  BENCH,
   checkChapters,
   currentEdition,
   GLIMPSE,
@@ -45,8 +46,9 @@ const olderDrafts = new Map([
   ['v1.draft', PREVIOUS + 'draft'],
   ['v2.draft', PREFIX + 'draft'],
   ['v3.draft', 'self.checkpoint.v3.draft'],
+  ['v4.draft', 'self.checkpoint.v4.draft'],
 ])
-export const DRAFT = 'self.checkpoint.v4.draft'
+export const DRAFT = 'self.checkpoint.v5.draft'
 const MAX_LOG = 25000
 // String.length counts UTF-16 code units. A JSON file written by this app
 // needs at most three UTF-8 bytes per unit, even for non-BMP characters.
@@ -222,6 +224,8 @@ function checkRecord(r, now, creating = false, continuing = false) {
   checkDraft(r.draft, true, creating ? dateString(now) : lastDepartureDay(r.epoch))
   if ('bread' in r.draft)
     requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BREAD), '旧起点没有留下这项吃法。')
+  if ('marking' in r.draft)
+    requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BENCH), '旧起点没有留下做记号的习惯。')
   if ('glimpses' in r) {
     const seen = r.glimpses
     requireThat(
@@ -395,6 +399,7 @@ export function holdPencil(record, w, turn, strokes) {
 // change the order of the viewer's choices, never a character's memory.
 export function markFrame(record, owner, id, w) {
   sameRules(record)
+  requireThat(!w || sameBook(w, record), '这份手记和当前世界不相符，书签未变。')
   requireThat(Number.isInteger(owner) && owner >= 0 && owner < record.draft.count)
   requireThat(id === null || (Number.isSafeInteger(id) && id > 0))
   const markers = record.markers?.slice() ?? Array(record.draft.count).fill(null)
@@ -409,6 +414,7 @@ export function markFrame(record, owner, id, w) {
 // film marks are never derived from this list. A maximum of eight numbers.
 export function noteScreening(record, owner, w) {
   sameRules(record)
+  requireThat(!w || sameBook(w, record), '这份手记和当前世界不相符，旁观记录未变。')
   requireThat(Number.isInteger(owner) && owner >= 0 && !Object.is(owner, -0) && owner < record.draft.count)
   if (record.glimpses?.includes(owner)) return false
   const glimpses = [...(record.glimpses ?? []), owner]
@@ -706,7 +712,8 @@ export function vault(storage) {
   function oldDraft(id = 'v1.draft') {
     requireThat(olderDrafts.has(id))
     const d = draftFrom(legacyText(id))
-    requireThat(!Object.hasOwn(d.data, 'bread'))
+    requireThat(!Object.hasOwn(d.data, 'marking'))
+    requireThat(id === 'v4.draft' || !Object.hasOwn(d.data, 'bread'))
     return d
   }
   function list() {

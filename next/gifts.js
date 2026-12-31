@@ -9,7 +9,7 @@ export function considerGift(w, p, item, giver = -1) {
   const no = (line) => ({ accepted: false, line })
   if (w.min < b?.aloneUntil) return no('我还想自己待一会儿，先不收了。')
   if (item.maker === p.id && since(w, MEETING)) return no('这是我亲手做的那件呀，这回就不收了。')
-  if (p.bag.some(same) || p.shelf.some(same) || (p.sill && same(p.sill))) {
+  if (p.bag.some(same) || p.shelf.some(same) || (p.sill && same(p.sill)) || (p.onDesk && same(p.onDesk.item))) {
     if (giver !== -1 && item.kind === 'work') return no('我已经有一件同名的了。这件你留着吧。')
     return no('手头已经有了。留给还没有的人吧。')
   }

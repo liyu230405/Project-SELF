@@ -221,6 +221,7 @@ function response(w, p, sheet, voice, line) {
     return { pose: 'pass', verb: '婉拒这个话题', detail: p.name + '说：“' + phrase + '”' }
   }
   const spec = practice(sheet.theme)
+  const test = sheet.fact.result ?? spec.test
   const snag = spec.snag
   const fact = sheet.fact.stage
   // A picture can bring an early idea back. A practical suggestion can
@@ -245,11 +246,11 @@ function response(w, p, sheet, voice, line) {
     pause: '有一阵子，' + snag + '。还没做完，我就把它收起来了。',
     resume: '我把它搁下过。后来，又拿出来接着做了。',
     fix: '有一回，' + snag + '。后来我' + spec.fix + '。',
-    finish: '我还记得最后试的那次。' + spec.test + '。',
+    finish: '我还记得最后试的那次。' + test + '。',
   }[fact]
   const echo =
     line &&
-    ([spec.fix, spec.test].some((s) => line.text.includes(s) && tell.includes(s)) ||
+    ([spec.fix, test].some((s) => line.text.includes(s) && tell.includes(s)) ||
       ((line.text.includes(snag) || (sheet.theme === '木工' && line.text.includes('一边下水就往左歪'))) &&
         tell.includes(snag)))
   const turn = ['block', 'pause', 'resume', 'fix'].includes(fact)

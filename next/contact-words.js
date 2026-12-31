@@ -44,6 +44,12 @@ const alone =
   /^(?:想要?|需要|让我)先?(?:(?:一个人|自己)?(?:静静|静一静|安静|独处)|(?:一个人|自己)(?:待|呆))(?:几天|一阵子?|一?会儿?|一下|一段时间)?$/u
 const mail = /^(?:(?:给我)?(?:写信|寄信|发信)|(?:写信|寄信|发信)给我|来信)$/u
 const reply = /^(?:回信|回复|答复|回)(?:我|这封信?|这一封信?)?$/u
+// "收到以后" describes this envelope, never a permanent pause.
+// Only accept the complete clause. In particular, receiving a notice
+// titled "不用回信" is not a request to ignore this letter.
+const uponReceipt =
+  /^(?:这(?:一)?封信?)?你?收到(?:这(?:一)?封信?|信)?(?:以后|之后|后|了)?(?:就|也|请)?(?:不用|不必|无需|别|不要)(?:回信|回复|答复|回)(?:我|这(?:一)?封信?)?了?吧?$/u
+const personalIntro = /^(?:今天|现在)?我?只?想(?:和|跟|对)你说(?:一?句|几句)话$/u
 const visit = /^(?:邀请我?(?:见面)?|邀约我?|约我|相约|(?:跟我|跟你|和你|和我)?见(?:一)?面|见你|来见我)$/u
 const contact = /^(?:联[络系]我?|(?:被)?打扰我?|来?找我)$/u
 const refusesResume = /[不没勿别未]|无需|拒绝|并非/u
@@ -90,7 +96,7 @@ function interpret(clause, result) {
 
 // Return only what this letter requests. The caller owns the earlier
 // limits and dates. A positive phrase alone never grants permission.
-export function contactWords(text, intent) {
+export function contactWords(text, intent, recognizeReceipt = true) {
   const limit = intent === 'quiet' ? 'off' : intent === 'space' ? 'week' : null
   const result = { mail: limit, visit: limit, noReply: intent === 'quiet', resume: false }
   const plain = outsideQuotes(typeof text === 'string' ? text : '')
@@ -101,12 +107,22 @@ export function contactWords(text, intent) {
     // "这几天，请别再来信" is temporary even with a comma after 这几天.
     let when = ''
     let indirect = false
+    let afterIntro = false
     for (const raw of sentence.split(/[、,\n\r]+/u)) {
       const clause = raw.replace(contrast, '')
       if (clause !== raw) indirect = false
+      const direct = !indirect || afterIntro
+      afterIntro = false
+      if (recognizeReceipt && direct && uponReceipt.test(clause)) {
+        result.noReply = true
+        indirect = false
+        when = ''
+        continue
+      }
       // Reported speech can span commas. A closed quote or explicit
       // change back to the author's own words ends that scope.
       if (reported.test(clause) || indirect) {
+        afterIntro = !indirect && personalIntro.test(clause)
         indirect = !clause.endsWith('□')
         when = ''
       } else if (time.exec(clause)?.[0] === clause) when = clause

@@ -47,6 +47,12 @@
   margin: 0 auto;
   height: auto;
 }
+.fold-room .fold-sheet > .shelf-item {
+  display: block;
+  width: min(100%, 255px);
+  height: auto;
+  margin: 0 auto;
+}
 .fold-sheet {
   position: relative;
   box-shadow:
@@ -347,7 +353,7 @@
     transform-origin: center;
     transform: scale(1.52);
   }
-  .fold-sheet:has(.fold-art) {
+  .fold-sheet:has(.fold-art, .shelf-item) {
     display: grid;
     grid-template-columns: 33% minmax(0, 1fr);
     align-items: center;

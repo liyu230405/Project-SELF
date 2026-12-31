@@ -2,7 +2,7 @@ import { $, btn, dialog, e, ic, notify, row } from './ui.js'
 import { besideChest, BUNDLE } from './chest.js'
 import { chestArt } from './chest-art.js'
 import { cards, contents, pageOf, spaceFor } from './chest-view.js'
-import { pocketArt } from './pocket-art.js'
+import { carriedArt } from './pocket-art.js'
 import { recordSpace } from './vault.js'
 
 const movement = (side) => (side === 'put' ? '留在家里' : '带出门')
@@ -12,7 +12,7 @@ function piece(card, chosen, review = false) {
   const note = info.lines.length ? info.lines.map(mark).join('') : `<small>${e(info.label)}</small>`
   return `<button type="button" data-a="chestPick" data-v="${item.id}" class="chest-piece"
  ${review ? 'aria-label="' + e('移出清单 · ' + item.name + ' · ' + info.summary) + '"' : 'aria-pressed="' + chosen + '"'}>
- ${pocketArt(item) || ic('shell', 30)}
+ ${carriedArt(item) || ic('shell', 30)}
  <span><b>${e(item.name)}</b>${note}${putAt ? `<small class="put-date">入箱 · ${e(putAt)}</small>` : ''}</span>
  <i>${ic(review ? 'minus' : 'check', 17)}</i></button>`
 }

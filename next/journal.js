@@ -2,6 +2,7 @@ import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
 import { deriveHabits, HABITS, habitSummary } from './habits.js'
 import { inkArt, mountInk } from './ink.js'
 import { breadNote, usualBread } from './bread-note.js'
+import { markLine, markNote, tryMark } from './mark-note.js'
 import { INTERESTS, VALUES, OPPORTUNITIES } from './world.js'
 import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
 import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify } from './ui.js'
@@ -75,6 +76,7 @@ function past(d) {
     <h3>有些事情撞在一起，你会先顾什么？</h3>
     <p class="quiet">按在意的顺序选。越靠前，做决定时分量越大。再点一次可以取消。</p>${chips('values', VALUES)}
     ${breadNote(d, true)}
+    ${markNote(d.marking, true)}
     <div class="spread"><h3>经历　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
     <div class="memories">${
       d.memories
@@ -105,6 +107,7 @@ function test(d, n, blind) {
     q = items[n]
   const done = Object.keys(d[k]).length
   const list = items.filter((item) => item.group === q.group)
+  const keys = q.choices.length === 2 ? '1 或 2' : '1–' + q.choices.length
   const group = groups.indexOf(q.group)
   return `<div class="test-head spread"><b>${blind ? '不看结果，先做选择' : e(q.group)}</b><small>已答 ${done} / ${items.length}</small></div>
     <progress value="${done}" max="${items.length}"></progress>
@@ -130,7 +133,7 @@ function test(d, n, blind) {
             d[k][q.id] === j ? 'check' : '',
             'answer',
             j,
-            `aria-pressed="${d[k][q.id] === j}" data-number="${j + 1}"`,
+            `aria-pressed="${d[k][q.id] === j}" data-number="${j + 1}" aria-keyshortcuts="${j + 1}"`,
           ),
         )
         .join('')}</div>
@@ -140,15 +143,19 @@ function test(d, n, blind) {
         ${link('skipQ', d[k][q.id] != null ? '下一题' : '跳过', 'next')}
       </nav>
     </article>
-    <div class="spread info-line"><small>${blind ? '盲测答案不会反向修改你的画像。' : '按 1–5 选择，也可以留空。未知的部分将保持中性。'}</small>${d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}</div>`
+    <div class="spread info-line"><small>按 ${keys} 选择。${blind ? '盲测答案不会反向修改你的画像。' : '可以跳过，留空的题不计分。'}</small>${d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}</div>`
 }
 function probeSummary(d, r) {
   const rows = r.probes.filter((q) => q.response != null)
   const certain = rows.filter((q) => !q.uncertain)
+  const compared = certain.length
+    ? `较明确的 ${certain.length} 题里有 ${certain.filter((q) => q.index === q.response).length} 题与你一致。` +
+      (certain.length < rows.length ? `其余 ${rows.length - certain.length} 题把握很低。` : '')
+    : '这几题暂时都没有足够把握。'
   return `<h3>留出情境　<small>作答 ${rows.length} / ${PROBES.length}</small></h3>
     ${
       rows.length
-        ? `<p>按当前画像，较明确的 ${certain.length} 题里有 ${certain.filter((q) => q.index === q.response).length} 题与你一致。另有 ${rows.length - certain.length} 题把握很低。样本很少，结果只供你核对。</p>`
+        ? `<p>按当前画像，${compared}修改画像会重新推测，先前的推测不会保留。盲测答案只供你对照。</p>`
         : `<p>盲测可以检验这个自己遇到新场景时会不会做出你熟悉的选择。</p>`
     }
     ${rows
@@ -194,15 +201,29 @@ function everyday(d, report, edit) {
   if (!chosen.length) return ''
   const exceptions = chosen.filter((x) => (person.traits[x.axis] - 50) * (x.base - 50) <= 0 && !x.uncertain)
   const sample = exceptions[0] ?? chosen.find((x) => !x.uncertain) ?? chosen[0]
+  // The first note for an answered situation quotes the exact choice.
+  // A neutral reply must stay neutral even after moving a slider.
+  const outlook = (x) =>
+    x.uncertain
+      ? '模拟里，两种做法都有可能。'
+      : '模拟里' +
+        (Math.abs(x.base - 50) < 15 ? '稍偏向' : '更偏向') +
+        '「' +
+        (x.base < 50 ? x.low : x.high) +
+        '」。'
   return `<details class="day-habits">
     <summary>回答里的日常习惯　·　${chosen.length} 个场景
-      <small>${e(sample.text)}</small></summary>
+      <small>${e(sample.notes[0])}</small></summary>
     <p class="quiet">具体选择比整体倾向更有分量。出发以后，同一件事做起来顺不顺，也可能改变各自的习惯。</p>
     ${chosen
       .map(
         (x) => `<article>
-      <b>${e(x.text)}</b>
-      ${x.notes.map((note) => `<small>${e(note)}</small>`).join('')}
+      <b>${e(x.notes[0])}</b>
+      <small>${e(x.name)}，${e(outlook(x))}</small>
+      ${x.notes
+        .slice(1)
+        .map((note) => `<small>${e(note)}</small>`)
+        .join('')}
       ${
         edit
           ? link(
@@ -235,6 +256,7 @@ export function review(d, edit = false) {
   ${everyday(d, r, edit)}
   ${breadNote(d)}
   ${edit && d.bread ? link('editHabit', '改一改晚饭的习惯', 'pen') : ''}
+  ${markNote(d.marking, edit)}
   ${
     r.conflicts.length
       ? `<details><summary>有 ${r.conflicts.length} 处因情境而异　·　查看对照</summary>
@@ -313,7 +335,7 @@ function waitingRoom(d) {
 
 export function openJournal(app, d, api) {
   d.ink ??= []
-  let drawing
+  let drawing, markTrial
   let chapter = 0,
     normal = 0,
     probe = 0,
@@ -456,6 +478,7 @@ export function openJournal(app, d, api) {
     </div></div>
     <p class="launch-place">我将在 ${e(d.island)} 靠岸。</p>
     ${d.bread ? `<small>餐包剩下一角时，我以前会${usualBread(d)}。</small>` : ''}
+    ${d.marking ? `<small>${markLine(d.marking)}</small>` : ''}
     <div class="launch-paper">
       ${inkArt(d.ink)}
       <span>${d.ink.length ? '出发前的 ' + d.ink.length + ' 笔' : '留白的明信片'}
@@ -504,6 +527,13 @@ export function openJournal(app, d, api) {
   }
   for (const kind of ['input', 'change', 'compositionend'])
     root.addEventListener(kind, change, { signal: controller.signal })
+  function backToMark() {
+    if ($('#paper').open) return
+    markTrial = null
+    const button = $('.mark-note', root)
+    button?.focus({ preventScroll: true })
+    button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
   function command(a, v, source) {
     switch (a) {
       case 'why':
@@ -605,6 +635,22 @@ export function openJournal(app, d, api) {
       case 'style':
         d.look.style = +v
         break
+      case 'markTry':
+        markTrial = tryMark(d.marking, (choice) => {
+          if (choice === d.marking) return
+          if (choice) d.marking = choice
+          else delete d.marking
+          dirty = true
+          flush()
+          $('.mark-note', root).outerHTML = markNote(choice, true)
+        })
+        $('#paper').addEventListener('close', backToMark, { once: true, signal: controller.signal })
+        return
+      case 'markPlace':
+      case 'markPiece':
+      case 'markApply':
+      case 'markClear':
+        return markTrial?.(a, v)
       case 'editHabit':
         go(1)
         $('.bread-note .chip[aria-pressed="true"]', root)?.focus()

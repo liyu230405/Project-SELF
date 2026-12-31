@@ -4,6 +4,7 @@ import { blank, seal } from '../next/origin.js'
 import { advance, createWorld } from '../next/world.js'
 import { DAY, sceneAt, visibleEvents } from '../next/events.js'
 import { NOTES } from '../next/editions.js'
+import { bindBook } from '../next/book-owner.js'
 import { programme } from '../next/cinema.js'
 import { myBreakFrames, pauseCuts, pauseGap, trimPauses } from '../next/break-frame.js'
 import {
@@ -132,6 +133,8 @@ test('接续保留旧八页、旧书签和原有空缺。算到同一分钟，�
   const old = startRecord(draft(2), epoch, 10)
   const { checkpoint, starts } = seal(old.draft, old.seed, '2026-12-30')
   const live = createWorld(checkpoint, starts, old.seed, NOTES)
+  // This historical fixture bypasses baseWorld, which normally binds the log.
+  bindBook(live, old)
   advance(live, 74 * DAY)
   const ids = []
   for (let day = 0; day < 17; day++) {

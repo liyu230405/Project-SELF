@@ -5,6 +5,7 @@ import { ITEMS, PROBES } from '../next/identity.js'
 import { HABITS, deriveHabits, habitScore, habitSummary, learnHabit, valueWeight } from '../next/habits.js'
 import { VALUES } from '../next/life.js'
 import { record } from '../next/events.js'
+import { review } from '../next/journal.js'
 
 const copy = data => JSON.parse(JSON.stringify(data))
 const draft = (answers = {}, patch = {}) => ({
@@ -78,6 +79,25 @@ test('留空、明确两边都可和旧版起点各有含义。无证据时不�
   assert.equal(habitScore({ traits: { abstraction: 79 } }, 'station'), 79)
   assert.equal(habitScore({}, 'station'), 50)
   assert.equal(habitScore({}, 'not-a-question'), 50)
+})
+
+test('核对画像先看原答。明确的中间项不会因整体校准被写成喜欢小聚或独处', () => {
+  const answers = { unwind: 2, reading: 2 }
+  for (const edit of [false, true]) {
+    for (const social of [5, 50, 95]) {
+      const d = draft(answers, { overrides: { social } })
+      const html = review(freezeTree(d), edit)
+      const panel = html.match(/<details class="day-habits">([\s\S]*?)<\/details>/)[1]
+      const title = panel.match(/<summary>([\s\S]*?)<\/summary>/)[1]
+      assert.match(title, /「忙完之后」选了「两者差不多」/)
+      assert.doesNotMatch(title, /熟人小聚|自己安静|更想/)
+      assert.equal(panel.match(/<b>[^<]*「两者差不多」。<\/b>/g).length, 2)
+      const direction = social < 50 ? '稍偏向「自己安静一会儿」' : social > 50 ? '稍偏向「找熟人小聚」' : '两种做法都有可能'
+      assert.ok(panel.includes(direction))
+      assert.equal(habitScore(origin(d), 'unwind'), social === 95 ? 61 : social === 5 ? 39 : 50)
+    }
+  }
+  assert.ok(!review(draft({}, { overrides: { social: 95 } })).includes('class="day-habits"'))
 })
 
 test('手动校准替代整轴推算，具体例外仍然成立。经历只按有效归因算一次', () => {

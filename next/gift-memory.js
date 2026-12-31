@@ -3,7 +3,7 @@ import { KEPT, since } from './editions.js'
 // The owner can recognize a work on the shelf even after taking a
 // different one along. A new edition with the same title is a new object.
 function ownWorks(w, maker) {
-  const items = [...maker.bag, ...maker.shelf, maker.sill, maker.series?.item, ...w.landmarks]
+  const items = [...maker.bag, ...maker.shelf, maker.sill, maker.onDesk?.item, maker.series?.item, ...w.landmarks]
   return new Set(
     items.filter((i) => i?.owner === maker.id && i.maker === maker.id && i.kind === 'work').map((i) => i.id),
   )

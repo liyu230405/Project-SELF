@@ -304,11 +304,65 @@ def check_continuation(browser, builds):
         print("✓ resumed old windows in two independent copies after eight hours, original unchanged", flush=True)
 
 
+def check_wooden_draft(browser, builds):
+    """Two actual clients, one unfinished journal. Neither can replace the other's edits."""
+    with fresh_page(browser, builds) as page:
+        page.set_viewport_size({"width": 360, "height": 740})
+        v4 = "self.checkpoint.v4.draft"
+        v5 = "self.checkpoint.v5.draft"
+        page.goto(BEFORE)
+        click(page, "new")
+        page.locator('[data-field="name"]').fill("野棠")
+        click(page, "forward")
+        click(page, "breadHabit", "save")
+        click(page, "exitDraft")
+        page.goto(SITE)
+        old = raw(page, v4)
+        check(json.loads(old)["data"]["bread"] == "save" and raw(page, v5) is None, "Wrong earlier draft")
+        page.goto(AFTER)
+        click(page, "library")
+        click(page, "copyOldDraft", "v4.draft")
+        click(page, "confirm")
+        expect(page.locator('[data-field="name"]')).to_have_value("野棠")
+        click(page, "chapter", 1)
+        expect(page.locator(".mark-note")).to_contain_text("可留空")
+        click(page, "markTry")
+        click(page, "markPiece", 2)
+        click(page, "markPlace", "edge")
+        click(page, "markApply")
+        click(page, "exitDraft")
+        page.goto(SITE)
+        newer = raw(page, v5)
+        copied = json.loads(newer)["data"]
+        check(copied.pop("marking") == "edge", "Missing mark on the copy")
+        check(copied == json.loads(old)["data"] and raw(page, v4) == old, "Older journal changed")
+        page.goto(BEFORE)
+        click(page, "draft")
+        page.locator('[data-field="name"]').fill("南枝")
+        click(page, "exitDraft")
+        page.goto(SITE)
+        check(raw(page, v5) == newer, "Old journal overwrote the new one")
+        revised = raw(page, v4)
+        check(json.loads(revised)["data"]["name"] == "南枝", "Old draft no longer usable")
+        page.goto(AFTER)
+        click(page, "draft")
+        expect(page.locator('[data-field="name"]')).to_have_value("野棠")
+        click(page, "chapter", 1)
+        expect(page.locator(".mark-note")).to_contain_text("实物边缘")
+        click(page, "markTry")
+        click(page, "markClear")
+        click(page, "exitDraft")
+        check(raw(page, v4) == revised and "marking" not in json.loads(raw(page, v5))["data"],
+              "Clearing the choice crossed journal versions")
+        print("✓ old journal and new wooden trial, independent edits preserved on both clients", flush=True)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preview", type=Path, help="CHECKPOINT.html built from commit 5be299f")
     parser.add_argument("current", type=Path, help="CHECKPOINT.html with versioned saves")
     parser.add_argument("--sill", type=Path, help="Also rehearse continuation from the e0223bf window build")
+    parser.add_argument("--folds", type=Path, help="Check a real v4 draft made in the 5ed1897 build")
     args = parser.parse_args()
     builds = {BEFORE: args.preview.resolve(strict=True), AFTER: args.current.resolve(strict=True)}
     with sync_playwright() as pw:
@@ -321,6 +375,8 @@ def run():
             check_future(browser, builds, sample)
             if args.sill:
                 check_continuation(browser, {BEFORE: args.sill.resolve(strict=True), AFTER: builds[AFTER]})
+            if args.folds:
+                check_wooden_draft(browser, {BEFORE: args.folds.resolve(strict=True), AFTER: builds[AFTER]})
         finally:
             browser.close()
 

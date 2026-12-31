@@ -1,4 +1,5 @@
 import { createPocket } from './pocket.js'
+import { exhibit } from './shelf-room.js'
 import { createChestRoom } from './chest-room.js'
 import { createFoldRoom } from './fold-room.js'
 import { createKnotRoom } from './knot-room.js'
@@ -21,8 +22,8 @@ import { currentVisit } from './reunion.js'
 import { fairDesk } from './fair.js'
 import { $, e, ic, btn, tool, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar, hm } from './origin.js'
-import { advance, PLACES, weatherAt, visibleEvents, who } from './world.js'
-import { materialAt, practice } from './life.js'
+import { advance, gatheringHere, PLACES, weatherAt, visibleEvents, who } from './world.js'
+import { practice } from './life.js'
 import { atOpenDay, openDay } from './visits.js'
 import { INTENTS } from './letters.js'
 import { intervene, minutesAt, recordSpace, storageProblem } from './vault.js'
@@ -181,6 +182,7 @@ export function openIsland(app, record, w, api) {
       talk.update()
       table.update()
       refreshPresence()
+      refreshGathering()
       if ($('#first-steps [data-return]')) startHint(true)
     }
   }
@@ -360,33 +362,53 @@ export function openIsland(app, record, w, api) {
       btn('cross', '看看海图', 'compass', 'secondary'),
     )
   }
+  // Two crafts can offer identical sheets of paper. A new exhibit even of
+  // the same craft changes the origin of the material. Never auto-accept it.
+  const gatherKey = ({ site, theme, day, done }) =>
+    JSON.stringify([me.island, me.place, day, site?.id, theme, done])
+  function refreshGathering() {
+    const offer = paper.open && $('[data-gather]', paper)
+    if (!offer || offer.dataset.gather === gatherKey(gatheringHere(w))) return
+    const button = $('[data-a="collect"]', offer)
+    if (button) {
+      $('b', button).textContent = '这里有变化，再看看'
+      $('small', button).textContent = '这次点按不会拾取材料'
+    } else offer.innerHTML = row('here', '这里有变化', '重新看看展台和材料', 'eye')
+    const title = $('.print > small', paper)
+    if (title) title.textContent = '刚才看到的展品'
+    delete offer.dataset.gather
+  }
   function site() {
     if (!atSite()) return places()
-    const found = w.landmarks?.find((x) => x.island === me.island && x.place === me.place)
-    const th =
-      found?.theme ??
-      materialAt(
-        me.place,
-        cp.interests.find((t) => practice(t).place === me.place),
-      )
-    const done = me.collected.some(
-      (x) => x.day === day().day - 1 && x.place === me.place && x.island === me.island,
-    )
+    const offer = gatheringHere(w)
+    const { site: found, theme: th, done } = offer
+    const key = gatherKey(offer)
     const people = here()
     const fair = atOpenDay(w) ? openDay(w) : null
+    const materials = !th
+      ? ''
+      : !done
+        ? row(
+            'collect',
+            '拾取' + practice(th).material,
+            '可制作' + practice(th).small + (th === '航海' ? '，在纸上试船' : ''),
+            'shell',
+            key,
+          )
+        : empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。')
     const content = `<p>${caption[me.place]}</p>
       ${rests.siteLink()}
       ${table.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
       ${people.map((p) => agenda.currentLink(p.id) || row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
-      ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3><p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
+      ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3>${exhibit(found)}<p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? knots.siteLink() : ''}
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
-      ${th && !done ? row('collect', '拾取' + practice(th).material, '可制作' + practice(th).small + (th === '航海' ? '，在纸上试船' : ''), 'shell') : th ? empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。') : ''}
+      ${th ? `<div data-gather="${e(key)}" aria-live="polite">${materials}</div>` : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
@@ -764,6 +786,7 @@ export function openIsland(app, record, w, api) {
       case 'gameMenu':
         return menu()
       case 'here':
+        tick()
         return site()
       case 'places':
         return places()
@@ -807,8 +830,13 @@ export function openIsland(app, record, w, api) {
         break
       }
       case 'collect': {
+        tick()
+        if (!atSite() || v !== gatherKey(gatheringHere(w))) {
+          site()
+          return notify('这里变了，重新看看。没有拾取材料。')
+        }
         closeDialog()
-        const result = perform({ type: 'collect' }, true)
+        const result = applyNow({ type: 'collect' }, true)
         if (result.ok && me.bag[0].theme === '种植') windows.gathered()
         else notify(result.message)
         break

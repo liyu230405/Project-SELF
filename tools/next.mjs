@@ -48,6 +48,8 @@ const css = (
       'chest',
       'fold-room',
       'knot-room',
+      'shelf-room',
+      'mark-note',
     ].map((n) => text('next/' + n + '.css')),
   )
 )

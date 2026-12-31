@@ -29,6 +29,14 @@ function incident(stage, source) {
   return { stage, source }
 }
 
+// A later conversation may be about a project finished before an
+// upgrade. Keep the result the speaker saw at that particular check.
+function completion(project, source) {
+  const fact = incident('finish', source)
+  if (project.finalCheck) fact.result = project.finalCheck
+  return fact
+}
+
 // One idea, one hands-on detail and the most recent concrete method.
 // An author's particular recollection of a project may focus on the
 // beginning, middle or end. A preferred phase with no actual work can't
@@ -54,7 +62,7 @@ function startingPoint(w, p, message, spec, roll) {
   if (project.status === '搁置') fact = incident('pause', source)
   else if (project.setback && project.obstacle) fact = incident('block', source)
   else if (project.setback && !project.obstacle) fact = incident('fix', source)
-  else if (project.finishedAt != null) fact = incident('finish', source)
+  else if (project.finishedAt != null) fact = completion(project, source)
   else {
     const found = w.events.find((e) => e.id === project.source)
     if (
@@ -139,11 +147,11 @@ export function rememberStep(w, event) {
     if (step === 'supply' && event.kind === 'item' && s.fact.stage === 'plan')
       s.fact = incident(step, event.id)
     if (event.kind !== 'project') continue
-    if (
-      ['block', 'pause', 'resume', 'fix'].includes(step) ||
-      (step === 'finish' && ['plan', 'supply'].includes(s.fact.stage))
-    )
-      s.fact = incident(step, event.id)
+    if (['block', 'pause', 'resume', 'fix'].includes(step)) s.fact = incident(step, event.id)
+    if (step === 'finish' && ['plan', 'supply'].includes(s.fact.stage)) {
+      const j = w.people[beat.owner].project
+      s.fact = j?.id === beat.serial ? completion(j, event.id) : incident(step, event.id)
+    }
   }
 }
 

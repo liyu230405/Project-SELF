@@ -2,6 +2,7 @@ import { visibleEvents, who } from './events.js'
 import { diaryWindow, contactWindow } from './diary.js'
 import { FOLDS, hasRule, since } from './editions.js'
 import { breakPose } from './break-frame.js'
+import { validBenchShot } from './shelf-frame.js'
 import { makingTrail } from './item-trail.js'
 import { sameBook } from './book-owner.js'
 
@@ -68,7 +69,15 @@ function moment(w, e) {
     if (kind === 'table' || kind === 'window') return { ...page, kind }
   }
   if (!positive(e.item)) return null
-  if (e.kind === 'discovery' && e.verb.startsWith('发现')) return { ...page, kind: 'display' }
+  if (e.kind === 'discovery' && e.verb.startsWith('发现')) {
+    // I can draw the side I saw. Today's exhibit may be another
+    // original altogether, and the author may still be unknown.
+    if (e.exhibit?.beat === 'show' && validBenchShot(e.exhibit)) {
+      const { kind, piece, mark } = e.exhibit
+      page.exhibit = { kind, piece, mark }
+    }
+    return { ...page, kind: 'display' }
+  }
   if (e.kind === 'sill' && e.sill && ['placePot', 'markPot', 'turnPot', 'takePot'].includes(e.sillAction)) {
     const { face, side, marks } = e.sill
     const window = side === 1 ? '晨窗' : '晚窗'

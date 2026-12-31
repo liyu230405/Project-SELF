@@ -1,4 +1,4 @@
-import { pocketArt } from './pocket-art.js'
+import { carriedArt } from './pocket-art.js'
 
 // Draw only objects that are still inside. The hinge, nail heads and front
 // board cover their lower edges. A new chest is visibly empty.
@@ -14,7 +14,7 @@ export function chestArt(contents) {
     .slice(0, 3)
     .map(({ item }, i) => {
       const x = contents.length === 1 ? 39 : [2, 72, 39][i]
-      return `<g transform="translate(${x} ${i === 2 ? 16 : 12}) rotate(${[-12, 15, 6][i]} 31 31) scale(.65)" stroke="none">${pocketArt(item)}</g>`
+      return `<g transform="translate(${x} ${i === 2 ? 16 : 12}) rotate(${[-12, 15, 6][i]} 31 31) scale(.65)" stroke="none">${carriedArt(item)}</g>`
     })
     .join('')
   return `<svg aria-hidden="true" class="chest-art" viewBox="0 0 144 104" width="144" height="104" fill="none" stroke-linejoin="round" stroke-linecap="round">

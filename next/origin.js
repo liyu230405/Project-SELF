@@ -136,6 +136,7 @@ export function checkDraft(a, final = false, latest = dateString()) {
       'probes',
       'ink',
       'bread',
+      'marking',
       'count',
       'custom',
       'branches',
@@ -156,6 +157,10 @@ export function checkDraft(a, final = false, latest = dateString()) {
     '请核对晚饭时的吃法，也可以留空。',
   )
   requireThat(!Object.hasOwn(a, 'ink') || validateInk(a.ink), '请核对出发日的明信片，最多留八笔。')
+  requireThat(
+    !Object.hasOwn(a, 'marking') || ['paper', 'edge'].includes(a.marking),
+    '请核对留下记号的习惯，也可以留空。',
+  )
   requireThat(
     isObj(a.overrides) &&
       Object.entries(a.overrides).every(([k, v]) => AXES.some((x) => x.id === k) && int(v, 0, 100)),
@@ -284,5 +289,6 @@ export function seal(draft, seed, latest = dateString()) {
     type,
   }
   if (Object.hasOwn(a, 'bread') || Object.hasOwn(a.answers, 'supper')) checkpoint.table = tableOrigin(a)
+  if (Object.hasOwn(a, 'marking')) checkpoint.marking = a.marking
   return freezeTree({ checkpoint, starts })
 }

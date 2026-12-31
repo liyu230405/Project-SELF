@@ -4,6 +4,8 @@ import { GLIMPSE, TALK, since } from './editions.js'
 import { trimPauses } from './break-frame.js'
 import { retainBread } from './bread-frame.js'
 import { retainOffer } from './offer-frame.js'
+import { putBack } from './shelf-place.js'
+import { retainBench } from './shelf-frame.js'
 
 // Randomness belongs to a decision, never to the order in which a view was opened.
 // Keys are actor, choice channel and logical time (or a calendar day).
@@ -45,6 +47,10 @@ function protectedStory(story) {
 
 // An event moves here only as it falls out of the recent window. Never copy
 // an event between pools: sceneAt and visibleEvents should find it once.
+function retireStep(w, event) {
+  if (event?.bench) retainBench(w, event)
+}
+
 function retainStep(w, event) {
   const { kind, owner, serial, stage } = event.thread
   const archive = w.threadArchive ??= []
@@ -52,16 +58,17 @@ function retainStep(w, event) {
   const stories = group ? group.stories : []
   if (!group) archive.push({ owner, kind, stories })
   const index = stories.findIndex(s => s.serial === serial)
-  if (index < 0 && stage !== 'start' && serial !== 1) return
+  if (index < 0 && stage !== 'start' && serial !== 1) return retireStep(w, event)
   const story = index >= 0 ? stories.splice(index, 1)[0] : { serial, steps: [] }
   const earlier = story.steps.findIndex(e => e.thread.stage === stage)
-  if (earlier >= 0) story.steps.splice(earlier, 1)
+  if (earlier >= 0) retireStep(w, story.steps.splice(earlier, 1)[0])
   story.steps.push(event)
-  if (story.steps.length > stepLimit) story.steps.splice(1, 1)
+  if (story.steps.length > stepLimit) retireStep(w, story.steps.splice(1, 1)[0])
   stories.unshift(story)
   if (stories.length > storyLimit) {
     const removable = stories.findLastIndex(s => !protectedStory(s))
-    stories.splice(removable >= 0 ? removable : stories.length - 1, 1)
+    const [gone] = stories.splice(removable >= 0 ? removable : stories.length - 1, 1)
+    for (const step of gone.steps) retireStep(w, step)
   }
 }
 
@@ -168,12 +175,14 @@ function archivePools(w) {
     w.measurements ?? [], ...stories, ...(w.conversationArchive ?? []), ...Object.values(w.fairArchive ?? {}),
     ...Object.values(w.breakArchive ?? {}), ...Object.values(w.meetingArchive ?? {}).flat().map(g => g.kept),
     ...Object.values(w.greetingArchive ?? {}).flat().map(g => g.kept), w.talkPapers ?? [],
-    ...Object.values(w.breadArchive ?? {}).flat(), ...Object.values(w.offerArchive ?? {})]
+    ...Object.values(w.breadArchive ?? {}).flat(), ...Object.values(w.offerArchive ?? {}),
+    ...Object.values(w.benchArchive ?? {})]
 }
 
 // Only the old, more significant records pass into the second tier.
 export function record(w, actor, kind, verb, detail, options = {}) {
   const p = person(w, actor)
+  if (p.onDesk) putBack(p)
   const participants = [...new Set([actor, ...(options.with ?? [])])]
   const island = options.island ?? islandOf(p)
   const place = options.place ?? p.place
@@ -215,6 +224,7 @@ export function record(w, actor, kind, verb, detail, options = {}) {
     else if (old.breakPose) retainBreak(w, old)
     else if (old.tableMoment && old.participants.length === 2) retainExchange(w, old)
     else if (old.thread) retainStep(w, old)
+    else if (old.bench) retainBench(w, old)
     else if (old.milestone) prepend(w.milestones, old, 192)
   }
   return event
@@ -251,6 +261,8 @@ function projectEvent(e, viewer, seen) {
   if (e.sill) copy.sill = structuredClone(e.sill)
   if (e.fairPage) copy.fairPage = structuredClone(e.fairPage)
   if (e.bread) copy.bread = { ...e.bread }
+  if (e.bench) copy.bench = { ...e.bench }
+  if (e.exhibit) copy.exhibit = { ...e.exhibit }
   if (copy.cause != null && !seen.has(copy.cause)) copy.cause = null
   if (copy.recalledId != null && !seen.has(copy.recalledId)) delete copy.recalledId
   return copy

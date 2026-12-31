@@ -13,8 +13,10 @@ import { tagArrival, tagMaterial, tagHandwork, releaseTag } from './item-trail.j
 import { readPage, keepLeaf, clippingAction, CLIPPING_ACTIONS } from './bulletin.js'
 import { SILL_ACTIONS, sillAction } from './sill.js'
 import { tendSill } from './sill-life.js'
+import { visitShelf, clearDesk } from './shelf.js'
+import { publicPiece, visibleLine } from './shelf-item.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, hasRule, currentEdition, since, useEdition } from './editions.js'
 import { nextTurn, sortChest } from './chest.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
@@ -62,6 +64,7 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
   // An earlier departure never confirmed a table habit. Do not infer
   // one on upgrade, even if the old questionnaire included a supper.
   if (!hasRule(edition, BREAD)) delete cp.table
+  if (!hasRule(edition, BENCH)) delete cp.marking
   cp.island = cp.island?.trim() || '起点岛'
   cp.startMinute ??= 480
   if (!Number.isInteger(cp.startMinute) || cp.startMinute < 0 || cp.startMinute >= DAY) throw RangeError('请检查出发时间。')
@@ -186,9 +189,11 @@ function travel(w, a) {
   const site = landmark(w, w.me)
   if (site) {
     const who = w.me.known.includes(site.maker) ? w.people[site.maker].name + '留下的' : ''
-    record(w, -1, 'discovery', '发现' + site.title, '这里陈列着' + who + '《' + site.name + '》。', {
+    const seen = record(w, -1, 'discovery', '发现' + site.title, '这里陈列着' + who + '《' + site.name + '》。' + visibleLine(site), {
       item: site.id, cause: site.sourceEvent,
     })
+    const appearance = publicPiece(site)
+    if (appearance) seen.exhibit = appearance
   }
   for (const date of [...w.me.appointments]) {
     if (date.arrived && date.island === island && date.place === place) attend(w, date)
@@ -196,15 +201,21 @@ function travel(w, a) {
   return respond(detail)
 }
 
+export function gatheringHere(w) {
+  const p = w.me
+  const site = landmark(w, p)
+  const theme = site?.theme ?? materialAt(p.place, w.checkpoint.interests.find(t => practice(t).place === p.place))
+  const day = dayOf(w)
+  const samePlace = r => r.day === day && r.island === p.island && r.place === p.place
+  return { site, theme, day, done: p.collected.some(samePlace) }
+}
+
 function collect(w) {
   const p = w.me
   if (p.away) return reject('先走近要寻找材料的地点。')
-  const site = landmark(w, p)
-  const theme = site?.theme ?? materialAt(p.place, w.checkpoint.interests.find(t => practice(t).place === p.place))
+  const { site, theme, day, done } = gatheringHere(w)
   if (!theme) return reject('可以到码头、工坊或其他公共地点找材料。')
-  const day = dayOf(w)
-  const samePlace = r => r.day === day && r.island === p.island && r.place === p.place
-  if (p.collected.some(samePlace)) return reject('今天已经在这里取过材料了，明天再来。')
+  if (done) return reject('今天已经在这里取过材料了，明天再来。')
   if (p.bag.length >= 32) return reject(since(w, CHEST)
     ? '背包满了。可以回' + p.home + '的住处，放几件到木箱里。'
     : '背包满了，可以先把东西用掉或送给朋友。')
@@ -274,6 +285,9 @@ function post(w, a) {
 }
 
 function reply(w, p) {
+  // Opening the envelope interrupts the visit, even if the sender has
+  // asked for silence and no outgoing event will ever be recorded.
+  if (p.onDesk) clearDesk(w, p)
   const { text, source, topic, pause, silent, posted } = p.mail
   p.mail = p.postbag?.shift() ?? null
   if (!p.postbag?.length) delete p.postbag
@@ -662,6 +676,7 @@ function sleepUntilMorning(w, p) {
 }
 
 function decide(w, p) {
+  if (p.onDesk || p.project?.paper) clearDesk(w, p)
   const beforeDecision = w.seq
   if (p.withFriendUntil <= w.min) delete p.withFriendUntil
   if (p.withMeUntil <= w.min) delete p.withMeUntil
@@ -735,6 +750,7 @@ function decide(w, p) {
   const deadline = Math.min(day.bed, day.outing?.at ?? Infinity, day.meals[0] > w.min ? day.meals[0] : Infinity)
   p.nextAt = inTransit ? Math.min(deadline, w.min + duration)
     : deadline <= w.min + duration + 14 ? deadline : w.min + duration
+  if (p.place === '住处' && since(w, BENCH)) visitShelf(w, p, beforeDecision, nextDate)
 }
 
 // Only fixed appointments, letters and individual decisions wake the world.
@@ -753,7 +769,11 @@ export function advance(w, minutes) {
     if (next > end) break
     if (next <= w.min) throw Error('岛上的日程出现了无效时间。')
     w.min = next
-    for (const date of [...w.me.appointments]) if (nextDate(date) === next) dueAppointment(w, date)
+    for (const date of [...w.me.appointments]) if (nextDate(date) === next) {
+      const p = w.people[date.target]
+      if (p?.onDesk) clearDesk(w, p)
+      dueAppointment(w, date)
+    }
     finishTableTalks(w, affect, suggestVisit)
     for (const p of w.people) {
       if (p.nextAt === next) decide(w, p)

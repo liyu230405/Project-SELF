@@ -4,8 +4,13 @@ import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { rememberMethod } from './work-memory.js'
 import { rememberGiftUse } from './gifts.js'
-import { BREAK, NOTES, TALK, BREAD, since } from './editions.js'
+import { BREAK, NOTES, TALK, BREAD, BENCH, since } from './editions.js'
 import { mealCorner } from './bread.js'
+import { putOnShelf, forgetPiece } from './shelf-place.js'
+import { sorting, photos, exhibitPiece } from './shelf.js'
+import {
+  planPiece, firstCut, rememberFix, useAdjustment, recordAdjustment, lastCheck, finishPiece, filmedStep,
+} from './shelf-work.js'
 
 export const VALUES = ['自由', '安稳', '亲密', '成就', '好奇', '助人', '创造', '诚实']
 export const OPPORTUNITIES = [
@@ -147,10 +152,11 @@ export function newItem(w, owner, kind, theme, name, source = null) {
 export function storeItem(p, item) {
   item.owner = p.id
   p.bag.unshift(item)
-  if (p.id !== -1 && p.bag.length > 8) prepend(p.shelf, p.bag.pop(), 12)
+  if (p.id !== -1 && p.bag.length > 8) putOnShelf(p, p.bag.pop())
 }
 
 export function transfer(giver, recipient, item) {
+  forgetPiece(giver, item)
   giver.bag.splice(giver.bag.indexOf(item), 1)
   storeItem(recipient, item)
 }
@@ -221,6 +227,7 @@ export function startProject(w, p, first = false) {
     target: 10 + Math.floor(roll(w, p.id, 316) * 5), status: '在做',
     attempted: false, setback: false, input: null, obstacle: '', source: null, helper: null, steps: [],
   }
+  planPiece(w, p.project, (edition + offset) % spec.titles.length)
   p.goal = '完成《' + title + '》'
   const choice = fromOpportunity ? '想借这个机会试试' : '还是想先做'
   const opening = first ? p.opportunity + '。' + choice : spark ? '又想起上次的灵感，决定动手做' : '在纸上圈出了下一个念头，想做'
@@ -251,13 +258,14 @@ function publish(w, p, item, source) {
     public: true, cause: source, item: item.id, milestone: true, thread: workBeat(p, 'publish', item),
   })
   const spec = practice(item.theme)
+  const test = p.project.finalCheck ?? spec.test
   const excerpt = candid
     ? (item.theme === '木工' && since(w, TALK) ? '' : '中途') + snagFor(w, spec) + '。后来我' + spec.fix + '。'
-    : '开头我' + p.project.steps[0] + '。最后，' + spec.test + '。'
+    : '开头我' + p.project.steps[0] + '。最后，' + test + '。'
   const page = { id: event.id, at: w.min, island: p.location, author: p.id, theme: item.theme, title: item.name, excerpt }
   if (since(w, NOTES)) {
     page.serial = item.workId
-    if (!candid) page.excerpt = '我先' + p.project.steps[0] + '。最后，' + spec.test + '。'
+    if (!candid) page.excerpt = '我先' + p.project.steps[0] + '。最后，' + test + '。'
   }
   prepend(w.notices, page, 32)
 }
@@ -267,6 +275,7 @@ function addressObstacle(w, p, spec) {
   const freeChoice = !project.helper && !p.shelved
   const pause = freeChoice && roll(w, p.id, 321) * 100 > 20 + habitScore(p, 'receiver') * 0.75 + p.mood * 0.15
   if (pause) {
+    delete project.paper
     p.activity = '收好没做完的东西'
     p.goal = '暂时放下《' + project.title + '》'
     project.status = '搁置'
@@ -283,6 +292,7 @@ function addressObstacle(w, p, spec) {
   const e = record(w, p.id, 'project', '找到办法', lead + spec.fix + '。《' + project.title + '》又能往下做了。', {
     cause: project.source, activity: p.activity, milestone: true, thread: workBeat(p, 'fix'),
   })
+  rememberFix(p, e, spec)
   project.status = '在做'
   project.obstacle = ''
   project.source = e.id
@@ -339,10 +349,11 @@ export function workOnDisplay(w, p) {
   const e = record(w, p.id, 'public', '向路过的人开放', detail, {
     public: true, cause: s.source, activity: p.activity, item: s.item.id, milestone: true, thread: workBeat(p, 'open', s.item),
   })
+  exhibitPiece(p, s.item, e)
   const previous = w.landmarks.findIndex(x => x.island === p.island && x.place === s.place)
   if (previous >= 0) {
     const [old] = w.landmarks.splice(previous, 1)
-    prepend(w.people[old.maker].shelf, old, 12)
+    putOnShelf(w.people[old.maker], old)
     record(w, p.id, 'item', '收回旧展品', '把上一次陈列的《' + old.name + '》收回家中的架子上。', {
       item: old.id, cause: old.sourceEvent, thread: old.maker === p.id ? workBeat(p, 'retire', old) : null,
     })
@@ -352,6 +363,22 @@ export function workOnDisplay(w, p) {
   p.displays++
   p.mood = clamp(p.mood + 12)
   remember(p, e)
+}
+
+// Give an immediate result. A repair this morning cannot have survived
+// an overnight test already. A windbreak only exists after a real fix.
+function inspectWork(w, project, spec) {
+  if (since(w, BENCH)) {
+    if (project.theme === '木工')
+      project.finalCheck = project.setback
+        ? '放回水盆，松开手，这次两边吃水一样深'
+        : '两侧的接缝都合严了，透不进一点光'
+    if (project.theme === '种植')
+      project.finalCheck = project.setback
+        ? '掀起挡风的帆布，背风处有了新芽'
+        : '轻轻拨开叶子，下面有一小点嫩绿'
+  }
+  return project.finalCheck ?? spec.test
 }
 
 function finishProject(w, p, spec) {
@@ -369,9 +396,13 @@ function finishProject(w, p, spec) {
   p.mood = clamp(p.mood + 14)
   const announce = shareNews(w, p)
   const quiet = !announce && p.habits?.milestone ? '没急着写进留言册，自己悄悄高兴了一阵。' : ''
-  const e = record(w, p.id, 'project', '完成作品', '《' + project.title + '》做完了。' + spec.test + '。' + quiet, {
+  const checked = lastCheck(w, p, item)
+  if (checked) p.activity = checked
+  const test = inspectWork(w, project, spec)
+  const e = record(w, p.id, 'project', '完成作品', (checked ? checked + '。' : '') + '《' + project.title + '》做完了。' + test + '。' + quiet, {
     cause: project.source, activity: p.activity, item: item.id, milestone: true, thread: workBeat(p, 'finish', item),
   })
+  finishPiece(p, item, e, checked)
   project.source = e.id
   remember(p, e)
   // Changing course only paid off once the alternative actually worked.
@@ -461,17 +492,21 @@ export function workOnProject(w, p) {
   const conceptual = roll(w, p.id, 324) < 0.15 + t.abstraction * 0.007
   const options = [spec.ideas[phase], spec.hands[phase]]
   if (!conceptual) options.reverse()
-  const step = [...options, ...revisions].find(x => !project.steps.includes(x))
+  const raw = [...options, ...revisions].find(x => !project.steps.includes(x) && x !== project.joint?.spent)
+  const step = (revisions.includes(raw) && useAdjustment(w, p, raw, before)) || raw
   project.steps.push(step)
   const ideas = spec.ideas.includes(step)
   p.activity = step
   const verb = ideas ? '推敲方案' : spec.hands.includes(step) ? '动手试做' : '调整细节'
   const prefix = before === 0 ? '《' + project.title + '》开工了。用上' + (supplied ? w.me.name + '带来的' : '') + spec.material + '，'
-    : before < project.target / 2 && project.progress >= project.target / 2 ? '《' + project.title + '》过半了。' : ''
-  const e = record(w, p.id, 'project', verb, prefix + step + '。', {
+    : before < project.target / 2 && project.progress >= project.target / 2 ? '《' + project.title + '》过半了。'
+      : step !== raw ? '做《' + project.title + '》时，' : ''
+  const e = record(w, p.id, 'project', verb, prefix + filmedStep(project, step) + '。', {
     cause: supplied?.giftEvent ?? project.source, item: project.input, activity: p.activity,
     thread: before === 0 ? workBeat(p, 'craft') : null,
   })
+  firstCut(p, e, before, spec)
+  recordAdjustment(p, e)
   rememberMethod(w,p,e,spec)
   if (supplied) rememberGiftUse(w, p, supplied, e)
   project.source = e.id
@@ -531,7 +566,7 @@ export function eat(w, p) {
 
 const household = [
   '把床单晾到窗前，抻平每个褶皱', '将空罐子洗净，按大小排在窗台上', '用旧衣服补好了坐垫的破口',
-  '清掉鞋底的细沙，再把门口扫干净', '把柜子里的东西重新分了类', '翻出压在抽屉里的旧照片，一张张看完',
+  '清掉鞋底的细沙，再把门口扫干净', sorting, photos,
   '换了枕套，给空花瓶添了两支野草', '把一个松动的抽屉把手拧紧', '烧了一壶水，洗净桌上的杯子',
 ]
 const distractions = {

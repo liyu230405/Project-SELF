@@ -8,6 +8,7 @@ import { fairPicture } from './fair-album.js'
 import { myBreakFrames, pauseCuts } from './break-frame.js'
 import { mealPages } from './bread-frame.js'
 import { mealRows } from './bread-room.js'
+import { benchRows, deskView } from './shelf-room.js'
 import { meetingPages } from './meet-frame.js'
 import { visibleEvents } from './events.js'
 import { selfLook, reels } from './scenes.js'
@@ -80,6 +81,7 @@ export function programme(w, owner, marker = null) {
     pauses,
     meals: mealPages(shots, owner),
     offers: shots.filter((s) => s.peerGift),
+    bench: shots.filter((s) => s.bench),
     conversations,
     bookmarked,
   }
@@ -210,6 +212,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ${page.pauses.length ? row('breakFilm', '忙了一阵以后', '歇息选段 · ' + caption(page.pauses.at(-1)), 'sun') : ''}
       ${page.meals.length ? row('breadFilms', '最后一角面包', '从晚饭看起 · ' + stamp(page.meals[0].frames[0].at), 'bread') : ''}
       ${page.offers.length ? row('offerFilms', '递到手边的作品', page.offers.length + ' 幕选段 · ' + stamp(page.offers.at(-1).at), 'bag') : ''}
+      ${page.bench.length ? row('benchFilms', '手边的记号', page.bench.length + ' 幕选段 · ' + stamp(page.bench.at(-1).at), 'pen') : ''}
       ${featured.map(workRow).join('') || '<p>等他们留下第一段故事。</p>'}
       ${more.length ? `<details><summary>其他留有片段的作品　${more.length} 件</summary>${more.map(workRow).join('')}</details>` : ''}
       ${
@@ -320,7 +323,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       !shot.meetingPose &&
       !shot.sill &&
       !shot.breakPose
-    holder.classList.toggle('single-scene', solo || !!shot.bread)
+    holder.classList.toggle('single-scene', solo || !!shot.bread || !!shot.bench)
     const back = shot.meetingPose ? 'backToMeet' : shot.bread ? 'backToBread' : 'backToBreak'
     const longName = !mine && name(owner).length > 5
     holder.innerHTML = `<header class="cinema-head${longName ? ' long-name' : ''}">
@@ -336,6 +339,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
         ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
         ${shot.fairPage ? btn('fairZoom', '看这一页', 'eye', 'sill-zoom') : ''}
+        ${shot.bench ? btn('benchZoom', '看细节', 'eye', 'sill-zoom') : ''}
         <p id="film-detail">${e(shot.detail)}</p>
         ${cut ? `<div class="pause-cut" role="status">${e(cut)}</div>` : ''}
         <footer>
@@ -517,6 +521,32 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         if (i >= 0) launch(page.owner, page.offers, i, '递到手边 · 选段')
         break
       }
+      case 'benchFilms':
+        if (page?.bench.length)
+          dialog(
+            name(page.owner) + '的手边',
+            '<p>做东西时，习惯在哪儿留个记号？</p>' + benchRows(page.bench, stamp),
+            link('filmIndex', '选片', 'left', page.owner),
+            'film-library',
+          )
+        break
+      case 'benchFilm': {
+        const i = page?.bench.findIndex((s) => s.id === id)
+        if (i >= 0) launch(page.owner, page.bench, i, '手边的记号 · 选段')
+        break
+      }
+      case 'benchZoom': {
+        if (current?.bench) {
+          pause()
+          dialog(
+            name(session.owner) + '的手边',
+            deskView(current, stamp, selfLook(w, session.owner)),
+            link('resumeFilm', '回到片段', 'left'),
+            'shelf-room',
+          )
+        }
+        break
+      }
       case 'breadFilms':
         if (page?.meals.length)
           dialog(
@@ -604,6 +634,15 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         break
       case 'filmThisDay':
         page = programme(w, session.owner, at(session.owner))
+        if (!page.days.has(id) && page.bookmarked?.id === current?.id) {
+          dialog(
+            name(session.owner) + '的第 ' + id + ' 天',
+            '<p>这一天只剩书签里的这一幕。取下书签后，就看不到了。</p>',
+            link('resumeFilm', '回到片段', 'left') +
+              btn('filmIndex', '看别的日子', 'book', 'secondary', session.owner),
+          )
+          break
+        }
         dates(id)
         break
       case 'filmDates':

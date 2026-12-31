@@ -1,4 +1,5 @@
 import { visibleEvents } from './events.js'
+import { benchFrame } from './shelf-frame.js'
 
 // A title is not an identity. Shelved projects may resume long after a new
 // project has started, and exhibitions continue independently of either.
@@ -36,8 +37,10 @@ function watchable(event, owner) {
 
 function still(event) {
   const { id, actor, at, detail, verb, place, island, kind, shot } = event
+  const bench = benchFrame(event)
   return {
     id, actor, at, detail: shot.summary ?? detail, verb, place, island, kind, stage: event.thread.stage,
+    ...(bench ? { bench } : {}),
     shot: { place: shot.place, island: shot.island, activity: shot.activity, people: [...shot.people] },
   }
 }

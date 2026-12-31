@@ -1,0 +1,188 @@
+.mark-note {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 16px;
+  margin: 12px 0 18px;
+  scroll-margin-block: 7px;
+  background: #eef1e5;
+  border: 1px solid #cdd9c6;
+  border-radius: 15px;
+}
+.mark-note b {
+  font: 700 1.03rem/1.45 var(--serif);
+}
+.mark-note small {
+  margin-top: 3px;
+}
+button.mark-note small,
+.mark-room p,
+.mark-hint {
+  text-wrap: balance;
+}
+button.mark-note > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex: none;
+  font-size: 0.88rem;
+  color: var(--sea);
+}
+.mark-sample {
+  width: clamp(70px, 17%, 110px);
+  flex: none;
+  transform: rotate(-3deg);
+}
+.mark-sample svg,
+.mark-table svg {
+  display: block;
+  width: 100%;
+}
+.mark-sample svg {
+  border-radius: 8px;
+}
+.mark-edge,
+.mark-paper {
+  display: none;
+}
+[data-place='edge'] .mark-edge,
+[data-place='paper'] .mark-paper {
+  display: inline;
+}
+.mark-places {
+  display: grid;
+  grid-template-columns: 5fr 6fr;
+  gap: 9px;
+  margin: 12px 0;
+}
+.mark-places .chip {
+  min-height: 44px;
+  gap: 5px;
+  padding: 6px;
+}
+.mark-places .chip[aria-pressed='false'] .icon {
+  display: none;
+}
+.mark-table {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+}
+/* Four native, stationary hit areas over the 400 × 208 desk drawing. */
+.mark-pieces {
+  position: absolute;
+  inset: 0 17% auto 11%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.mark-pieces button {
+  display: block;
+  position: relative;
+  min-width: 0;
+  border-radius: 7px;
+  outline-offset: -3px;
+}
+.mark-pieces button:focus-visible {
+  outline-color: var(--sea);
+  box-shadow: inset 0 0 0 5px var(--paper);
+}
+.mark-pieces svg {
+  overflow: visible;
+  pointer-events: none;
+}
+.mark-slat,
+.mark-shadow {
+  transition: transform 0.22s ease-out;
+}
+.mark-shadow {
+  transform: translate(2px, 8px);
+}
+@media (hover: hover) {
+  button.mark-note:hover {
+    border-color: var(--sea);
+    background: var(--mint);
+  }
+  .mark-pieces button:hover .mark-slat {
+    filter: brightness(1.07);
+  }
+}
+.mark-pieces button[aria-pressed='true'] {
+  z-index: 1;
+}
+.mark-pieces button[aria-pressed='true'] .mark-slat {
+  transform: translateY(-22px);
+}
+.mark-pieces button[aria-pressed='true'] .mark-shadow {
+  transform: translate(5px, 16px);
+}
+.mark-hint {
+  margin: 6px 0 12px;
+  text-align: center;
+  color: var(--sea);
+  font-size: 0.86rem;
+}
+@media (max-width: 530px) {
+  .mark-note {
+    gap: 9px;
+    padding: 11px;
+  }
+  .mark-sample {
+    width: 62px;
+  }
+  button.mark-note .icon {
+    display: none;
+  }
+  .mark-room .paper-body > p {
+    line-height: 1.6;
+  }
+}
+@media (max-height: 630px) {
+  .mark-room {
+    max-height: 96dvh;
+  }
+  .mark-room > header,
+  .mark-room > footer {
+    padding: 5px 16px;
+  }
+  .mark-room .paper-body {
+    padding: 10px 16px;
+  }
+  .mark-room .mark-places {
+    margin: 8px 0;
+  }
+  .mark-room .mark-hint {
+    margin: 4px 0 7px;
+  }
+}
+@media (max-height: 515px) and (min-width: 455px) {
+  .mark-room {
+    width: min(740px, 96vw);
+  }
+  .mark-room .paper-body {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 6px 14px;
+    padding: 8px 16px;
+  }
+  .mark-room .paper-body > p,
+  .mark-room .mark-places {
+    margin: 0;
+    line-height: 1.5;
+  }
+  .mark-room .mark-places {
+    align-items: center;
+  }
+  .mark-room .mark-table {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  .mark-room .mark-hint {
+    grid-column: 2;
+    grid-row: 3;
+    margin: 0;
+  }
+}

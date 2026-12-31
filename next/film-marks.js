@@ -2,6 +2,7 @@ import { sceneAt } from './events.js'
 import { breakPose } from './break-frame.js'
 import { breadFrame } from './bread-frame.js'
 import { filmedOffer } from './offer-frame.js'
+import { benchFrame } from './shelf-frame.js'
 
 // These private caches follow the currently loaded world, never a save id,
 // seed or person. Neither cache is part of the simulation or event archive.
@@ -31,6 +32,11 @@ export function filmFrame(w, owner, event) {
   const screen = { island: shot.island, place: shot.place, activity: shot.activity, people: [...shot.people] }
   if (shot.summary !== undefined) screen.summary = shot.summary
   const frame = { id, actor, at, verb, place, island, kind, detail, shot: screen }
+  if (event.bench) {
+    const bench = benchFrame(event)
+    if (!bench || owner !== actor) return null
+    frame.bench = bench
+  }
   if (offer) frame.peerGift = event.peerGift
   if (event.sillOrigin) frame.sillOrigin = true
   const meal = event.bread && actor === owner && breadFrame(event)

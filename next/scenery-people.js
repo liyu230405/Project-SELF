@@ -5,6 +5,7 @@ import { tendWindow } from './scenery-sill.js'
 import { fairRig } from './scenery-fair.js'
 import { seatedBreak } from './scenery-break.js'
 import { seatedMeal } from './scenery-bread.js'
+import { atBench } from './scenery-shelf.js'
 import { meetingRig } from './scenery-meet.js'
 
 const ink = 0x392c37,
@@ -180,7 +181,6 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
   const coat = color(look.coat, 0x248b89)
   const root = new T.Group(),
     body = new T.Group()
-  root.add(body)
   function part(parent, x, y, z, draw) {
     const m = new Model()
     draw(m)
@@ -197,6 +197,10 @@ export function makePerson(material, look = {}, pose = 'idle', shot) {
     parent.add(mesh)
     return mesh
   }
+  if (pose === 'bench' && shot?.action === 'bench' && shot.bench) {
+    return atBench(shot.bench, { root, part, coat, skin })
+  }
+  root.add(body)
   const head = part(body, 0, 1.116, 0, (m) => face(m, skin, hair, Number(look.style) || 0, meeting || meal))
   const eyes = part(head, 0, 0, 0, (m) => {
     for (const s of [-1, 1]) {

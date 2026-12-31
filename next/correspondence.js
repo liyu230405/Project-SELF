@@ -2,6 +2,7 @@ import { DAY, record, clamp, roll } from './events.js'
 import { habitScore, valueWeight } from './habits.js'
 import { mailPause, readLetter, visitPause } from './letters.js'
 import { contactWords } from './contact-words.js'
+import { BENCH, since } from './editions.js'
 
 const channels = ['mail', 'visit']
 const settings = ['week', 'off', 'open']
@@ -52,7 +53,7 @@ export function prepareLetter(w, id, text, intent) {
   const before = addressLimits(w, id)
   if (!before) return null
   const body = text.trim().slice(0, 500)
-  const words = contactWords(body, intent)
+  const words = contactWords(body, intent, since(w, BENCH))
   const mail = update(before.mail, words.resume ? 'open' : words.mail, w.min)
   const visit = update(before.visit, words.resume ? 'open' : words.visit, w.min)
   const confirmWeek =

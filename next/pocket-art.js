@@ -1,4 +1,6 @@
 import { INTERESTS, practice } from './life.js'
+import { publicPiece } from './shelf-item.js'
+import { shelfItem } from './shelf-art.js'
 
 // Little spot illustrations on the paper of the journal. Hard ink outside,
 // thin broken highlights inside. No paint servers, ids or filters to share
@@ -846,6 +848,13 @@ function illustration(item) {
     spec.titles.includes(name.slice(0, edition.index))
   )
     return parcel
+}
+
+// Only a work already in my possession can be examined at leisure.
+// Before the exchange it still looks like a wrapped parcel.
+export function carriedArt(item) {
+  const piece = item?.owner === -1 && publicPiece(item)
+  return piece ? shelfItem(piece, true) : pocketArt(item)
 }
 
 export function pocketArt(item) {
