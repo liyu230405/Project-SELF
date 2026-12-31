@@ -12,14 +12,14 @@ import { publicPiece, visibleLine } from '../next/shelf-item.js'
 import { matches, setDown, putBack, putOnShelf } from '../next/shelf-place.js'
 import { carriedArt, pocketArt } from '../next/pocket-art.js'
 import { closeup, surface, useAdjustment } from '../next/shelf-work.js'
-import { BENCH, FOLDS } from '../next/editions.js'
+import { BENCH, FOLDS, hasRule } from '../next/editions.js'
 import { programme } from '../next/cinema.js'
 import { watchState } from '../next/scenes.js'
 import { savedFilmMark } from '../next/film-marks.js'
 
 test('木片试手可跳过。偏好属于封存起点，不改八维或能力，不成为行动指令', () => {
   const { r, w } = sail()
-  assert.equal(RULES, BENCH)
+  assert.ok(hasRule(RULES, BENCH))
   assert.equal(r.draft.marking, 'edge')
   assert.equal(w.checkpoint.marking, 'edge')
   assert.throws(() => (r.draft.marking = 'paper'))

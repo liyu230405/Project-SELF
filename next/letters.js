@@ -1,5 +1,12 @@
 import { DAY } from './events.js'
 
+// An unopened envelope in transit cannot compete with somebody's own
+// plans. Older letters occupied the inbox from the time of posting. The
+// meaning of an envelope already on its way survives a change of rules.
+export function mailAtHand(w, p) {
+  return !!p.mail && (!p.mail.sealedInTransit || p.mail.due <= w.min)
+}
+
 export const INTENTS = Object.freeze({
   space: '七天内请别主动联系或邀约',
   quiet: '请勿回信或主动联系，直到我恢复联络',

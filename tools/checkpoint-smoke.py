@@ -2274,6 +2274,66 @@ def reply_after_work(game):
     expect(game.modal).to_contain_text("窗边的片刻")
 
 
+def pier_letters(game, mode):
+    p, click = game.page, game.click
+    blank_fixture(game, 1 if mode == "cross" else 2, startMinute=600, interests=[],
+                  overrides=dict(social=85, empathy=65, autonomy=15))
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("seek")
+    expect(game.modal).to_contain_text("尚未见面")
+    click("person", 0)
+    expect(game.modal.locator('[data-a="hello"]')).to_contain_text("打个招呼")
+    if mode == "cross":
+        click("hello")
+        expect(game.modal).to_contain_text("原来你也是")
+        expect(game.modal).not_to_contain_text("终于")
+    click("close")
+    click("cross")
+    click("sail", 0)
+    def post(minute, line):
+        return_later(game, minute / 60)
+        click("contacts")
+        click("person", 0)
+        click("letter", 0)
+        p.fill("#letter", line)
+        click("send")
+    original = "刚刚路过你的码头。<b>云影</b>"
+    newest = "刚才捡到一段绳子。收到不用回信。"
+    if mode == "cross":
+        post(415, newest)
+        return_later(game, 416 / 60)
+    else:
+        post(4, original)
+        post(9, newest)
+        return_later(game, 14 / 60)
+    prior = game.records()[0]["log"]
+    click("contacts")
+    click("person", 0)
+    row = game.modal.locator(".entry").first
+    pair = game.modal.locator(".letter-pair")
+    row.scroll_into_view_if_needed()
+    if mode == "cross":
+        expect(row.locator("b").first).to_have_text("主动来信")
+        expect(row).to_contain_text("两行的明信片")
+        expect(pair).to_have_count(0)
+    else:
+        expect(row.locator("b").first).to_have_text("回信")
+        expect(pair).to_have_count(1)
+        pair.locator("summary").focus()
+        p.keyboard.press("Enter")
+        expect(pair.locator("p")).to_be_visible()
+        expect(pair).to_contain_text(original)
+        expect(pair).not_to_contain_text(newest)
+        expect(pair.locator("b")).to_have_count(0)
+        expect(pair).to_contain_text("10:04")
+        check(pair.evaluate('node=>node.scrollWidth<=node.clientWidth+1'), "Original runs off the page")
+        pair.scroll_into_view_if_needed()
+    expect(game.modal).not_to_contain_text("已读")
+    check(game.records()[0]["log"] == prior, "Unfolding a letter changed the world")
+
+
 def address_limits(game):
     p, click = game.page, game.click
     blank_fixture(game, 0, startMinute=510)
@@ -2997,6 +3057,10 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    for mode in ("cross", "reply"):
+                        with isolated(browser, 320, 568) as game:
+                            pier_letters(game, mode)
+                            print("✓ a letter crossing mine, or the exact original from five minutes earlier", mode)
                     with isolated(browser, 320, 568) as game:
                         last_bench(game)
                         print("✓ the only surviving frame of day 45 stays accessible from its bookmark on day 366")

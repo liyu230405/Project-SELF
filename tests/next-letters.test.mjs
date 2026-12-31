@@ -218,7 +218,7 @@ test('睡眠中的收件人没有提前读信。本人可查看刚寄出的请�
   assert.deepEqual(contactPause(w, 1), status)
   const wake = p.nextAt
   for (let i = 0; i < wake - 1; i++) advance(w, 1)
-  assert.equal(p.relationships[-1].quietUntil, undefined)
+  assert.equal(p.relationships[-1], undefined)
   advance(w, 1)
   assert.equal(p.relationships[-1].quietUntil, null)
   assert.deepEqual(contactPause(w, 1), status)

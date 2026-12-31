@@ -1,0 +1,51 @@
+.entry .letter-pair {
+  margin: 0.6rem 0 0;
+  border: 1px solid #ddcbae;
+  border-radius: 10px;
+  background: #fbf2df;
+  color: #574433;
+}
+.entry .letter-pair summary {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.45rem 0.7rem;
+  align-items: center;
+  font-size: 0.87rem;
+  font-weight: 600;
+  line-height: 1.45;
+  list-style: none;
+}
+.entry .letter-pair summary::-webkit-details-marker {
+  display: none;
+}
+.letter-pair summary svg {
+  flex: none;
+  transform: rotate(-6deg);
+}
+.letter-pair summary small {
+  display: block;
+  color: #74563a;
+  font-size: 0.81rem;
+  font-weight: 400;
+}
+.letter-pair summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 3px auto;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  flex: none;
+}
+.letter-pair[open] summary::after {
+  transform: rotate(225deg);
+  margin-top: 6px;
+}
+.entry .letter-pair p {
+  margin: 0 0.7rem;
+  padding: 0.6rem 0.2rem 0.8rem;
+  border-top: 1px dashed #cdb898;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}

@@ -5,7 +5,8 @@ import {
   INTERESTS, OPPORTUNITIES, PLACES, VALUES, eat, inspire, materialAt, newItem, planDay, observeBreak,
   practice, startProject, storeItem, takeBreak, transfer, weatherAt, workOnDisplay, workOnProject,
 } from './life.js'
-import { INTENTS, contactPause, mailPause, readLetter } from './letters.js'
+import { INTENTS, contactPause, mailAtHand, mailPause, readLetter } from './letters.js'
+import { firstHello, laterMeeting } from './first-hello.js'
 import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
 import { offerWork, workFor } from './shared-gifts.js'
@@ -16,7 +17,7 @@ import { tendSill } from './sill-life.js'
 import { visitShelf, clearDesk } from './shelf.js'
 import { publicPiece, visibleLine } from './shelf-item.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, CROSSING, hasRule, currentEdition, since, useEdition } from './editions.js'
 import { nextTurn, sortChest } from './chest.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
@@ -127,7 +128,11 @@ function introduction(w, p, viaCard) {
   const reply = !reserved && !mailPause(w, p.id) && b.lastReply
   const opening = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。'
   const shared = reply?.memory
-  const detail = opening + (reserved
+  const live = since(w, CROSSING)
+  const date = live && firstMeeting && !reserved && !reply ? laterMeeting(w, p) : null
+  const detail = opening + (live && (firstMeeting || reserved)
+    ? firstHello(p, reserved, reply, date)
+    : reserved
     ? '“你好。现在想自己待会儿，有事可以给我写信。”'
     : shared ? '“看到你，我又想起回信里说的「' + shared + '」了。”'
     : reply && firstMeeting ? '“一直在想，给你回信的时候要是能看到你的表情就好了。”'
@@ -135,9 +140,10 @@ function introduction(w, p, viaCard) {
     : familiar ? '“你好。终于当面见到了。”'
     : '“原来你也是从同一天出发的。我在' + p.island + '安顿下来了。”')
   const e = record(w, -1, 'discovery', '当面打招呼', detail, {
-    target: p.id, with: [p.id], cause: reply && (firstMeeting || shared) ? reply.id : null,
+    target: p.id, with: [p.id], cause: reply && (firstMeeting || shared) ? reply.id : date,
   })
   if (shared) e.shot.summary = opening + '聊起两人信里提过的一件往事。'
+  else if (date || (live && firstMeeting && reply)) e.shot.summary = opening + '两人打了个招呼。'
   if (reply) delete b.lastReply
   // Repeating the greeting does not create another introduction. When a
   // person asks for a little time alone that also applies to an immediate gift.
@@ -288,12 +294,13 @@ function reply(w, p) {
   // Opening the envelope interrupts the visit, even if the sender has
   // asked for silence and no outgoing event will ever be recorded.
   if (p.onDesk) clearDesk(w, p)
-  const { text, source, topic, pause, silent, posted } = p.mail
+  const { text, source, topic, pause, silent, posted, sealedInTransit } = p.mail
   p.mail = p.postbag?.shift() ?? null
   if (!p.postbag?.length) delete p.postbag
   const b = bond(w, p, -1)
   // Only an opened letter can affect the recipient. A null deadline means
   // an explicit request for silence until the sender chooses to reopen.
+  if (sealedInTransit) b.lastLetter = posted
   b.quietUntil = pause ? pause.until : 0
   b.last = w.min
   b.source = source
@@ -306,9 +313,9 @@ function reply(w, p) {
     remember(p, { id: source, at: posted ?? b.lastLetter, kind: 'message' }, '收到' + w.me.name + '的来信。')
     b.lastMailMemory = w.min
   }
-  // Earlier letters can still be read, but a second envelope may carry a
-  // request for silence. Do not answer over it, even on the same morning.
-  if (silent || p.mail || w.min < (b.replyAfter ?? 0)) return null
+  // If several letters actually arrived together, finish reading first.
+  // A later one still at sea is not part of this conversation.
+  if (silent || mailAtHand(w, p) || w.min < (b.replyAfter ?? 0)) return null
   if (since(w,DISTANCE) && (source <= (w.me.relationships[p.id].suppressThrough ?? 0) ||
       topic !== 'space' && mailPause(w,p.id))) return null
 
@@ -351,7 +358,9 @@ function reply(w, p) {
     ], roll(w, p.id, 421))
   }
   b.replyAfter = reserved ? midnight(w) + DAY : w.min + 180
-  b.source = send(w, p, 'message', message, source).id
+  const answer = send(w, p, 'message', message, source)
+  if (since(w, CROSSING)) answer.letterKind = 'reply'
+  b.source = answer.id
   b.lastReply = memory ? { id: b.source, memory } : { id: b.source }
   if (b.aloneUntil>w.min) releaseForRest(w,p,b.aloneUntil)
   return message
@@ -362,7 +371,9 @@ function write(w, p, a) {
   if (!text) return reject('信纸还是空的。')
   if ('intent' in a && (typeof a.intent !== 'string' || !Object.hasOwn(INTENTS, a.intent))) return reject('请检查这封信的用意。')
   if (!since(w, BREAK) && p.mail) return reject('上一封信还在等对方拆开。')
-  if (w.min - (p.relationships[-1]?.lastLetter ?? -DAY) < 5) return reject('刚刚才寄过信，过几分钟再写吧。')
+  const address = w.me.relationships[p.id]
+  const sent = address.lastPosted ?? p.relationships[-1]?.lastLetter ?? -DAY
+  if (w.min - sent < 5) return reject('刚刚才寄过信，过几分钟再写吧。')
   const plan = since(w,DISTANCE) ? prepareLetter(w,p.id,text,a.intent) : null
   const letter = plan?.envelope ?? readLetter(text, a.intent, contactPause(w, p.id), w.min)
   // A free-form note never quotes a private last-read pointer.
@@ -371,12 +382,15 @@ function write(w, p, a) {
   if (a.intent) event.intent = a.intent
   if (plan) applyLetter(w,p.id,plan,event.id)
   else w.me.relationships[p.id].pause = letter.pause && { ...letter.pause }
-  if (p.mail) p.mail.posted ??= p.relationships[-1].lastLetter
-  bond(w, p, -1).lastLetter = w.min
+  if (p.mail) p.mail.posted ??= sent
+  const sealed = since(w,CROSSING)
+  if (sealed) address.lastPosted = w.min
+  else bond(w, p, -1).lastLetter = w.min
   const delivery = coPresent(w.me, p) ? 0 : 4 + Math.floor(roll(w, p.id, 422) * 12)
   const delay = Math.max(delivery, occupiedUntil(p) - w.min)
   const envelope = { text, source: event.id, due: p.sleeping ? p.nextAt : w.min + delay, ...letter }
   if (since(w, BREAK)) envelope.posted = w.min
+  if (sealed) envelope.sealedInTransit = true
   if (p.mail) {
     // The sender can see their own last posting time, never whether anyone
     // has opened a previous envelope. A burst is limited to one per 5 min.
@@ -611,7 +625,7 @@ const breakIO = { send, affect, bond }
 function reachOut(w, p) {
   const b = p.relationships[-1]
   const modern = since(w,DISTANCE)
-  if (!b || !known(w, p) || p.mail || p.invitation || p.visitInbox || appointment(w, p) || w.min - b.last < 180 ||
+  if (!b || !known(w, p) || mailAtHand(w,p) || p.invitation || p.visitInbox || appointment(w, p) || w.min - b.last < 180 ||
       (!modern && (b.quietUntil === null || w.min < (b.quietUntil ?? 0))) ||
       w.min < (b.replyAfter ?? 0) || p.routine.contacted) return
   if (modern && w.min < (b.aloneUntil ?? 0)) return
@@ -647,6 +661,7 @@ function reachOut(w, p) {
   if (note) b.lastSharedNote = note.id
   if (note && modern) b.sharedNoteAt = w.min
   const e = send(w, p, 'message', detail, help?.id ?? note?.id ?? null)
+  if (since(w, CROSSING)) e.letterKind = 'new'
   if (note && since(w,NOTES)) keepLeaf(w,note,e)
   if (help) delete b.usedGift
   affect(w, p, -1, e, 0)

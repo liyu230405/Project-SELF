@@ -38,6 +38,7 @@ const css = (
       'break-art',
       'break-room',
       'address-book',
+      'letter-pair',
       'agenda',
       'meet-art',
       'notebook',

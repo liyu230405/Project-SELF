@@ -16,6 +16,7 @@ import { createFairAlbum } from './fair-album.js'
 import { createBreakRoom } from './break-room.js'
 import { createBreadRoom } from './bread-room.js'
 import { createAddressBook } from './address-book.js'
+import { letterHeading, pairedLetters, previousLetter } from './letter-pair.js'
 import { deliveredToMe, whileAway } from './returning.js'
 import { createAgenda } from './agenda.js'
 import { currentVisit } from './reunion.js'
@@ -472,8 +473,11 @@ export function openIsland(app, record, w, api) {
               'person',
               p.name,
               event
-                ? `${stamp(event.at)}　${event.withdrawn ? '已收回　' : event.actor === -1 && event.shot.people.length === 1 ? '我写道　' : ''}${event.detail.slice(0, 42)}`
-                : p.island + ' · 已记下通信地址',
+                ? `${stamp(event.at)}　${event.withdrawn ? '已收回　' : event.actor === -1 && event.shot.people.length === 1 ? '我写道　' : letterHeading(event) ? letterHeading(event) + '　' : ''}${event.detail.slice(0, 42)}`
+                : p.island +
+                    (me.relationships[id]?.firstMet == null
+                      ? ' · 已记下通信地址，尚未见面'
+                      : ' · 已当面见过'),
               'mail',
               id,
             )
@@ -531,7 +535,7 @@ export function openIsland(app, record, w, api) {
       `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
       <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
-      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', p ? '聊两句' : '打个招呼', me.relationships[id]?.firstMet != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
+      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', first != null ? '聊两句' : '打个招呼', first != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
       ${
         p
           ? agenda.personal(id) +
@@ -551,11 +555,12 @@ export function openIsland(app, record, w, api) {
   }
   function entries(list, id = -1) {
     const clip = folds.entryButtons(id)
+    const pairs = pairedLetters(list)
     return list
       .map(
         (x) => `<article class="entry">
-      <div class="entry-when"><small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small>${clip(x)}</div><b>${e(x.verb)}${x.withdrawn ? ' · 已收回' : ''}</b>
-      <p>${e(x.detail)}</p></article>`,
+      <div class="entry-when"><small>${stamp(x.at)}　·　${x.actor === -1 ? '我' : e(audience(x.actor))}</small>${clip(x)}</div><b>${e(letterHeading(x) || x.verb)}${x.withdrawn ? ' · 已收回' : ''}</b>
+      <p>${e(x.detail)}</p>${previousLetter(pairs.get(x.id), stamp)}</article>`,
       )
       .join('')
   }

@@ -1,7 +1,7 @@
 import { DAY, record, dayOf, roll, remember, clamp } from './events.js'
 import { valueWeight, habitScore } from './habits.js'
-import { mailPause } from './letters.js'
-import { DISTANCE, GLIMPSE, MEETING, since } from './editions.js'
+import { mailAtHand, mailPause } from './letters.js'
+import { CROSSING, DISTANCE, GLIMPSE, MEETING, since } from './editions.js'
 import { trimPauses } from './break-frame.js'
 import { wantsToWrite } from './correspondence.js'
 import { fairKit } from './fair-kit.js'
@@ -271,6 +271,7 @@ function choice(w, p, s, q, b) {
 function sendAnswer(w, p, b, seat, q, { send, affect }) {
   const text = seat ? choice(w, p, seat, q, b) : declined
   const e = send(w, p, 'message', text, q?.source ?? seat.id)
+  if (since(w, CROSSING)) e.letterKind = q ? 'reply' : 'new'
   if (q) finish(w, p, e, seat ?? { where: null })
   else keep(w, p.id, e, seat.where)
   if (seat) b.sharedBreak = { where: seat.where, id: e.id }
@@ -284,7 +285,7 @@ function sendAnswer(w, p, b, seat, q, { send, affect }) {
 export function settle(w, p, io) {
   if (p.withMeUntil > w.min || p.withFriendUntil > w.min || p.visitInbox) return
   const q = w.me.relationships[p.id]?.breakHistory?.[0]
-  if (!q || p.sleeping || p.talkingUntil || p.mail || w.min < q.opened + 15 || mailPause(w, p.id)) return
+  if (!q || p.sleeping || p.talkingUntil || mailAtHand(w, p) || w.min < q.opened + 15 || mailPause(w, p.id)) return
   if (q.from === p.id) {
     if (q.answer && w.min >= q.answer.at + 15 && p.receivedAnswer !== q.answer.id) {
       p.receivedAnswer = q.answer.id
