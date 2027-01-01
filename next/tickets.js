@@ -58,7 +58,7 @@ export function sailings(d, field, unfold) {
       <b>${e(b.opportunity)}</b><em>${e(repeat(list, b.opportunity, i))}</em></span>${ic('pen', 17)}</button>`
   const tickets = d.custom
     ? `<div class="trip-tickets">${list.map(row).join('')}</div>`
-    : `<p class="sail-unknown">${ic('boat', 26)}<span>${d.count} 座岛，各有一种不同的际遇。靠岸后再发现。</span></p>`
+    : `<p class="sail-unknown">${ic('boat', 26)}<span>另外 ${d.count} 座岛各有不同的机会，等他们到了再看看。</span></p>`
   return (
     tickets +
     `<details class="trip-names" ${unfold ? 'open' : ''}>

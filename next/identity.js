@@ -113,6 +113,14 @@ const firstChoice = {
   'blind-end': { empathy: 1, autonomy: -1 },
 }
 
+// A two-way guess used to be presented as certain even if one contributing
+// preference came entirely from an unanswered default. The journal can show
+// the player's reply on its own until both have a basis. Never feed these
+// replies back into the shared history.
+export function probeBasis(id) {
+  return Object.hasOwn(firstChoice, id) ? Object.keys(firstChoice[id]) : []
+}
+
 export function predict(traits, probe) {
   const id = typeof probe === 'string' ? probe : probe?.id
   const position = PROBES.findIndex(item => item.id === id)

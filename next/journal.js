@@ -1,15 +1,18 @@
 import { flagNameIssue, clearNameIssue, myChanges } from './port-names.js'
 import { sailings, editTicket, updateNames } from './tickets.js'
-import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
-import { deriveHabits, HABITS, habitSummary } from './habits.js'
+import { AXES, ITEMS, PROBES } from './identity.js'
+import { keepsake, review } from './self-portrait.js'
 import { inkArt, mountInk } from './ink.js'
-import { breadNote, usualBread } from './bread-note.js'
-import { markLine, markNote, tryMark } from './mark-note.js'
+import { breadNote } from './bread-note.js'
+import { markNote, tryMark } from './mark-note.js'
 import { INTERESTS, VALUES } from './world.js'
-import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
+import { COATS, SKINS, HAIR, STYLES, hm, dateString, validDate, checkDraft } from './origin.js'
 import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify, closeDialog } from './ui.js'
 
-const chapters = ['出发前的我', '往日与选择', '性格手记', '情境盲测', '核对自己', '分岔', '候船']
+export { review }
+
+const steps = [0, 1, 4, 5, 6]
+const chapters = ['样子', '生活', '更多选择', '换个场景', '看看我', '选岛', '候船']
 const groups = [...new Set(ITEMS.map((q) => q.group))]
 const num = (n) => String(n).padStart(2, '0')
 const section = (name, text) => `<header class="section-name"><h1>${e(name)}</h1><p>${e(text)}</p></header>`
@@ -34,18 +37,18 @@ function picker(d, name, key, options) {
 function first(d) {
   return (
     section(
-      '那一天，你是什么样子？',
-      '选一个想重新出发的日子。你可以用自己的故事，也可以从一个虚构的名字开始。',
+      '想从哪天重新出发？',
+      '你和几个分身，带着相同的过去登上不同的岛。你过自己的生活，也能看看他们怎么选。',
     ) +
     `<div class="portrait-page">
       <div>${card(d, 'smile')}<div class="center">${link('randomLook', '换个样子', 'reset')}</div></div>
       <div class="form">
-        ${field('那时的称呼', 'name', d.name, 'maxlength="16" placeholder="可以是一个小名" autocomplete="off"')}
+        ${field('那时大家怎么叫你？', 'name', d.name, 'maxlength="16" placeholder="可以是一个小名" autocomplete="off"')}
         <div class="two dates">
-          ${field('出发日 · Checkpoint', 'date', d.date, `min="1900-01-01" max="${dateString()}"`, 'date')}
-          ${field('当地时间', 'startMinute', hm(d.startMinute), '', 'time')}
+          ${field('从这一天起', 'date', d.date, `min="1900-01-01" max="${dateString()}"`, 'date')}
+          ${field('出发时间', 'startMinute', hm(d.startMinute), '', 'time')}
         </div>
-        <small>选过去的某天，就从那天开始，每分钟与现实等长。不会自动快进到今天。</small>
+        <small>从这一刻起，岛上的一分钟和现实一样长。</small>
         <div><b>发型</b><div class="chips">${STYLES.map((s, i) => btn('style', s, '', 'chip', i, `aria-pressed="${i === d.look.style}"`)).join('')}</div></div>
         ${picker(d, '肤色', 'skin', SKINS) + picker(d, '发色', 'hair', HAIR) + picker(d, '上衣', 'coat', COATS)}
       </div>
@@ -70,30 +73,26 @@ function past(d) {
       })
       .join('')}</div>`
   return (
-    section(
-      '想带去哪一段过去？',
-      '这里只记录出发日及以前的事。经历的意义由你来解释，游戏不会从私人原文猜性格。',
-    ) +
-    `<h3>那时，你愿意花时间做什么？</h3>${chips('interests', INTERESTS)}
-    <h3>有些事情撞在一起，你会先顾什么？</h3>
-    <p class="quiet">按在意的顺序选。越靠前，做决定时分量越大。再点一次可以取消。</p>${chips('values', VALUES)}
+    section('那时，你怎么过一天？', '挑几件你还记得的事。大家都带着这些习惯出发，往后各有各的过法。') +
+    `<h3>空下来，我喜欢做什么？</h3>${chips('interests', INTERESTS)}
+    <h3>两件事撞在一起，我先顾哪件？</h3>
+    <p class="quiet">最在意的先选。再点一次就能取消。</p>${chips('values', VALUES)}
     ${breadNote(d, true)}
     ${markNote(d.marking, true)}
     <div class="spread"><h3>经历　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
-    <div class="memories">${
+    <small>往事记在这台设备上，存档里能读到原文。你可以自己选它改变了什么。</small><div class="memories">${
       d.memories
         .map(
           (m, i) => `<article class="memory">
       <div class="spread"><b>记忆 ${num(i + 1)}</b>${tool('dropMemory', '移去这段经历', 'trash', i)}</div>
       <div class="two">${field('发生在', 'memories.' + i + '.date', m.date, `min="1900-01-01" max="${e(d.date)}"`, 'date')}
         ${field('给它起个名字', 'memories.' + i + '.title', m.title, 'maxlength="42" placeholder="例：第一次一个人旅行"')}</div>
-      <label class="field"><b>当时发生了什么？它对你有什么影响？</b><textarea maxlength="320" rows="3" placeholder="只留在本机档案里" data-field="memories.${i}.meaning">${e(m.meaning)}</textarea></label>
-      <label class="field"><b>我想让这件事影响…</b>${selectable('memories.' + i + '.axis', [['', '只作为回忆，不改变偏好'], ...AXES.map((x) => [x.id, x.name + ' · ' + x.low + ' / ' + x.high])], m.axis)}</label>
+      <label class="field"><b>当时发生了什么？</b><textarea maxlength="320" rows="3" placeholder="随档案保存在本机" data-field="memories.${i}.meaning">${e(m.meaning)}</textarea></label>
+      <label class="field"><b>这件事改变了什么？</b>${selectable('memories.' + i + '.axis', [['', '只作为回忆，不改变偏好'], ...AXES.map((x) => [x.id, x.name + ' · ' + x.low + ' / ' + x.high])], m.axis)}</label>
       ${m.axis ? bias(m, i) : ''}
     </article>`,
         )
-        .join('') ||
-      '<p class="note">第一次旅行、一次没有说出口的告别，或一场小小的胜利。你决定它是否影响这几位自己。</p>'
+        .join('') || '<p class="note">哪件事让你改了主意？比如第一次独自旅行，才发现临时改道也挺好。</p>'
     }</div>`
   )
 }
@@ -103,7 +102,7 @@ function bias(m, i) {
   return `<div class="bias"><span>${axis.low}</span><input type="range" aria-label="经历影响" min="-15" max="15" value="${m.shift}" data-field="memories.${i}.shift"><span>${axis.high}</span>
     <output>${m.shift > 0 ? '+' : ''}${m.shift}</output></div>`
 }
-function test(d, n, blind) {
+function test(d, n, blind, editing = false) {
   const items = blind ? PROBES : ITEMS,
     k = blind ? 'probes' : 'answers',
     q = items[n]
@@ -111,8 +110,8 @@ function test(d, n, blind) {
   const list = items.filter((item) => item.group === q.group)
   const keys = q.choices.length === 2 ? '1 或 2' : '1–' + q.choices.length
   const group = groups.indexOf(q.group)
-  return `<div class="test-head spread"><b>${blind ? '不看结果，先做选择' : e(q.group)}</b><small>已答 ${done} / ${items.length}</small></div>
-    <progress value="${done}" max="${items.length}"></progress>
+  const picker = `<div class="test-head spread"><b>${blind ? '我会怎么选' : e(q.group)}</b><small>已答 ${done} / ${items.length}</small></div>
+    <progress value="${done}" max="${items.length}" aria-label="${blind ? '已试过的场景' : '已回答的情境'}"></progress>
     ${
       blind
         ? ''
@@ -124,8 +123,9 @@ function test(d, n, blind) {
             })
             .join('')}</nav>`
     }
-    <article class="question">
-      <small>${blind ? '保留情境' : e(q.context)} · ${num(n + 1)} / ${num(items.length)}</small>
+  `
+  return `${editing ? '' : picker}<article class="question" aria-live="polite" aria-atomic="true">
+      <small>${blind ? '换个场景' : e(q.context)} · ${num(n + 1)} / ${num(items.length)}</small>
       <h2>${e(q.prompt)}</h2>
       <div class="answers">${q.choices
         .map((c, j) =>
@@ -139,170 +139,32 @@ function test(d, n, blind) {
           ),
         )
         .join('')}</div>
-      <nav class="spread jump">
-        ${tool('backQ', '上一题', 'prev')}
-        <div class="dots">${list.map((t) => btn('jumpQ', '', '', t === q ? 'current' : d[k][t.id] != null ? 'done' : '', items.indexOf(t), `aria-label="第 ${items.indexOf(t) + 1} 题"`)).join('')}</div>
-        ${link('skipQ', d[k][q.id] != null ? '下一题' : '跳过', 'next')}
-      </nav>
-    </article>
-    <div class="spread info-line"><small>按 ${keys} 选择。${blind ? '盲测答案不会反向修改你的画像。' : '可以跳过，留空的题不计分。'}</small>${d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}</div>`
-}
-function probeSummary(d, r) {
-  const rows = r.probes.filter((q) => q.response != null)
-  const certain = rows.filter((q) => !q.uncertain)
-  const compared = certain.length
-    ? `较明确的 ${certain.length} 题里有 ${certain.filter((q) => q.index === q.response).length} 题与你一致。` +
-      (certain.length < rows.length ? `其余 ${rows.length - certain.length} 题把握很低。` : '')
-    : '这几题暂时都没有足够把握。'
-  return `<h3>留出情境　<small>作答 ${rows.length} / ${PROBES.length}</small></h3>
-    ${
-      rows.length
-        ? `<p>按当前画像，${compared}修改画像会重新推测，先前的推测不会保留。盲测答案只供你对照。</p>`
-        : `<p>盲测可以检验这个自己遇到新场景时会不会做出你熟悉的选择。</p>`
-    }
-    ${rows
-      .map((p) => {
-        const q = PROBES.find((t) => t.id === p.id)
-        return `<details><summary><strong>${p.uncertain ? '猜测' : p.index === p.response ? '一致' : '不同'}</strong>　${e(q.prompt)}</summary>
-        <p>你的选择　${e(q.choices[p.response].label)}</p>
-        <p>当前推测　${e(q.choices[p.index].label)}</p><small>${e(p.reason)}</small></details>`
-      })
-      .join('')}`
-}
-
-function axisRow(d, r, x, edit) {
-  const shift = r.shifts[x.id]
-  return `<details data-axis="${x.id}"><summary>
-    <span class="axis-data"><b>${x.name}</b><small>${x.answered}/${x.total} 题</small>
-      <span class="scale">${x.low}<i style="--bias:${x.score}%"></i>${x.high}</span>
-      <strong>${x.score}</strong>${ic('down', 15)}</span></summary>
-    <p>${x.description}</p>
-    <div class="calculation">题目估计 ${x.rawScore} · 记忆影响 ${shift > 0 ? '+' : ''}${shift} · ${x.corrected ? '手动校准优先' : '保留推算'}</div>
-    <p>${x.notes.map(e).join(' ')}</p>
-    <small>有效证据量 ${x.confidence}%　按作答覆盖与回答的方向差异估计，不能代表预测准确率。</small>
-    ${
-      edit
-        ? `<label class="bias"><span>${x.low}</span><input type="range" min="0" max="100" data-field="overrides.${x.id}" aria-label="校准${x.name}" value="${x.score}"><span>${x.high}</span><output>${x.score}</output></label>
-      <div class="spread"><small>拖动后以你给的数值为准，保留原答案。</small>${link('restoreAxis', '恢复估计', 'reset', x.id)}</div>`
-        : ''
-    }
-    <div class="evidence">${x.evidence
-      .map((id) => {
-        const i = ITEMS.findIndex((v) => v.id === id),
-          q = ITEMS[i]
-        const label = q.context + ' · ' + q.choices[d.answers[id]].label
-        return edit ? link('reviewQ', label, 'pen', i) : `<small>${e(label)}</small>`
-      })
-      .join('')}</div>
-    </details>`
-}
-function everyday(d, report, edit) {
-  const person = { traits: report.traits, habits: deriveHabits(d, report) }
-  const contexts = HABITS.map((h) => habitSummary(person, h.id))
-  const chosen = contexts.filter((x) => x.answered)
-  if (!chosen.length) return ''
-  const exceptions = chosen.filter((x) => (person.traits[x.axis] - 50) * (x.base - 50) <= 0 && !x.uncertain)
-  const sample = exceptions[0] ?? chosen.find((x) => !x.uncertain) ?? chosen[0]
-  // The first note for an answered situation quotes the exact choice.
-  // A neutral reply must stay neutral even after moving a slider.
-  const outlook = (x) =>
-    x.uncertain
-      ? '模拟里，两种做法都有可能。'
-      : '模拟里' +
-        (Math.abs(x.base - 50) < 15 ? '稍偏向' : '更偏向') +
-        '「' +
-        (x.base < 50 ? x.low : x.high) +
-        '」。'
-  return `<details class="day-habits">
-    <summary>回答里的日常习惯　·　${chosen.length} 个场景
-      <small>${e(sample.notes[0])}</small></summary>
-    <p class="quiet">具体选择比整体倾向更有分量。出发以后，同一件事做起来顺不顺，也可能改变各自的习惯。</p>
-    ${chosen
-      .map(
-        (x) => `<article>
-      <b>${e(x.notes[0])}</b>
-      <small>${e(x.name)}，${e(outlook(x))}</small>
-      ${x.notes
-        .slice(1)
-        .map((note) => `<small>${e(note)}</small>`)
-        .join('')}
       ${
-        edit
-          ? link(
-              'reviewQ',
-              '回到这道题',
-              'pen',
-              ITEMS.findIndex((q) => q.id === x.id),
-            )
-          : ''
+        editing
+          ? ''
+          : `<nav class="spread jump">
+        ${tool('backQ', '上一题', 'prev')}
+        <div class="dots">${list.map((t) => btn('jumpQ', '', '', t === q ? 'current' : d[k][t.id] != null ? 'done' : '', items.indexOf(t), `aria-label="第 ${items.indexOf(t) + 1} 题${d[k][t.id] != null ? '，已答' : ''}" ${t === q ? 'aria-current="true"' : ''}`)).join('')}</div>
+        ${link('skipQ', d[k][q.id] != null ? '下一题' : '跳过', 'next')}
+      </nav>`
       }
-    </article>`,
-      )
-      .join('')}
-  </details>`
-}
-export function review(d, edit = false) {
-  const r = portrait(d)
-  return (
-    section(
-      edit ? '这个人，像你吗？' : '出发那天的你',
-      edit
-        ? '展开每一项，核对证据。你可以改答，也能直接调整。封存之后，每位自己会从这里独立成长。'
-        : '这一页保留最初的共同起点。',
-    ) +
-    `<div class="type-strip">
-    <div class="mini portrait">${avatar(d.look)}</div>
-    <div><strong>${r.type}</strong><small>情境 ${r.answered} / ${r.total} · 经历 ${d.memories.length} · 需核对 ${r.conflicts.length}</small></div>
-    <p>${e(ASSESSMENT_NOTE)}</p>
-  </div>
-  ${everyday(d, r, edit)}
-  ${breadNote(d)}
-  ${edit && d.bread ? link('editHabit', '改一改晚饭的习惯', 'pen') : ''}
-  ${markNote(d.marking, edit)}
-  ${
-    r.conflicts.length
-      ? `<details><summary>有 ${r.conflicts.length} 处因情境而异　·　查看对照</summary>
-    ${r.conflicts
-      .map(
-        (c) =>
-          `<p>${e(c.message)}</p>${
-            edit
-              ? c.ids
-                  .map((id) =>
-                    link(
-                      'reviewQ',
-                      '第 ' + (ITEMS.findIndex((t) => t.id === id) + 1) + ' 题',
-                      'pen',
-                      ITEMS.findIndex((t) => t.id === id),
-                    ),
-                  )
-                  .join('')
-              : ''
-          }`,
-      )
-      .join('')}</details>`
-      : ''
-  }
-  ${r.axes.map((x) => axisRow(d, r, x, edit)).join('')}
-  ${probeSummary(d, r)}
-  <h3>在意的事</h3><p>${e(d.values.join('、') || '尚未填写')}　·　${e(d.interests.join('、') || '还没有选定兴趣')}</p>
-  ${d.memories.map((m) => `<details><summary>${e(m.date)}　${e(m.title)}</summary><p>${e(m.meaning || '只保留标题')}</p></details>`).join('')}`
-  )
+    </article>
+    <div class="spread info-line"><small>按 ${keys} 选择。${blind ? '这里的选择只用来对照。' : '可以留空。'}</small>${!editing && d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}</div>`
 }
 function branches(d, unfold) {
   return (
     section(
-      '从同一天，分头靠岸',
+      '我们各去一座岛',
       d.custom
-        ? '点开一张船票，换一种际遇。两座岛都可以有旧烤炉，谁会用它，由他们自己决定。'
-        : '我们记得同一段过去，带着各自的行李登上不同的岛。到了那边，会先做什么呢？',
+        ? '你可以给几座岛都选上旧烤炉。到了那儿，想不想烤面包，他们自己决定。'
+        : '你先在自己的岛上安顿下来。其他分身也已经出发，他们会自己挑想做的事。',
     ) +
     `<div class="split-intro">
-    <div><b>除了我，还有几位自己？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
-    ${field('我的起点岛', 'island', d.island, 'maxlength="12"')}</div>
+    <div><b>还有几个分身一起出发？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
+    ${field('我住的岛', 'island', d.island, 'maxlength="12"')}</div>
     <div class="chips">${btn('auto', '让世界安排', 'wave', 'chip', '', `aria-pressed="${!d.custom}"`) + btn('custom', '我来选际遇', 'pen', 'chip', '', `aria-pressed="${d.custom}"`)}</div>
     ${sailings(d, field, unfold)}
-    <p class="quiet">${ic('lock', 16)} 本机明文保存。到候船室，给出发日的自己留一张明信片。封存后每个人分别记住自己的经历。</p>`
+    <p class="quiet">${ic('lock', 16)} 这份手记会以明文保存在本机。</p>`
   )
 }
 
@@ -318,7 +180,7 @@ function waitingRoom(d) {
 
 export function openJournal(app, d, api) {
   d.ink ??= []
-  let drawing, markTrial
+  let drawing, markTrial, editing
   let lastWarning,
     unfold = false
   let chapter = 0,
@@ -333,8 +195,8 @@ export function openJournal(app, d, api) {
   root.className = 'journal'
   app.replaceChildren(root)
   function status() {
-    const target = $('[data-state]', root)
-    if (target) target.textContent = error ? '保存失败' : saved ? '本机草稿' : '仅本次有效'
+    for (const target of root.querySelectorAll('[data-state]'))
+      target.textContent = error ? '保存失败' : saved ? '本机草稿' : '仅本次有效'
   }
   function flush() {
     if (!dirty) return
@@ -356,9 +218,9 @@ export function openJournal(app, d, api) {
       case 1:
         return past(d)
       case 2:
-        return test(d, normal, false)
+        return test(d, normal, false, editing)
       case 3:
-        return test(d, probe, true)
+        return test(d, probe, true, editing)
       case 4:
         return review(d, true)
       case 5:
@@ -372,18 +234,28 @@ export function openJournal(app, d, api) {
     drawing?.destroy()
     drawing = null
     const y = stay ? $('.chapter', root)?.scrollTop : 0
-    const open = stay ? [...root.querySelectorAll('[data-axis][open]')].map((t) => t.dataset.axis) : []
-    const actions = ['写下经历', '开始答题', '进入盲测', '核对画像', '设定分岔', '去候船室', '封存并启程']
+    const open = stay ? expanded() : []
+    const actions = ['那时的生活', '看看我', '回到手记', '回到手记', '选落脚处', '去候船室', '准备启程']
+    const optional = chapter === 2 || chapter === 3
+    const index = steps.indexOf(optional ? 4 : chapter)
+    const back = editing
+      ? link('backToMe', '取消', 'left')
+      : optional
+        ? ''
+        : chapter === 0
+          ? link('why', '关于捏人', 'info')
+          : link('chapter', '上一步', 'left', steps[index - 1])
+    const forward = editing
+      ? link('clearQ', '清空选择', 'reset')
+      : btn('forward', actions[chapter], chapter === 6 ? 'boat' : 'right', 'primary')
     root.innerHTML = `<div class="journal-box">
       <aside><header>${brand}</header>
         <h2>捏人手记</h2>
-        <nav>${chapters
+        <nav aria-label="捏人步骤">${steps
           .map(
-            (
-              name,
-              i,
-            ) => `<button data-a="chapter" data-v="${i}" ${i === chapter ? 'aria-current="step"' : ''}>
-        <span>${num(i + 1)}</span>${name}</button>`,
+            (i, n) =>
+              `<button data-a="chapter" data-v="${i}" ${n === index ? 'aria-current="step"' : ''}>
+        <span>${num(n + 1)}</span>${chapters[i]}</button>`,
           )
           .join('')}</nav>
         <div class="spacer"></div>
@@ -392,20 +264,16 @@ export function openJournal(app, d, api) {
       <div class="journal-main">
         <header class="spread">
           ${link('exitDraft', '返回扉页', 'left')}
-          <small>CHECKPOINT　 /　${num(chapter + 1)} — ${num(chapters.length)}</small>
+          <small>${optional ? chapters[chapter] + '　·　可选' : `<span class="save-mobile" data-state></span><span class="step-number">${num(index + 1)} / ${num(steps.length)}</span>`}</small>
           ${tool('help', '了解玩法与隐私', 'info')}
         </header>
         <div class="chapter" tabindex="-1">${view()}</div>
         <footer class="spread">
-          ${chapter === 0 ? link('why', '关于捏人', 'info') : link('chapter', '上一步', 'left', chapter - 1)}
-          <div class="inline">
-          ${chapter === 2 ? link('chapter', '直接核对', '', 4) : ''}
-          ${btn('forward', actions[chapter], chapter === 6 ? 'boat' : 'right', 'primary')}
-          </div>
+          <div>${back}</div><div class="inline">${forward}</div>
         </footer>
       </div>
     </div>`
-    for (const id of open) $('[data-axis="' + id + '"]', root)?.setAttribute('open', '')
+    expand(open)
     $('.chapter', root).scrollTop = y || 0
     const current = $('[aria-current="step"]', root)
     if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -421,20 +289,45 @@ export function openJournal(app, d, api) {
     }
     status()
   }
+  function expanded() {
+    return [...root.querySelectorAll('.self-page details[open]')].map((t) => t.dataset.fold || 'day')
+  }
+  function expand(ids) {
+    for (const id of ids) {
+      const target = id === 'day' ? '.day-habits' : `[data-fold="${id}"]`
+      $(target, root)?.setAttribute('open', '')
+    }
+  }
+  function backToMe() {
+    const prior = editing
+    go(4)
+    if (!prior) return
+    expand(prior.expanded)
+    $('.chapter', root).scrollTop = prior.top
+    const focus = $(`[data-from="${prior.source}"]`, root) ?? $('.self-name h1', root)
+    focus.setAttribute('tabindex', focus.tagName === 'BUTTON' ? '0' : '-1')
+    focus.focus({ preventScroll: true })
+    focus.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
   function go(n) {
+    editing = undefined
     flush()
     chapter = Number(n)
     draw()
+    $('.chapter', root).focus({ preventScroll: true })
   }
   function nextQuestion() {
-    if (chapter === 3) {
-      if (probe === PROBES.length - 1) return go(4)
-      probe++
-    } else {
-      if (normal === ITEMS.length - 1) return go(3)
-      normal++
-    }
+    if (editing) return backToMe()
+    const other = chapter === 3
+    const list = other ? PROBES : ITEMS
+    const answered = other ? d.probes : d.answers
+    const at = other ? probe : normal
+    const next = list.findIndex((t, i) => i > at && answered[t.id] == null)
+    if (next < 0) return go(4)
+    if (other) probe = next
+    else normal = next
     draw()
+    $('.chapter', root).focus({ preventScroll: true })
   }
   function checkDeparture() {
     try {
@@ -458,21 +351,19 @@ export function openJournal(app, d, api) {
   }
   function confirm() {
     if (!checkDeparture()) return
-    const report = portrait(d)
-    const unfilled = report.axes.filter((x) => !x.answered && !x.corrected && !report.shifts[x.id]).length
+    const line = keepsake(d)
     api.confirm(
-      '把这一刻留作共同起点',
-      `<div class="confirm-start">${card(d)}<div>
-      <h3>${e(d.name)} · ${e(report.type)}</h3>
-      <p>${e(d.date)} ${hm(d.startMinute)}<br>${report.answered} 道回答 · ${d.memories.length} 段经历<br>${d.count} 位自己与我同时出发</p>
+      '从这一天出发？',
+      `<p class="departure-rule">出发以后，这段过去就不能再改了。关掉游戏，岛上的时间也照常走。</p>
+      <div class="confirm-start">${card(d)}<div>
+      <h3>我去${e(d.island.trim())}</h3>
+      <p>${e(d.date)}　${hm(d.startMinute)}<br>连我在内，${d.count + 1} 个人去 ${d.count + 1} 座岛。</p>
     </div></div>
-    <p class="launch-place">我将在 ${e(d.island.trim())} 靠岸。</p>
-    ${d.bread ? `<small>餐包剩下一角时，我以前会${usualBread(d)}。</small>` : ''}
-    ${d.marking ? `<small>${markLine(d.marking)}</small>` : ''}
+    ${line ? `<p class="launch-place">${e(line)}</p>` : ''}
     <div class="launch-paper">
       ${inkArt(d.ink)}
       <span>${d.ink.length ? '出发前的 ' + d.ink.length + ' 笔' : '留白的明信片'}
-        <small>每个人都带走一张，以后可以独自续画，也可将摹本留在游戏里的码头。</small>
+        <small>每人带走一张，可以接着画。</small>
       </span>
     </div>
     ${
@@ -486,11 +377,9 @@ export function openJournal(app, d, api) {
             )
             .join('') +
           '</ul>'
-        : '<p>每座岛上的际遇由世界安排，靠岸后再去发现。</p>'
+        : ''
     }
-    ${myChanges(d)}
-    ${unfilled ? `<p class="warning">还有 ${unfilled} 项偏好没有依据，将以中间值出发。希望更接近自己，可以返回继续作答。</p>` : ''}
-    <p>此后每个人独自做决定。不能改写这份起点，也不能用你的新经历替他们更新过去。关闭游戏后，生活仍按真实时间推进。</p>`,
+    ${myChanges(d)}`,
       '确认出发',
       () => api.depart(d),
     )
@@ -526,7 +415,10 @@ export function openJournal(app, d, api) {
     flush()
     if (chapter === 5 && node.hasAttribute('data-trip-fault')) clearNameIssue(root)
     if (keys[0] === 'branches') updateNames(d, root)
-    if (event.type === 'change' && (k === 'axis' || keys[0] === 'overrides')) draw(true)
+    if (event.type === 'change' && (k === 'axis' || keys[0] === 'overrides')) {
+      draw(true)
+      $(`[data-field="${node.dataset.field}"]`, root)?.focus({ preventScroll: true })
+    }
   }
   for (const kind of ['input', 'change', 'compositionend'])
     root.addEventListener(kind, change, { signal: controller.signal })
@@ -542,7 +434,7 @@ export function openJournal(app, d, api) {
       case 'why':
         return dialog(
           '认识那一天的自己',
-          '<p>先捏一个人，再看看他的几种人生。给一个喜欢的称呼，选定出发日期，记录当时的经历、兴趣和选择。画面与生活都会从那里开始。</p><h3>不必一次做完</h3><p>侧边目录可以自由来回。八道日常小题能勾勒一个轮廓，完整的 56 道能让不同情境彼此印证。盲测不参与评分。资料只存本机，离开前请确认草稿已保存。</p>',
+          '<p>挑一个日子，捏出那时的自己。几个你会从这一天出发，各自去一座岛。你能去看望他们，也能邀请他们来坐坐。赴不赴约，由他们决定。</p><h3>想捏到什么程度？</h3><p>留一两个小习惯就能上岛。想多花些时间，在「看看我」里打开「更多选择」，按自己感兴趣的事慢慢选。</p><p>可以用虚构的名字和往事。草稿保存在当前浏览器里。</p>',
         )
       case 'exitDraft':
         flush()
@@ -556,13 +448,23 @@ export function openJournal(app, d, api) {
           )
         return api.leave()
       case 'chapter':
+        if (+v === 2)
+          normal = Math.max(
+            0,
+            ITEMS.findIndex((q) => d.answers[q.id] == null),
+          )
+        if (+v === 3)
+          probe = Math.max(
+            0,
+            PROBES.findIndex((q) => d.probes[q.id] == null),
+          )
         return go(v)
       case 'forward':
         if (!chapter && (!d.name.trim() || !validDate(d.date)))
           return notify('请先填写称呼，并选择不晚于今天的出发日。')
         if (chapter === 5 && !checkDeparture()) return
         if (chapter === 6) return confirm()
-        return go(chapter + 1)
+        return go(chapter >= 1 && chapter <= 3 ? 4 : chapter + 1)
       case 'jumpQ':
         if (chapter === 3) probe = +v
         else normal = +v
@@ -575,14 +477,31 @@ export function openJournal(app, d, api) {
       case 'backQ':
         if (chapter === 3 && probe) probe--
         else if (chapter === 2 && normal) normal--
-        else return go(chapter - 1)
+        else return go(4)
         return draw()
+      case 'backToMe':
+        return backToMe()
       case 'reviewQ':
-        normal = +v
-        return go(2)
+      case 'reviewProbe': {
+        editing = { top: $('.chapter', root).scrollTop, expanded: expanded(), source: source?.dataset?.from }
+        if (a === 'reviewProbe') {
+          probe = +v
+          chapter = 3
+        } else {
+          normal = +v
+          chapter = 2
+        }
+        draw()
+        $('.answer[aria-pressed=true]', root)?.focus()
+        return
+      }
       case 'clearQ':
         if (chapter === 3) delete d.probes[PROBES[probe].id]
         else delete d.answers[ITEMS[normal].id]
+        if (editing) {
+          dirty = true
+          return backToMe()
+        }
         break
       case 'answer': {
         const item = chapter === 3 ? PROBES[probe] : ITEMS[normal]
@@ -654,9 +573,24 @@ export function openJournal(app, d, api) {
       case 'markApply':
       case 'markClear':
         return markTrial?.(a, v)
+      case 'editPast':
+        return go(1)
+      case 'editMemory':
+        go(1)
+        $(`input[data-field="memories.${v}.title"]`, root)?.focus()
+        return
       case 'editHabit':
         go(1)
         $('.bread-note .chip[aria-pressed="true"]', root)?.focus()
+        return
+      case 'taste':
+        if (v !== '0' && v !== '1') return
+        if (d.answers.supper === +v) delete d.answers.supper
+        else d.answers.supper = +v
+        dirty = true
+        flush()
+        draw(true)
+        $(`.tasting [data-v="${v}"]`, root)?.focus({ preventScroll: true })
         return
       case 'breadHabit':
         if (v !== 'save' && v !== 'warm') return
@@ -697,6 +631,9 @@ export function openJournal(app, d, api) {
     dirty = true
     flush()
     draw(true)
+    if (['interests', 'values', 'style', 'color'].includes(a))
+      $(`[data-a="${a}"][data-v="${v}"]`, root)?.focus({ preventScroll: true })
+    if (a === 'restoreAxis') $(`[data-field="overrides.${v}"]`, root)?.focus({ preventScroll: true })
     if (chapter === 5 && ['count', 'custom', 'auto'].includes(a))
       root.querySelector('[data-a="' + a + '"][aria-pressed=true]')?.focus({ preventScroll: true })
   }
@@ -711,10 +648,11 @@ export function openJournal(app, d, api) {
     },
     key(event) {
       if (event.defaultPrevented || event.target.closest('.ink-widget')) return
-      if (event.key === 'Escape') return command('exitDraft')
+      if (event.key === 'Escape') return command(editing ? 'backToMe' : 'exitDraft')
       if (chapter !== 2 && chapter !== 3) return
       if (event.repeat) return
       if (/^[1-5]$/.test(event.key)) command('answer', Number(event.key) - 1, 'keyboard')
+      if (editing) return
       if (event.key === 'ArrowLeft') command('backQ')
       if (event.key === 'ArrowRight') command('skipQ')
     },

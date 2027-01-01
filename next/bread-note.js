@@ -1,4 +1,5 @@
-import { btn } from './ui.js'
+import { ITEMS } from './identity.js'
+import { btn, e } from './ui.js'
 import { tableOrigin } from './bread-choice.js'
 
 const habit = { warm: '蘸着汤，趁热吃完', save: '用纸包好，留给明早' }
@@ -31,9 +32,32 @@ export function usualBread(d) {
   return habit[d.bread] ?? ''
 }
 
+const supper = ITEMS.find((q) => q.id === 'supper')
+function tasting(d) {
+  const answer = d.answers.supper
+  const options = supper.choices
+    .map(({ label }, index) =>
+      btn(
+        'taste',
+        label,
+        answer === index ? 'check' : '',
+        'chip',
+        index,
+        `aria-pressed="${answer === index}"`,
+      ),
+    )
+    .join('')
+  return `<div class="tasting">
+    <p>${e(supper.prompt)}你想尝哪一种？</p>
+    <div class="chips" role="group" aria-label="食堂试吃">${options}</div>
+    <small role="status">${answer != null ? '试吃这一题已记在「更多选择」里。' : '这道试吃也在「更多选择」里，挑一次就好。'}</small>
+  </div>`
+}
+
 export function breadNote(d, question = false) {
   const choice = usualBread(d)
-  if (!question && !choice) return ''
+  const { taste } = tableOrigin(d)
+  if (!question && !choice && !taste) return ''
   const options = Object.entries(habit)
     .map(([key, label]) =>
       btn(
@@ -46,11 +70,13 @@ export function breadNote(d, question = false) {
       ),
     )
     .join('')
-  const { taste } = tableOrigin(d)
-  const appetite = taste > 0 ? '试吃时，你选了没尝过的做法。' : taste < 0 ? '试吃时，你选了常吃的做法。' : ''
+  const appetite =
+    taste > 0 ? '有新菜试吃时，我想尝尝没吃过的。' : taste < 0 ? '有新菜试吃时，我还是喜欢熟悉的做法。' : ''
   const caption = question
-    ? '汤还热着，餐包剩下最后一角。那时的你，通常会怎么做？'
-    : '以前，我会' + choice + '。'
+    ? '汤还热着，餐包剩下最后一角。平常你会怎么吃？'
+    : choice
+      ? '餐包剩下一角，我会' + choice + '。'
+      : appetite
   return `<section class="bread-note">
     ${note(d.bread)}
     <div><b>晚饭时的小习惯${question ? '　·　可留空' : ''}</b>
@@ -58,8 +84,10 @@ export function breadNote(d, question = false) {
     ${
       question
         ? `<div class="chips" role="group" aria-label="晚饭最后一角">${options}</div>
-      <small>再点一次可以取消。只带走熟悉的吃法，日后各自决定。</small>`
-        : `<small>${appetite}到了岛上，遇上配餐包的汤，大家也许照旧，也许换种吃法。</small>`
+      <small>${choice ? '这是大家惯常的吃法。再点一次可以取消。' : '这份习惯会跟着每个自己上岛。'}</small>${tasting(d)}`
+        : choice && appetite
+          ? `<small>${appetite}</small>`
+          : ''
     }
     </div>
   </section>`

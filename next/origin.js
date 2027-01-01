@@ -235,14 +235,18 @@ export function nameIssue(d) {
 
 // Only a direction and intensity explicitly attributed to a memory may change the model.
 // Notes are private prose. They are never tokenized into personality shortcuts.
+export function pastMemories(a) {
+  return civilDate(a.date)
+    ? a.memories.filter((m) => m.title.trim() && civilDate(m.date) && m.date <= a.date)
+    : []
+}
+
 export function portrait(a) {
   const base = assess(a.answers)
   const traits = { ...base.traits }
   const shifts = {}
   // A confirmed memory's influence cannot change when the device changes zones.
-  const past = civilDate(a.date)
-    ? a.memories.filter((m) => m.title.trim() && civilDate(m.date) && m.date <= a.date)
-    : []
+  const past = pastMemories(a)
   for (const axis of AXES) {
     const k = axis.id
     const sum = past.filter((m) => m.axis === k).reduce((s, m) => s + m.shift, 0)

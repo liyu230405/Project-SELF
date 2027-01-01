@@ -74,18 +74,17 @@ function showTitle() {
       <nav>${tool('sound', '环境声', 'mute') + tool('screen', '切换全屏', 'expand') + tool('help', '玩法与隐私', 'info')}</nav>
     </header>
     <div class="landing">
-      <div class="volume"><i></i> P R O J E C T　 S E L F </div>
       <h1>回声群岛</h1>
-      <p>从同一天出发，<br>另一个我会把日子过成什么样？</p>
+      <p>我们有同一段过去，住在不同的岛。<br>另一个我会把日子过成什么样？</p>
       <div class="home-actions">${start}
-        ${draft || first || previous ? btn('new', '新建人生', 'plus', 'secondary') : btn('sample', '先玩示例', 'compass', 'secondary')}
+        ${draft || first || previous ? btn('new', '新建人生', 'plus', 'secondary') : btn('sample', '试玩示例', 'compass', 'secondary')}
       </div>
       <nav class="home-files">
         ${draft || first || previous ? link('sample', '体验示例', 'compass') : ''}
         ${saves.length || error ? link('library', saves.length ? '本机档案 · ' + saves.length : '本机档案', 'book') : ''}
         ${link('import', '导入存档', 'load')}
       </nav>
-      ${draft ? `<small class="draft-note">草稿 · ${e(draft.data.name || '未署名')}　${Object.keys(draft.data.answers).length} 道已答</small>` : first ? `<small class="draft-note">${e(first.name)}　·　从 ${e(first.date)} 出发</small>` : previous ? `<small class="draft-note">${e(previous.name)}　·　可在副本里继续，原档保留</small>` : ''}
+      ${draft ? `<small class="draft-note">草稿 · ${e(draft.data.name || '未署名')}　${e(draft.data.date)}</small>` : first ? `<small class="draft-note">${e(first.name)}　·　从 ${e(first.date)} 出发</small>` : previous ? `<small class="draft-note">${e(previous.name)}　·　可在副本里继续，原档保留</small>` : ''}
       ${error ? '<p class="warning">草稿暂时读不出来，原文已保留。请到本机档案检查。</p>' : !db ? '<p class="warning">本机存储暂不可用。游玩后请导出存档。</p>' : ''}
     </div>
     <footer class="edition">${ic('wave', 18)} <span>CHECKPOINT　/　预览版</span></footer>
@@ -141,7 +140,8 @@ function help() {
     '从同一天出发',
     `<p>你是岛上的 Myself。还有几位自己，带着相同的过去，在别处开始了新生活。你们能互相影响，各自决定要过怎样的日子。</p>
     <h3>捏人 · 出发前</h3>
-    <p>选定 Checkpoint，记录截至那天的习惯、看重的事和经历。可做 56 道原创情境题，对照 8 道盲测，亲手校准。无需填满，随时可以回来看草稿。</p>
+    <p>从过去选一天。想想那时爱干什么，给大家留一两件小习惯。平常把最后一角面包留到明早，碰到新吃法时，却也想试试。这样的细节会影响每个人在岛上的决定。</p>
+    <p>想捏得更细，可以在「看看我」里再选几个场景。食堂试吃也在里面，选过就算。另有 8 次猜想，只用来和你的选择对照。</p>
     <h3>候船室的明信片</h3>
     <p>开船前可以画几笔，也可以留白。上岛后在背包里翻开纸袋，给自己的原件添几笔，或在自己岛的码头夹一份摹本。别人也许会带走一张，甚至借用你画里的一种颜色。</p>
     <p>去别的岛时，看看码头的小画板。把摹本放到光下，找找你们共同的笔迹。画只在这份游戏内流转。用键盘时，聚焦画纸后按空格落笔，方向键作画，再按空格收笔。</p>
@@ -155,8 +155,7 @@ function help() {
     <h3>离线与隐私</h3>
     <p>不联网，不需要真实姓名。资料和导出的 JSON 都是明文。请不要向他人发送私人存档。换设备、清理浏览器或移动文件前请导出。建议只开一个窗口。</p>
     <p>日期旁出现「未保存」时，请先导出备份，在关闭窗口前重试保存。「记录将满」说的是这份人生还能记下多少行动。导出再导入也有同样的上限。记满后，仍能看别人的生活。</p>
-    <p>内测期间请连同存档保留当时的游戏文件。标有「可接续进度」的档案能从副本继续。更早的版本可能只支持从共同起点重新出发。原档留给原版本。</p>
-    <p>SELF 使用原创偏好题和本地角色规则。结果用于游戏，不是人格诊断，也不代表现实中的预测。</p>`,
+    <p>内测期间请连同存档保留当时的游戏文件。标有「可接续进度」的档案能从副本继续。更早的版本可能只支持从共同起点重新出发。原档留给原版本。</p>`,
     btn('close', '知道了', 'check', 'primary'),
   )
 }
@@ -454,7 +453,7 @@ async function command(a, v, node) {
       const a = sample()
       return confirmation(
         '体验虚构的「小满」',
-        '<p>小满喜欢画画、读书和航海。将以这份填写过的人格档案出发，同时有三位自己在别的岛生活。你的草稿不受影响。</p>',
+        '<p>这次你是小满，喜欢画画、读书和航海。还有三个小满从同一天出发，去了别的岛。上岛后，你可以找件事做，也可以先看他们的生活。示例会单独存档。</p>',
         '上岛看看',
         () => {
           const r = startRecord(a, Date.now(), 4201781)

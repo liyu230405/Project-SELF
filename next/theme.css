@@ -357,26 +357,12 @@ input[type='range'] {
   padding: 48px 0 6vh;
   animation: enter 0.65s ease-out;
 }
-.volume,
 .edition {
   color: var(--sea);
   letter-spacing: 0.04em;
   font:
     600 clamp(11px, 1vw, 14px) Georgia,
     serif;
-}
-.volume {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-left: 4px;
-  letter-spacing: 0.12em;
-}
-.volume i {
-  display: block;
-  width: 36px;
-  height: 2px;
-  background: var(--terra);
 }
 .landing h1 {
   font-size: clamp(4.2rem, 7.2vw, 8.4rem);
@@ -641,7 +627,6 @@ dialog #notice {
     font-size: clamp(2.6rem, 12vw, 5rem);
     margin: 0.18em 0 0.26em;
   }
-  .volume,
   .home-actions,
   .home-files {
     justify-content: center;
@@ -649,7 +634,6 @@ dialog #notice {
   .home-files {
     margin-top: 10px;
   }
-  .volume i,
   .edition {
     display: none;
   }
@@ -695,5 +679,26 @@ dialog #notice {
   *:after {
     animation: none !important;
     transition: none !important;
+  }
+}
+@media (max-width: 420px) {
+  .home-tools nav {
+    flex-wrap: nowrap;
+  }
+  .home-caption span {
+    letter-spacing: 0.13em;
+    white-space: nowrap;
+  }
+  .home-caption {
+    padding-right: 9px;
+    gap: 5px;
+  }
+  .home-tools {
+    gap: 5px;
+  }
+}
+@media (max-width: 335px) {
+  .home-caption span {
+    white-space: normal;
   }
 }

@@ -424,7 +424,7 @@ export function openIsland(app, record, w, api) {
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
-      ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.date + ' · ' + cp.type, 'book') : ''}
+      ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.name + ' · ' + cp.date, 'book') : ''}
       ${th ? `<div data-gather="${e(key)}" aria-live="polite">${materials}</div>` : ''}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
@@ -643,7 +643,7 @@ export function openIsland(app, record, w, api) {
       '我的手记',
       `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${me.away ? '散步中' : e(me.place)}</p>
       <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
-      ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute) + '　·　' + cp.type, 'user')}
+      ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute), 'user')}
       ${folds.indexLink()}
       ${album.entrance()}
       ${rests.diaryLink()}
@@ -673,7 +673,7 @@ export function openIsland(app, record, w, api) {
       `<small>${saveIssue ? '最新进度只在此窗口' : '本机独立存档'}　·　${e(cp.name)}　·　<span data-save-stamp>${stamp(w.min)}</span></small>
       ${saveIssue ? `<p role="alert" class="warning">还没保存。${e(saveIssue)}</p>` : ''}${usage}
       ${saveIssue ? backup : ''}
-      ${row('origin', '我的 Checkpoint', '捏人记录与校准结果', 'book')}
+      ${row('origin', '出发前的我', '习惯、选择和往事', 'book')}
       ${row('saveNow', saveIssue ? '重试保存' : '保存到本机', saveIssue ? '成功后继续自动存档' : '行动后自动存档', 'check')}
       ${saveIssue ? '' : backup}
       ${row('screen', '切换全屏', '', 'expand')}
@@ -931,8 +931,8 @@ export function openIsland(app, record, w, api) {
         return diary()
       case 'origin':
         return dialog(
-          '我的 Checkpoint',
-          `<p class="quiet">${e(cp.name)} · ${e(cp.date)}　${hm(cp.startMinute)}</p>` + review(record.draft),
+          '出发前的我',
+          review(record.draft),
           btn('close', '合上手记', '', 'secondary'),
           'archive',
         )

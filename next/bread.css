@@ -184,3 +184,13 @@
     margin: 0 0 7px;
   }
 }
+.tasting {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #dfd2b6;
+}
+.tasting .chip:not([aria-pressed='true']),
+.bread-note .chip:not([aria-pressed='true']) {
+  background: #fffdf4;
+  border-color: #cabc9b;
+}
