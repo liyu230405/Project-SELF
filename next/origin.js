@@ -199,18 +199,38 @@ export function checkDraft(a, final = false, latest = dateString()) {
     requireThat(m.title.trim(), '请给每段经历一个标题，或移去空白记录。')
     requireThat(civilDate(m.date) && m.date <= a.date, '经历日期不能晚于 Checkpoint。请回到「经历」核对。')
   }
-  const list = a.branches.slice(0, a.count)
-  const islands = [a.island, ...list.map((b) => b.island)].map((s) => s.trim())
+  const issue = nameIssue(a)
   requireThat(
-    !islands.includes('') && new Set(islands).size === islands.length,
-    '每座岛都需要一个不同的名字。',
-  )
-  const names = list.map((b) => b.name.trim())
-  requireThat(
-    !names.includes('') && new Set(names).size === names.length,
-    '给每位自己留一个不同的称呼，方便区别。',
+    !issue,
+    issue?.field === 'island' ? '每座岛都需要一个不同的名字。' : '给每位自己留一个不同的称呼，方便区别。',
   )
   return a
+}
+
+// The editor and the final seal check the same, trimmed active rows. A duplicate is never
+// permission to switch who chooses the opportunities on the islands.
+export function nameIssue(d) {
+  for (const field of ['island', 'name']) {
+    const slots = d.branches.slice(0, d.count).map((b, i) => ({
+      path: 'branches.' + i + '.' + field,
+      label: '第 ' + (i + 1) + ' 位自己的' + (field === 'island' ? '落脚处' : '称呼'),
+      value: b[field].trim(),
+    }))
+    if (field === 'island') slots.unshift({ path: 'island', label: '我的起点岛', value: d.island.trim() })
+    const missing = slots.find((s) => !s.value)
+    if (missing) return { field, paths: [missing.path], line: '请补上' + missing.label + '。' }
+    for (let i = 0; i < slots.length; i++) {
+      const a = slots[i],
+        b = slots.find((s, j) => i < j && s.value === a.value)
+      if (b)
+        return {
+          field,
+          paths: [a.path, b.path],
+          line: a.label + '和' + b.label + '都写了「' + a.value + '」。请区分这两处。',
+        }
+    }
+  }
+  return null
 }
 
 // Only a direction and intensity explicitly attributed to a memory may change the model.

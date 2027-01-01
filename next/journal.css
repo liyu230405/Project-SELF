@@ -554,40 +554,18 @@ details .bias {
 }
 .split-intro .chips {
   margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 38px));
+  gap: clamp(3px, 15vw - 45px, 8px);
 }
 .chip.count {
-  width: 38px;
+  width: 100%;
   height: 38px;
   padding: 0;
 }
 .split-intro .chip[aria-pressed='true'] {
   color: white;
   background: var(--sea);
-}
-.starts article {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(210px, 1.6fr);
-  align-items: center;
-  gap: 16px;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
-}
-.undiscovered {
-  display: flex;
-  align-items: center;
-  gap: 19px;
-  color: var(--sea);
-  margin: 1.5rem 0;
-}
-.undiscovered span {
-  font-size: 1.17rem;
-  font-family: var(--serif);
-  font-weight: 600;
-}
-.undiscovered small {
-  margin-top: 5px;
-  font-family: var(--font);
-  line-height: 1.8;
 }
 .launch-list {
   list-style: none;
@@ -771,13 +749,6 @@ details .bias {
   }
   .axis-data b {
     font-size: 0.85rem;
-  }
-  .starts article {
-    grid-template-columns: auto 1fr 1fr;
-    gap: 10px;
-  }
-  .starts article .field:nth-child(4) {
-    grid-column: 2/-1;
   }
   .memory .two {
     grid-template-columns: 1fr;

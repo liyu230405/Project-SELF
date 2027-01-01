@@ -40,6 +40,7 @@ const css = (
       'address-book',
       'letter-pair',
       'greeting',
+      'tickets',
       'agenda',
       'meet-art',
       'notebook',

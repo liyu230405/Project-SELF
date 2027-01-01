@@ -1,11 +1,13 @@
+import { flagNameIssue, clearNameIssue, myChanges } from './port-names.js'
+import { sailings, editTicket, updateNames } from './tickets.js'
 import { AXES, ITEMS, PROBES, ASSESSMENT_NOTE } from './identity.js'
 import { deriveHabits, HABITS, habitSummary } from './habits.js'
 import { inkArt, mountInk } from './ink.js'
 import { breadNote, usualBread } from './bread-note.js'
 import { markLine, markNote, tryMark } from './mark-note.js'
-import { INTERESTS, VALUES, OPPORTUNITIES } from './world.js'
+import { INTERESTS, VALUES } from './world.js'
 import { COATS, SKINS, HAIR, STYLES, portrait, hm, dateString, validDate, checkDraft } from './origin.js'
-import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify } from './ui.js'
+import { $, e, ic, avatar, btn, tool, link, brand, dialog, notify, closeDialog } from './ui.js'
 
 const chapters = ['出发前的我', '往日与选择', '性格手记', '情境盲测', '核对自己', '分岔', '候船']
 const groups = [...new Set(ITEMS.map((q) => q.group))]
@@ -287,38 +289,19 @@ export function review(d, edit = false) {
   ${d.memories.map((m) => `<details><summary>${e(m.date)}　${e(m.title)}</summary><p>${e(m.meaning || '只保留标题')}</p></details>`).join('')}`
   )
 }
-function branches(d) {
+function branches(d, unfold) {
   return (
     section(
-      '选择几种可能的生活',
-      '出发的机会可以不同。接受、拒绝，或者把日子过成同一个样子，决定权都归他们。',
+      '从同一天，分头靠岸',
+      d.custom
+        ? '点开一张船票，换一种际遇。两座岛都可以有旧烤炉，谁会用它，由他们自己决定。'
+        : '我们记得同一段过去，带着各自的行李登上不同的岛。到了那边，会先做什么呢？',
     ) +
     `<div class="split-intro">
-    <div><b>除 Myself 外，另有几位自己？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
+    <div><b>除了我，还有几位自己？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
     ${field('我的起点岛', 'island', d.island, 'maxlength="12"')}</div>
-    <div class="chips">${btn('auto', '让际遇自然发生', 'wave', 'chip', '', `aria-pressed="${!d.custom}"`) + btn('custom', '我想设定出发条件', 'pen', 'chip', '', `aria-pressed="${d.custom}"`)}</div>
-    <p class="note">${d.custom ? '可以给几位自己相同的机会，看看他们会怎样选择。' : '世界会在出发时分配不同的际遇。每个人各自生活，等你在岛上慢慢认识。'}</p>
-    <div class="starts">${
-      d.custom
-        ? d.branches
-            .slice(0, d.count)
-            .map(
-              (b, i) => `<article>
-      <span class="num">${num(i + 1)}</span>
-      ${field('岛上称呼', 'branches.' + i + '.name', b.name, 'maxlength="16"')}
-      ${field('落脚处', 'branches.' + i + '.island', b.island, 'maxlength="12"')}
-      <label class="field"><b>可选的机会</b>${selectable(
-        'branches.' + i + '.opportunity',
-        OPPORTUNITIES.map((o) => [o, o]),
-        b.opportunity,
-      )}</label>
-    </article>`,
-            )
-            .join('')
-        : `<div class="undiscovered">${ic('compass', 34)}
-        <span>留待相遇的 ${d.count} 位自己<small>同一天，同一段过去。每个人都会在不同的地方靠岸。开船去发现他们，也可以先悄悄看看他们的生活。</small></span>
-      </div>`
-    }</div>
+    <div class="chips">${btn('auto', '让世界安排', 'wave', 'chip', '', `aria-pressed="${!d.custom}"`) + btn('custom', '我来选际遇', 'pen', 'chip', '', `aria-pressed="${d.custom}"`)}</div>
+    ${sailings(d, field, unfold)}
     <p class="quiet">${ic('lock', 16)} 本机明文保存。到候船室，给出发日的自己留一张明信片。封存后每个人分别记住自己的经历。</p>`
   )
 }
@@ -336,6 +319,8 @@ function waitingRoom(d) {
 export function openJournal(app, d, api) {
   d.ink ??= []
   let drawing, markTrial
+  let lastWarning,
+    unfold = false
   let chapter = 0,
     normal = 0,
     probe = 0,
@@ -377,12 +362,13 @@ export function openJournal(app, d, api) {
       case 4:
         return review(d, true)
       case 5:
-        return branches(d)
+        return branches(d, unfold)
       case 6:
         return waitingRoom(d)
     }
   }
   function draw(stay = false) {
+    if (chapter === 5 && $('.trip-names', root)?.open) unfold = true
     drawing?.destroy()
     drawing = null
     const y = stay ? $('.chapter', root)?.scrollTop : 0
@@ -453,14 +439,18 @@ export function openJournal(app, d, api) {
   function checkDeparture() {
     try {
       checkDraft(d, true)
+      if (lastWarning && $('#notice').textContent === lastWarning) $('#notice').classList.remove('show')
+      lastWarning = null
     } catch (err) {
       if (!d.name.trim() || !validDate(d.date)) go(0)
       else if (d.memories.some((m) => !m.title.trim() || !validDate(m.date) || m.date > d.date)) go(1)
       else {
-        d.custom = true
+        unfold = true
         if (chapter === 5) draw(true)
         else go(5)
+        if (flagNameIssue(d, root)) return false
       }
+      lastWarning = err.message
       notify(err.message)
       return false
     }
@@ -476,7 +466,7 @@ export function openJournal(app, d, api) {
       <h3>${e(d.name)} · ${e(report.type)}</h3>
       <p>${e(d.date)} ${hm(d.startMinute)}<br>${report.answered} 道回答 · ${d.memories.length} 段经历<br>${d.count} 位自己与我同时出发</p>
     </div></div>
-    <p class="launch-place">我将在 ${e(d.island)} 靠岸。</p>
+    <p class="launch-place">我将在 ${e(d.island.trim())} 靠岸。</p>
     ${d.bread ? `<small>餐包剩下一角时，我以前会${usualBread(d)}。</small>` : ''}
     ${d.marking ? `<small>${markLine(d.marking)}</small>` : ''}
     <div class="launch-paper">
@@ -490,17 +480,28 @@ export function openJournal(app, d, api) {
         ? '<ul class="launch-list">' +
           d.branches
             .slice(0, d.count)
-            .map((b) => `<li><b>${e(b.name)}</b>　${e(b.island)}<small>${e(b.opportunity)}</small></li>`)
+            .map(
+              (b) =>
+                `<li><b>${e(b.name.trim())}</b>　${e(b.island.trim())}<small>${e(b.opportunity)}</small></li>`,
+            )
             .join('') +
           '</ul>'
-        : '<p>其他人的际遇交给这片海，去到岛上再发现。</p>'
+        : '<p>每座岛上的际遇由世界安排，靠岸后再去发现。</p>'
     }
+    ${myChanges(d)}
     ${unfilled ? `<p class="warning">还有 ${unfilled} 项偏好没有依据，将以中间值出发。希望更接近自己，可以返回继续作答。</p>` : ''}
     <p>此后每个人独自做决定。不能改写这份起点，也不能用你的新经历替他们更新过去。关闭游戏后，生活仍按真实时间推进。</p>`,
       '确认出发',
       () => api.depart(d),
     )
   }
+  root.addEventListener(
+    'toggle',
+    (event) => {
+      if (event.target.matches('.trip-names')) unfold = event.target.open
+    },
+    { signal: controller.signal, capture: true },
+  )
   function change(event) {
     const node = event.target
     if (!node.dataset.field || event.isComposing) return
@@ -523,6 +524,8 @@ export function openJournal(app, d, api) {
     if (!keys.length && k === 'name') $('[data-name]', root).textContent = node.value || '未署名'
     if (!keys.length && k === 'date') $('[data-day]', root).textContent = node.value || '出发日'
     flush()
+    if (chapter === 5 && node.hasAttribute('data-trip-fault')) clearNameIssue(root)
+    if (keys[0] === 'branches') updateNames(d, root)
     if (event.type === 'change' && (k === 'axis' || keys[0] === 'overrides')) draw(true)
   }
   for (const kind of ['input', 'change', 'compositionend'])
@@ -671,6 +674,14 @@ export function openJournal(app, d, api) {
       case 'restoreAxis':
         delete d.overrides[v]
         break
+      case 'tryTicket':
+        return editTicket(d, Number(v), () => {
+          closeDialog()
+          dirty = true
+          flush()
+          draw(true)
+          root.querySelector('[data-a="tryTicket"][data-v="' + v + '"]')?.focus({ preventScroll: true })
+        })
       case 'count':
         d.count = +v
         break
@@ -686,6 +697,8 @@ export function openJournal(app, d, api) {
     dirty = true
     flush()
     draw(true)
+    if (chapter === 5 && ['count', 'custom', 'auto'].includes(a))
+      root.querySelector('[data-a="' + a + '"][aria-pressed=true]')?.focus({ preventScroll: true })
   }
   flush()
   draw()
