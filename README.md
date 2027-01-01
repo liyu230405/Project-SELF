@@ -15,13 +15,17 @@
 | 检查模拟和存档 | `npm run test:next`。两版全测用 `npm test` |
 | 在全新浏览器中测试两版 | 两版分别构建后运行 `python3 tools/checkpoint-smoke.py`，需 Python Playwright 和 Chromium |
 
-第一次来可以点「开始捏人」，也可以点「试玩示例」当一回小满。自己捏人时，试试把一角餐包留到明早，再看看食堂出了新菜你会怎么选。前者是你的习惯，后者和「看看我」里 56 个可选情境中的一项共用答案。另有 8 个场景可以对照，不影响出发时的性格。两组都可以跳过。
+第一次来可以点「开始捏人」，也可以点「试玩示例」当一回小满。试试把杯子拖到面包店长桌，把书留在家里的窗边。也可以用鼠标或键盘选座。要是今天有点累，另一个我还会去面包店吗？在「生活」里就能试。只有按「记作累时的习惯」，大家才会带着这个例外上岛。
+
+「看看我」能回头改刚才的选择。忙完、读完书和食堂试吃在 56 个可选情境里各占一项，选过的会跳过。餐包留不留给明早是另一个习惯。另有 8 个场景可以对照，不影响出发时的性格。两组都可以跳过。
+
+靠岸后，跟着自己的爱好去做一件东西，或者先看看另一位自己。两件事可以穿插着做。比如有了相纸，喜欢摄影的我能做海雾明信片，爱好天文的我能做袖珍星图。旁观回来，材料和人都留在原处。
 
 登岛后点地面或按 WASD 走路，F 查看身旁事物，G 选目的地，M 看海图，P 旁观，Esc 返回。没有 WebGL 2 时可用平面地图。核心模拟使用本地规则和预写文本，无需联网或模型密钥。
 
 **开发中的存档请定期导出。** 新版存档、草稿、导出的 JSON 均以明文保存，包含私人经历和信件。更换浏览器、设备、文件路径或升级前先备份。Alpha 2 与 Checkpoint 互不导入。出现「可接续进度」时，可以在新副本继续生活，原档保留。其他开发快照建议保留当时的 HTML。详见[不同版本间如何继续生活](docs/studio/EDITIONS.md)。
 
-[创作决定](docs/studio/VISION.md) · [开发记录](docs/studio/LOG.md) · [体验评审](docs/studio/REVIEW.md) · [界面与文案 Skill](.agents/skills/self-ui-review/SKILL.md) · [开场复盘](docs/studio/ONBOARDING-REVIEW.md)
+[创作决定](docs/studio/VISION.md) · [开发记录](docs/studio/LOG.md) · [体验评审](docs/studio/REVIEW.md) · [界面与文案 Skill](.agents/skills/self-ui-review/SKILL.md) · [开场复盘](docs/studio/ONBOARDING-REVIEW.md) · [登岛引导](docs/studio/LANDFALL.md) · [性格试演](docs/studio/SEATS.md)
 
 ## 已发布的 Alpha 2
 

@@ -1,4 +1,3 @@
-import { calendar } from './origin.js'
 import { practice, materialAt } from './life.js'
 import { itemTrail } from './item-trail.js'
 import { isPot } from './sill.js'
@@ -8,7 +7,7 @@ import { $, e, avatar, ic } from './ui.js'
 import { elapsedText } from './returning.js'
 import { fitsActions } from './vault.js'
 
-const step = (action, value, text, note, art = '') => ({ action, value, text, note, art })
+const step = (action, value, text, art = '') => ({ action, value, text, art })
 
 // The island guide only sees my own pockets, the place within reach and
 // the number of a film the player already watched. Nothing from a film
@@ -42,22 +41,22 @@ export function localCraft(cp, place) {
 }
 
 function visit(me, atSite) {
-  if (me.known.length) return step('contacts', '', '翻开来往', '看看能写信给谁', ic('mail'))
-  if (me.island === me.home) return step('cross', '', '去别的岛', '到码头找地址', ic('boat'))
-  if (!atSite || me.place !== '码头') return step('go', '码头', '去码头', '找一张署名卡', ic('boat'))
-  return step('seek', '', '读署名卡', '记下通信地址', ic('mail'))
+  if (me.known.length) return step('contacts', '', '翻开来往', ic('mail'))
+  if (me.island === me.home) return step('cross', '', '乘船去别岛', ic('boat'))
+  if (!atSite || me.place !== '码头') return step('go', '码头', '去码头读卡', ic('boat'))
+  return step('seek', '', '读卡记下地址', ic('mail'))
 }
 
 function watch(watched, later, markers) {
   if (markers?.some((m, i) => m != null && !watched?.includes(i)))
-    return step('cinema', '', '接着旁观', '找人或翻书签', ic('film'))
+    return step('cinema', '', '接着旁观', ic('film'))
   const first = watched?.[0]
-  if (first == null) return step('peekNext', '', '看另一个我', '旁观他的选择', ic('film'))
-  if (watched.length > 1) return step('chooseWork', '', '接着旁观', '选一个人', ic('film'))
-  if (markers?.[first] != null) return step('chooseWork', '', '接着旁观', '打算或书签', ic('film'))
+  if (first == null) return step('peekNext', '', '看另一个我', ic('film'))
+  if (watched.length > 1) return step('chooseWork', '', '接着旁观', ic('film'))
+  if (markers?.[first] != null) return step('chooseWork', '', '看打算或书签', ic('film'))
   return later
-    ? step('firstWork', first, '最初的打算', '从出发那天看', ic('film'))
-    : step('peekFirst', first, '重看第一幕', '看看他怎么选', ic('film'))
+    ? step('firstWork', first, '最初的打算', ic('film'))
+    : step('peekFirst', first, '重看第一幕', ic('film'))
 }
 
 function hands(me, cp, record, at, offer, made, found) {
@@ -70,32 +69,32 @@ function hands(me, cp, record, at, offer, made, found) {
     last?.type === 'travel' &&
     last.island === me.island
   )
-    return step('seek', '', '读署名卡', '记下通信地址', ic('mail'))
+    return step('seek', '', '读卡记下地址', ic('mail'))
   if (found) {
     if (!fitsActions(record, at, { type: 'make', item: found.id }))
-      return step('gameMenu', '', '查看存档', '行动记不下了', ic('save'))
-    return step('make', found.id, '做' + practice(found.theme).small, '用掉这份材料', ic('pen'))
+      return step('gameMenu', '', '记录已满，查看存档', ic('save'))
+    return step('make', found.id, '用' + found.name + '做' + practice(found.theme).small, ic('pen'))
   }
   if (!made && me.sill && me.island === me.home && me.place === '住处' && offer)
-    return step('window', '', '看看窗台', '去看我的苗', ic('sprout'))
+    return step('window', '', '看看窗台', ic('sprout'))
   if (isPot(made) && !me.sill && me.island === me.home)
     return me.place === '住处' && offer
-      ? step('tryPot', made.id + ':1', '试摆在窗边', '选一扇窗', ic('sprout'))
-      : step('go', '住处', '带回住处', '摆到窗台才会长', ic('home'))
+      ? step('tryPot', made.id + ':1', '试摆在窗边', ic('sprout'))
+      : step('go', '住处', '带回家种在窗边', ic('home'))
   if (made) return visit(me, !!offer)
-  if (me.bag.length >= 32) return step('bag', '', '整理背包', '背包装满了', ic('bag'))
+  if (me.bag.length >= 32) return step('bag', '', '背包已满，去整理', ic('bag'))
   if (!fitsActions(record, at, { type: 'collect' }))
-    return step('gameMenu', '', '查看存档', '行动记不下了', ic('save'))
+    return step('gameMenu', '', '记录已满，查看存档', ic('save'))
   const goal = practice(cp.interests[0] || '航海')
   // A suggestion to visit a site never inspects a distant exhibit.
   // When I arrive the currently offered material takes precedence.
   if (offer && offer.theme && (me.place === goal.place || record.log.length)) {
-    if (offer.done) return step('places', '', '去别处走走', '今天在这儿取过了', ic('pin'))
+    if (offer.done) return step('places', '', '今天已取过，去别处', ic('pin'))
     const spec = practice(offer.theme)
     const sample = { kind: 'material', theme: offer.theme, name: spec.material, maker: null }
-    return step('collect', offer.key, '拾' + spec.material, '这里一天一次', pocketArt(sample))
+    return step('collect', offer.key, '拾' + spec.material + ' · 此处每日一次', pocketArt(sample))
   }
-  return step('go', goal.place, '去' + goal.place, '试做' + goal.small, ic('pin'))
+  return step('go', goal.place, '去' + goal.place + '做' + goal.small, ic('pin'))
 }
 
 export function landingPlan(me, cp, record, at, offer, { elapsed = 0, meal } = {}) {
@@ -126,8 +125,7 @@ export function landingPlan(me, cp, record, at, offer, { elapsed = 0, meal } = {
   const follow = made && hold.action === 'cross' && (!seen || elapsed >= 2)
   const actions = follow ? [looked, hold] : [hold, looked]
   let body
-  if (hold.action === 'seek') body = made ? '' : '码头留着一张署名卡。'
-  else if (found || made) body = ''
+  if (hold.action === 'seek' || found || made) body = ''
   else if (hold.action === 'collect')
     body =
       (!record.log.length && me.island === me.home && !away ? openingLine(cp, record.draft.count) : '') +
@@ -135,9 +133,8 @@ export function landingPlan(me, cp, record, at, offer, { elapsed = 0, meal } = {
       '能做' +
       practice(offer.theme).small +
       '。'
-  else if (seen) body = '在' + me.island + '，你想先做什么？'
   else if (!record.log.length && !away) body = openingLine(cp, record.draft.count)
-  else body = '想先做点什么？也可以去看看另一个我。'
+  else body = ''
   return { body: away + body, actions, made, found }
 }
 
@@ -154,8 +151,7 @@ function firstDinner(me, cp, offer, meal, record) {
       action: step(
         'breadTable',
         '',
-        morning ? '拆开看看' : '看看纸包',
-        expired ? '回家或去店里收拾' : morning ? '中午前可以吃' : '在随身提袋里',
+        expired ? '收拾硬面包' : morning ? '中午前拆开吃' : '看看纸包',
         ic('bread'),
       ),
     }
@@ -163,7 +159,7 @@ function firstDinner(me, cp, offer, meal, record) {
   if (meal.phase === 'finished' && record.log.at(-1)?.action.type === 'breadSupper')
     return {
       line: '这次，最后一角蘸着热汤吃完了。',
-      action: step('breadDiary', '', '翻开手记', '刚才的晚饭', ic('book')),
+      action: step('breadDiary', '', '回看刚才的晚饭', ic('book')),
     }
   const habit = cp.table?.known
   if (!habit || meal.phase !== 'evening') return
@@ -175,8 +171,8 @@ function firstDinner(me, cp, offer, meal, record) {
         ? '以前常把最后一角面包留给明早。今晚呢？'
         : '以前常把最后一角面包蘸着热汤吃完。今晚呢？',
     action: seat
-      ? step('breadTable', '', '坐下来吃', '热汤和小餐包', ic('bread'))
-      : step('go', '面包店', '去面包店', '坐下来吃晚饭', ic('bread')),
+      ? step('breadTable', '', '坐下来吃', ic('bread'))
+      : step('go', '面包店', '去面包店吃晚饭', ic('bread')),
   }
 }
 
@@ -187,20 +183,15 @@ function openingLine(cp, count) {
   return home + rest + (first ? '也爱' + (first === '绘画' ? '画画' : first) + '。' : '去了别的岛。')
 }
 
-function kept(cp, item) {
+function kept(item) {
   if (!item) return ''
-  const trace = itemTrail(item)
-  const place = trace.place
-  const verb = trace.kind === 'found' ? '拾到' : '做好'
-  const when = calendar(cp, trace.at)
-  const line = `第 ${when.day} 天 ${when.time} · ${trace.island}${place}${verb}`
   return `<button class="landing-kept" data-a="item" data-v="${item.id}" type="button">
-   ${pocketArt(item)}<span><b>${e(item.name)}</b>　背包里<small>${e(line)}</small></span>${ic('next', 15)}</button>`
+   ${pocketArt(item)}<span><b>${e(item.name)}</b> · 已入包</span>${ic('next', 15)}</button>`
 }
 
-function button({ action, value, text, note, art }, index) {
+function button({ action, value, text, art }, index) {
   return `<button type="button" data-a="${e(action)}" data-v="${e(value)}" data-route="${index}">
-    ${art}<span><b>${e(text)}</b><small>${e(note)}</small></span>
+    ${art}<span><b>${e(text)}</b></span>
   </button>`
 }
 
@@ -230,7 +221,7 @@ export function createLanding(me, cp, record, { example, offerAt, mealAt, passed
       if (checkOffer && prior && offer && prior.dataset.v !== offer.key) inspect = true
       if (inspect && plan.actions[0].action === 'collect') {
         plan.body = '这里的材料变了。'
-        plan.actions[0] = step('here', '', '看看材料', me.place, ic('eye'))
+        plan.actions[0] = step('here', '', '看看材料', ic('eye'))
       }
       const extras = []
       if (plan.made?.theme === '航海' && me.place === '码头' && offer)
@@ -240,8 +231,8 @@ export function createLanding(me, cp, record, { example, offerAt, mealAt, passed
       html = `<article data-landing ${plan.evening ? 'data-evening' : ''} class="landing-guide" tabindex="-1" aria-label="登岛提示">
           <header>${portrait}${who}${example ? '<small>示例</small>' : ''}
           <button type="button" data-a="foldArrival" title="收起登岛提示">自己逛</button></header>
-          <div role="status">${plan.body ? `<p>${e(plan.body)}</p>` : ''}${kept(cp, plan.found || plan.made)}</div>
-          <div class="landing-choices">${plan.actions.map(button).join('')}</div>
+          <div role="status">${plan.body ? `<p>${e(plan.body)}</p>` : ''}${kept(plan.found || plan.made)}</div>
+          <div class="landing-choices${plan.actions.some((x) => x.text.length > 7) ? ' long-choice' : ''}">${plan.actions.map(button).join('')}</div>
           ${extras.length ? '<div class="landing-extra">' + extras.join('') + '</div>' : ''}
         </article>`
     }

@@ -1,9 +1,12 @@
 import { test } from 'node:test'
+import { dailyQuestion } from '../next/habits.js'
 import assert from 'node:assert/strict'
 import { blank, freezeTree, portrait, sample, seal } from '../next/origin.js'
 import { ITEMS, PROBES } from '../next/identity.js'
 import { keepsake, pairedChoices, review } from '../next/self-portrait.js'
 import { breadNote } from '../next/bread-note.js'
+import { markNote } from '../next/mark-note.js'
+import { row } from '../next/ui.js'
 
 const draft = (fields = {}) =>
   freezeTree({
@@ -15,6 +18,23 @@ const draft = (fields = {}) =>
   })
 const jargon = /按当前画像|推测不会保留|有效证据量|展开每一项|需核对|XXXX|MBTI|盲测|[IE][SN][TF][PJ]/
 const probes = Object.fromEntries(PROBES.map((q) => [q.id, 0]))
+
+test('问题后面直接选，空白、作答和改答都不附操作说明', () => {
+  for (const bread of [undefined, 'warm', 'save']) {
+    for (const answers of [{}, { supper: 0 }, { supper: 1 }]) {
+      const form = breadNote(draft({ bread, answers }), true)
+      assert.equal(form.match(/<\/b>\s*<div class="chips"/g).length, 2)
+      assert.doesNotMatch(form, /<small|<p[ >]|可留空|再点一次|只带走|可取消/)
+    }
+  }
+  for (const choice of [undefined, 'paper', 'edge']) {
+    assert.doesNotMatch(markNote(choice, true), /<small|<p[ >]|可留空|可取消/)
+  }
+  const action = row('chapter', '更多选择', '已选 2 / 56', 'pen', 2)
+  assert.match(action, /<b>更多选择<\/b><span class="row-fact">已选 2 \/ 56<\/span>/)
+  assert.doesNotMatch(action, /<small|<p[ >]/)
+  assert.doesNotMatch(row('chapter', '更多选择'), /row-fact/)
+})
 
 test('空白、只留一角面包、只选一次试吃，三种起点都如实保留', () => {
   const a = draft(),
@@ -74,7 +94,7 @@ test('平时的倾向相同，忙完想独处、读完想聊天的我和反过�
     const pair = pairedChoices(d, portrait(d))[0]
     assert.deepEqual(pair.ids, ['unwind', 'reading'])
     for (const id of pair.ids) {
-      assert.ok(html(d).includes(ITEMS.find((q) => q.id === id).choices[d.answers[id]].label))
+      assert.ok(html(d).includes(dailyQuestion(ITEMS.find((q) => q.id === id)).choices[d.answers[id]].label))
       assert.ok(html(d).includes('data-from="pair-' + id + '"'))
     }
   }

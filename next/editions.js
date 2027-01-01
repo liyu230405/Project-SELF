@@ -17,6 +17,7 @@ export const FOLDS = 'isles-folds-19'
 export const BENCH = 'isles-bench-20'
 export const CROSSING = 'isles-crossing-21'
 export const NOD = 'isles-nod-22'
+export const SEATS = 'isles-seats-23'
 const editions = [
   ENCOUNTERS,
   SILL,
@@ -35,6 +36,7 @@ const editions = [
   BENCH,
   CROSSING,
   NOD,
+  SEATS,
 ]
 export const currentEdition = editions.at(-1)
 export const supportsEdition = (name) => editions.includes(name)

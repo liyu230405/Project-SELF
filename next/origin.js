@@ -1,5 +1,6 @@
-import { AXES, ITEMS, PROBES, assess, predict } from './identity.js'
-import { deriveHabits } from './habits.js'
+import { AXES, ITEMS, PROBES, assess, preferences, predict } from './identity.js'
+import { deriveHabits, seatQuestion } from './habits.js'
+import { currentEdition, hasRule, SEATS } from './editions.js'
 import { tableOrigin } from './bread-choice.js'
 import { validateInk } from './ink.js'
 import { DEMO_INK } from './sketches.js'
@@ -137,6 +138,7 @@ export function checkDraft(a, final = false, latest = dateString()) {
       'ink',
       'bread',
       'marking',
+      'tiredSeat',
       'count',
       'custom',
       'branches',
@@ -160,6 +162,10 @@ export function checkDraft(a, final = false, latest = dateString()) {
   requireThat(
     !Object.hasOwn(a, 'marking') || ['paper', 'edge'].includes(a.marking),
     '请核对留下记号的习惯，也可以留空。',
+  )
+  requireThat(
+    !Object.hasOwn(a, 'tiredSeat') || ['table', 'window', 'either'].includes(a.tiredSeat),
+    '请核对有点累时的座位，也可以留空。',
   )
   requireThat(
     isObj(a.overrides) &&
@@ -241,8 +247,12 @@ export function pastMemories(a) {
     : []
 }
 
-export function portrait(a) {
-  const base = assess(a.answers)
+export function portrait(a, edition = currentEdition) {
+  const separateSeats = hasRule(edition, SEATS)
+  const measure = separateSeats
+    ? (overrides) => preferences(a.answers, overrides, seatQuestion)
+    : (overrides) => assess(a.answers, overrides)
+  const base = measure()
   const traits = { ...base.traits }
   const shifts = {}
   // A confirmed memory's influence cannot change when the device changes zones.
@@ -254,9 +264,26 @@ export function portrait(a) {
     traits[k] = Math.max(0, Math.min(100, Math.round(traits[k] + shifts[k])))
   }
   Object.assign(traits, a.overrides)
-  const report = assess(a.answers, a.overrides)
+  const report = measure(a.overrides)
+  if (!separateSeats) report.type = historicalType(a, traits, report, base, shifts)
+  const probes = PROBES.map((q) => ({ id: q.id, response: a.probes[q.id], ...predict(traits, q) }))
+  const axes = report.axes.map((x) => {
+    const memoryOnly = !x.answered && !x.corrected && shifts[x.id]
+    const notes = memoryOnly ? ['还没有答题证据，当前只采用你为经历指定的影响。'] : x.notes
+    return { ...x, score: traits[x.id], notes }
+  })
+  const answered = separateSeats
+    ? ITEMS.filter(
+        (q) =>
+          Object.hasOwn(a.answers, q.id) && Number.isInteger(a.answers[q.id]) && q.choices[a.answers[q.id]],
+      ).length
+    : report.answered
+  return { ...report, separateSeats, answered, axes, traits, shifts, base, probes }
+}
+
+function historicalType(a, traits, report, base, shifts) {
   const letters = ['IE', 'SN', 'TF', 'PJ']
-  const type = AXES.slice(0, 4)
+  return AXES.slice(0, 4)
     .map(({ id }, i) => {
       const x = traits[id]
       if (!shifts[id] || a.overrides[id] != null) return report.type[i]
@@ -264,13 +291,6 @@ export function portrait(a) {
       return letters[i][Number(x > 50)]
     })
     .join('')
-  const probes = PROBES.map((q) => ({ id: q.id, response: a.probes[q.id], ...predict(traits, q) }))
-  const axes = report.axes.map((x) => {
-    const memoryOnly = !x.answered && !x.corrected && shifts[x.id]
-    const notes = memoryOnly ? ['还没有答题证据，当前只采用你为经历指定的影响。'] : x.notes
-    return { ...x, score: traits[x.id], notes }
-  })
-  return { ...report, axes, type, traits, shifts, base, probes }
 }
 
 export function shuffled(items, seed) {
@@ -288,9 +308,9 @@ export function freezeTree(obj) {
   return Object.freeze(obj)
 }
 
-export function seal(draft, seed, latest = dateString()) {
+export function seal(draft, seed, latest = dateString(), edition = currentEdition) {
   const a = checkDraft(structuredClone(draft), true, latest)
-  const report = portrait(a)
+  const report = portrait(a, edition)
   const { type, traits } = report
   const random = shuffled(OPPORTUNITIES, seed)
   const starts = a.branches.slice(0, a.count).map((b, i) => ({
@@ -310,7 +330,7 @@ export function seal(draft, seed, latest = dateString()) {
     habits: deriveHabits(a, report),
     ink: a.ink ?? [],
     traits,
-    type,
+    ...(type == null ? {} : { type }),
   }
   if (Object.hasOwn(a, 'bread') || Object.hasOwn(a.answers, 'supper')) checkpoint.table = tableOrigin(a)
   if (Object.hasOwn(a, 'marking')) checkpoint.marking = a.marking

@@ -56,14 +56,11 @@ export function sailings(d, field, unfold) {
       ${stamp(OPPORTUNITIES.indexOf(b.opportunity))}
       <span><small>${e(routeName(b))}</small>
       <b>${e(b.opportunity)}</b><em>${e(repeat(list, b.opportunity, i))}</em></span>${ic('pen', 17)}</button>`
-  const tickets = d.custom
-    ? `<div class="trip-tickets">${list.map(row).join('')}</div>`
-    : `<p class="sail-unknown">${ic('boat', 26)}<span>另外 ${d.count} 座岛各有不同的机会，等他们到了再看看。</span></p>`
+  const tickets = d.custom ? `<div class="trip-tickets">${list.map(row).join('')}</div>` : ''
   return (
     tickets +
     `<details class="trip-names" ${unfold ? 'open' : ''}>
     <summary>${namesTitle(list)}</summary>
-    <small>换了际遇，这里的名字也会保留。</small>
     ${list
       .map(
         (b, i) => `<div>

@@ -82,7 +82,7 @@ export function createSillRoom(w, { perform, stamp, atSite, tick }) {
         ? row('window', '看看窗台', '取下原来那一盆，就能换这一盆。', 'sprout')
         : row('tryPot', '试摆在窗边', '见到天光才会开始生长', 'sprout', item.id + ':1')
     return me.island === me.home
-      ? row('go', '带回住处', '摆在窗边，留一道身高', 'home', '住处')
+      ? row('go', '带回住处', '', 'home', '住处')
       : row('sail', '乘船回' + me.home, '把这盆苗带回住处', 'boat', w.islands.indexOf(me.home))
   }
 
@@ -91,9 +91,8 @@ export function createSillRoom(w, { perform, stamp, atSite, tick }) {
     if (!seed) return
     show(
       '种子露白了',
-      `<p>打开纸袋，看见一颗种子探出了白白的小尖。要给它找个小盆吗？</p>
-      <p class="quiet">有了育苗盆，就能带回住处试试两扇窗的光。</p>`,
-      link('here', '先收进背包', 'bag') + btn('make', '做一只育苗盆', 'sprout', 'primary', seed.id),
+      '<p>纸袋里，一颗种子探出了白白的小尖。</p>',
+      link('here', '收进背包', 'bag') + btn('make', '用种子做一只育苗盆', 'sprout', 'primary', seed.id),
     )
   }
 

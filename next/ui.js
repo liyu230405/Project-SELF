@@ -1,4 +1,5 @@
 const icons = {
+  swap: 'M3 7h17m-4-4 4 4-4 4M21 17H4m4 4-4-4 4-4',
   bread: 'M4 18v-7a4 4 0 0 1 0-7q8-3 16 0a4 4 0 0 1 0 7v7q0 2-2 2H6q-2 0-2-2ZM8 13l3-4m2 5 3-4',
   sprout: 'M12 22v-5Q12 6 21 4Q22 13 12 14M12 18Q2 17 3 8Q11 8 12 18M6 22h12',
   left: 'M20 12H4m7-7-7 7 7 7',
@@ -64,8 +65,10 @@ export const btn = (action, label, icon = '', cls = '', value = '', attr = '') =
 export const tool = (action, label, icon, value = '', cls = '') =>
   btn(action, '', icon, 'round ' + cls, value, `title="${e(label)}" aria-label="${e(label)}"`)
 export const link = (action, label, icon = '', value = '') => btn(action, label, icon, 'link', value)
-export const row = (action, label, info = '', icon = '', value = '', extra = '') =>
-  `<button type="button" data-a="${e(action)}" data-v="${e(value)}" class="list-row">${ic(icon, 23)}<span><b>${e(label)}</b>${info ? `<small>${e(info)}</small>` : ''}</span>${extra}${ic('next', 16)}</button>`
+// The right-hand column holds live values (time, quantity, place), never
+// instructions for the button. A plain action needs only its name.
+export const row = (action, label, fact = '', icon = '', value = '', extra = '') =>
+  `<button type="button" data-a="${e(action)}" data-v="${e(value)}" class="list-row">${ic(icon, 23)}<span class="row-content"><b>${e(label)}</b>${fact ? `<span class="row-fact">${e(fact)}</span>` : ''}</span>${extra}${ic('next', 16)}</button>`
 export const logo = `<svg class="emblem" aria-hidden="true" viewBox="0 0 56 56">
   <circle cx="28" cy="28" r="26" stroke="currentColor" fill="none" stroke-width="1.8"/>
   <circle cx="34" cy="19" r="7" fill="#d8693b"/><path fill="currentColor" d="M6 34 19 17l7 9-3 5 6-7 6 6 5-4 10 8Z"/>

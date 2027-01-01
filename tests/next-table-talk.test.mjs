@@ -232,6 +232,7 @@ test('真实三人日程，交谈中途存档。下一场既是新问题也是�
   const draft = {
     ...blank(epoch), name: '雨桥', date: '2024-06-01', startMinute: 480, count: 3,
     interests: ['阅读'], answers: { reading: 4, unwind: 4 },
+    overrides: { social: 85 },
   }
   const r = startRecord(draft, epoch, 65)
   const w = baseWorld(r)

@@ -1,8 +1,8 @@
 import { DAY, coPresent, dayOf, pick, record, roll } from './events.js'
-import { habitScore } from './habits.js'
+import { habitScore, seatQuestion, publicCompany } from './habits.js'
 import { openDay } from './visits.js'
 import { occupiedUntil, waitingOnMe } from './schedule.js'
-import { MEETING, since } from './editions.js'
+import { MEETING, SEATS, since } from './editions.js'
 
 const minutes = 10
 const talking = '在长桌聊十分钟'
@@ -75,7 +75,10 @@ export function seatAtTable(w, p, trip, duration) {
     delete p.tableQuestion
     return
   }
-  if (p.energy < 29 || roll(w, p.id, 740) >= 0.3 + habitScore(p, note.topic) * 0.0065) return
+  // The real visit can leave a question behind. Reading it aloud on a
+  // different day is a fresh decision, not another vote for the same seat.
+  const willingness = since(w, SEATS) && seatQuestion(note.topic) ? publicCompany(p, note.topic) : habitScore(p, note.topic)
+  if (p.energy < 29 || roll(w, p.id, 740) >= 0.3 + willingness * 0.0065) return
   delete p.tableQuestion
   const index = Math.floor(roll(w, p.id, 741) * topics[note.topic].length)
   const prompt = topics[note.topic][index]

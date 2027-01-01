@@ -4,7 +4,7 @@ import { planOuting } from './visits.js'
 import { workBeat } from './threads.js'
 import { rememberMethod } from './work-memory.js'
 import { rememberGiftUse } from './gifts.js'
-import { BREAK, NOTES, TALK, BREAD, BENCH, since } from './editions.js'
+import { BREAK, NOTES, TALK, BREAD, BENCH, SEATS, since } from './editions.js'
 import { mealCorner } from './bread.js'
 import { putOnShelf, forgetPiece } from './shelf-place.js'
 import { sorting, photos, exhibitPiece } from './shelf.js'
@@ -579,10 +579,13 @@ const distractions = {
 
 // Wanting company changes where the person goes. It cannot summon another
 // person or turn an empty seat into a refusal.
-function lookForCompany(w, p, id, detail) {
+function lookForCompany(w, p, id, detail, tired = false) {
   const e = record(w, p.id, 'activity', p.activity, detail)
   if (id === 'unwind' && since(w, BREAK)) e.breakPose = 'wish'
   p.routine.company = { id, at: e.at, source: e.id, island: p.location, place: p.place, activity: p.activity }
+  // By the time they actually meet, the person's energy may have changed.
+  // Bind a result to the reason for choosing this seat, never to today's mood.
+  if (tired) p.routine.company.tired = true
   p.tableQuestion = { topic: id, source: e.id, at: e.at }
 }
 
@@ -595,7 +598,7 @@ export function observeBreak(p, e) {
   if (e.id <= aim.source || e.at < aim.at || e.at - aim.at > 75) return null
   if (e.place !== aim.place || e.island !== aim.island || p.location !== aim.island) return null
   if (!e.participants?.some(id => id !== p.id && e.shot?.people?.includes(id))) return null
-  const lesson = learnHabit(p, aim.id, e, 1, 'helped')
+  const lesson = learnHabit(p, aim.tired ? 'tiredSeat' : aim.id, e, 1, 'helped')
   if (!lesson) return null
   if (p.tableQuestion?.source === aim.source) delete p.tableQuestion
   delete p.routine.company
@@ -611,10 +614,16 @@ const prefersHigh = (w, p, id, channel) => roll(w, p.id, channel) < 0.05 + habit
 
 function unwind(w, p) {
   p.routine.unwound = true
-  if (prefersHigh(w, p, 'unwind', 356)) {
+  // takeBreak has already sent anyone below 29 to sleep and restored one
+  // point for everyone else. Use the existing threshold for a tiring day.
+  const tired = p.energy <= 55 && !!p.habits?.tiredSeat && since(w, SEATS)
+  const habit = tired ? 'tiredSeat' : 'unwind'
+  if (prefersHigh(w, p, habit, 356)) {
     p.place = '面包店'
     p.activity = '坐到长桌边'
-    lookForCompany(w, p, 'unwind', '忙完手里的活，挑了靠门的座位，想遇到人聊上几句。')
+    lookForCompany(w, p, 'unwind', tired
+      ? '手里的活告一段落，有点累了。挑了个靠门的座位，想找人聊两句。'
+      : '忙完手里的活，挑了靠门的座位，想遇到人聊上几句。', tired)
     return
   }
   p.place = '住处'
@@ -624,14 +633,14 @@ function unwind(w, p) {
   const detail = distracted ? '关上门坐了一会儿，脑子里还绕着没解开的难题，越想越烦。'
     : recovered ? '收起工具，安静地坐了一会儿，肩背总算放松了。'
     : '把手里的活搁一搁，独自在窗边慢慢喝完一杯水。'
-  const e = record(w, p.id, 'rest', p.activity, detail)
+  const e = record(w, p.id, 'rest', p.activity, (tired ? '忙得有点累了。' : '') + detail)
   if (since(w, BREAK)) e.breakPose = distracted ? 'cost' : recovered ? 'helped' : 'water'
   if (distracted) p.mood = clamp(p.mood - 5)
   if (recovered) p.energy = clamp(p.energy + 5)
-  if (distracted || recovered) learnHabit(p, 'unwind', e, -1, distracted ? 'cost' : 'helped')
+  if (distracted || recovered) learnHabit(p, habit, e, -1, distracted ? 'cost' : 'helped')
 }
 
-function finishReading(w, p) {
+export function finishReading(w, p) {
   if (prefersHigh(w, p, 'reading', 357)) {
     p.place = '图书馆'
     p.activity = '找人聊聊这本书'

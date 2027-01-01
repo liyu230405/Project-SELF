@@ -140,28 +140,25 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     const book = group('留下书签的片段', priorPins)
     const familiar = group('有地址，还没看过', known)
     const showAll = next !== null ? link('filmFind', '展开全部 ' + count + ' 位的名字', 'users') : ''
-    const hint = `<small class="first-note">片段只有玩家能看。想写信，可以去对方岛上的码头读署名卡。</small>`
     const follow =
       all || current || !watched.length
         ? ''
         : watched.length > 1
-          ? row('chooseWork', '最初的打算', '从出发那天看起', 'book')
+          ? row('chooseWork', '最初的打算', '', 'book')
           : followRow(watched[0])
     const peer = besidePeer(current, session?.owner)
-    const nearby = current?.peerGift ? '刚才一起看作品的那一位' : '刚才同桌的那一位'
     const beside =
       peer !== null && !seen.has(peer) && !known.includes(peer)
-        ? row('peekBeside', '也看看' + name(peer), nearby + ' · 从第一幕看起', 'user')
+        ? row('peekBeside', '也看看' + name(peer), '第一幕', 'user')
         : ''
-    const front = `${visiting && !current ? '<p>我们带着同一张明信片靠岸。另一个我先想做什么？</p>' : ''}
-      ${beside}${follow}
+    const front = `${beside}${follow}
       ${first}
       ${group('看过的生活', watched.slice().reverse())}
-      ${book}${familiar}${hint}
+      ${book}${familiar}
     `
     dialog(
       all ? '按名字找' : '另一个我',
-      all ? hint + `<div class="film-list">${w.people.map((p) => visible(p.id)).join('')}</div>` : front,
+      all ? `<div class="film-list">${w.people.map((p) => visible(p.id)).join('')}</div>` : front,
       (current ? link('resumeFilm', '回到片段', 'left') : '') +
         (all ? link('filmList', '收起名单', 'left') : showAll),
       'film-library film-shelf',
@@ -174,11 +171,11 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ? row(
           'firstWork',
           name(owner) + '的《' + plan.title + '》',
-          plan.steps.length === 1 ? '出发时的打算' : '从出发那天看起',
+          plan.steps.length === 1 ? '最初的打算' : '共 ' + plan.steps.length + ' 幕',
           'book',
           owner,
         )
-      : row('filmIndex', name(owner), '翻看留下的片段', 'film', owner)
+      : row('filmIndex', name(owner), '', 'film', owner)
   }
 
   function followOrBookmark(owner) {
@@ -269,8 +266,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
               )
               .join('')
           : ''
-      }
-      <p class="quiet">近期可按日翻看，更久以前只保留选段。片段只记录发生过的动作。</p>`,
+      }`,
       link('filmList', '换个人', 'left') + btn('showFilm', '最近一刻', 'play', 'primary', id),
       'film-library',
     )
@@ -323,8 +319,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       '《' + entry.title + '》',
       `<div class="film-origin">${portrait(page.owner)}<span><b>${e(name(page.owner))}的${e(entry.theme)}</b>
         <small>从 ${stamp(entry.startedAt)} 开始 · 已留下 ${entry.steps.length} 段</small></span></div>
-        ${entry.steps.map((step, i) => row('filmWorkStep', step.verb, stamp(step.at) + '　' + step.place, 'play', i)).join('')}
-        ${entry.initial && entry.steps.length === 1 ? '<p class="quiet">这件事只拍到了出发时的打算。</p>' : ''}`,
+        ${entry.steps.map((step, i) => row('filmWorkStep', step.verb, stamp(step.at) + '　' + step.place, 'play', i)).join('')}`,
       link('filmIndex', '选片', 'left', page.owner) +
         (entry.steps.length > 1
           ? btn('filmWorkStep', '最近一幕', '', 'secondary', entry.steps.length - 1)
@@ -369,15 +364,15 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
     const longName = !mine && name(owner).length > 5
     holder.innerHTML = `<header class="cinema-head${longName ? ' long-name' : ''}">
       ${mine ? btn(back, '翻手记', 'left', 'secondary') : btn('filmList', '换个人', 'left', 'secondary')}
-      <div tabindex="-1" role="heading" aria-level="2" aria-describedby="film-detail">${mine ? '<span>我的手记</span><small>回看那天的我</small>' : `<span>旁观　/　${e(name(owner))}</span><small>岛上的我看不到这段回放</small>`}</div>
+      <div tabindex="-1" role="heading" aria-level="2" aria-describedby="film-detail">${mine ? '<span>回看那天的我</span>' : `<span>旁观　/　${e(name(owner))}</span>`}</div>
       ${btn('returnHere', mine ? '回到此刻' : '回到我身边', 'close', 'secondary')}</header>
       <article class="subtitle${shot.meetingPose || shot.peerGift ? ' meeting-subtitle' : shot.breakPose ? ' rest-subtitle' : shot.bread ? ' bread-subtitle' : ''}">
         <div class="film-strip">
         ${mine ? ic('book', 18) : btn('filmIndex', '选片', 'book', 'link', owner)}
-        <small>${e(title || stamp(shot.at))}</small>
+        <small>${title ? e(title) + '　·　' : ''}${stamp(shot.at)}　·　${e(shot.island)}，${e(shot.place)}</small>
         ${mine ? ic('sun', 18) : btn('filmMark', at(owner) === shot.id ? '已标记' : '放书签', at(owner) === shot.id ? 'marked' : 'bookmark', 'link')}
         </div>
-        <h2>${e(shot.verb)}</h2><small>${title ? stamp(shot.at) + '　·　' : ''}${e(shot.island)}，${e(shot.place)}</small>
+        <h2>${e(shot.verb)}</h2>
         ${shot.sill ? btn('filmWindow', '凑近看', 'eye', 'sill-zoom') : ''}
         ${shot.fairPage ? btn('fairZoom', '看这一页', 'eye', 'sill-zoom') : ''}
         ${shot.bench ? btn('benchZoom', '看细节', 'eye', 'sill-zoom') : ''}
@@ -570,12 +565,7 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
             const [from, to] = s.shot.people
             return row('offerFilm', who(from) + '递给' + who(to), stamp(s.at) + ' · ' + s.place, 'play', s.id)
           })
-        dialog(
-          '递到手边的作品',
-          '<p>一件亲手做的东西，对方会收下吗？</p>' + rows.join(''),
-          link('filmIndex', '选片', 'left', page.owner),
-          'film-library',
-        )
+        dialog('递到手边的作品', rows.join(''), link('filmIndex', '选片', 'left', page.owner), 'film-library')
         break
       }
       case 'offerFilm': {

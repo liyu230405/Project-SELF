@@ -223,7 +223,7 @@ test('旧片段只能来自本人亲历。更换地点、作品和时间，书�
 test('上一版曾经自动收到的回礼仍在，接续不会强迫重新答复', async () => {
   let found
   for (let seed = 0; seed <= 48 && !found; seed++) {
-    const { checkpoint, starts } = seal(draft, seed)
+    const { checkpoint, starts } = seal(draft, seed, undefined, DISTANCE)
     const prior = createWorld(checkpoint, starts, seed, DISTANCE)
     const r = { ...startRecord(draft, epoch, seed), rules: DISTANCE }
     const run = (type, options = {}) => {

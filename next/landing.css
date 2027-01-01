@@ -76,12 +76,13 @@
 .landing-choices b {
   font-size: 0.9rem;
 }
-.landing-choices small {
-  display: block;
-  color: #3c615c;
-  margin-top: 2px;
-  font-size: 0.77rem;
-  line-height: 1.5;
+.landing-choices.long-choice {
+  grid-template-columns: minmax(0, 1fr);
+}
+.landing-choices button {
+  min-height: 44px;
+  justify-content: flex-start;
+  padding-inline: 12px;
 }
 .landing-choices .pocket-art {
   height: 33px;
@@ -127,11 +128,6 @@
 }
 .landing-kept b {
   color: var(--deep);
-}
-.landing-kept small {
-  display: block;
-  font-size: 0.78rem;
-  margin-top: 3px;
 }
 .landing-kept .icon {
   margin-left: auto;

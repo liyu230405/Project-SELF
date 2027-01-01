@@ -4,8 +4,6 @@ const places = [
   ['paper', '在纸边记下'],
   ['edge', '在实物边缘画线'],
 ]
-const effect =
-  '往后若做木工、整理索引卡，各自头一回有机会做记号时，会稍稍偏向这个习惯。每个人都可以换个办法，或不留记号。'
 
 // The strip of paper stays on the table. Each length of pencil line belongs
 // to its slat, so lifting it breaks the line without changing the drawing.
@@ -116,22 +114,19 @@ export function markNote(choice, edit = false) {
   const line = markLine(choice, edit)
   if (!line && !edit) return ''
   const art = `<span class="mark-sample" data-place="${line ? choice : ''}">${sample}</span>`
-  if (!edit)
-    return `<section class="mark-note">${art}<div><b>${line}</b><small>${effect}</small></div></section>`
+  if (!edit) return `<section class="mark-note">${art}<span>${line}</span></section>`
   return `<button type="button" class="mark-note" data-a="markTry" aria-haspopup="dialog">${art}
-    <span><b>拆开的一排木片</b><small>${line || '怎么记顺序？可留空。'}</small></span>
+    <b>${line || '木片拆开后，怎么记住顺序？'}</b>
     <span>${line ? '改一改' : '试一试'}${ic('next', 15)}</span></button>`
 }
 
 function hint(choice, held) {
   if (held) {
-    if (choice === 'edge') return `第 ${held} 片带走了一截红线。再点放回。`
-    if (choice === 'paper') return `拿起第 ${held} 片，纸上还有图。再点放回。`
-    return `拿起了第 ${held} 片。再点放回。`
+    if (choice === 'edge') return `第 ${held} 片带走了一截红线。`
+    if (choice === 'paper') return `拿起第 ${held} 片，纸上还有图。`
+    return `拿起了第 ${held} 片。`
   }
-  if (choice === 'paper') return '纸边记着四片的顺序。拿起一片试试。'
-  if (choice === 'edge') return '四片连成一道线。拿起一片试试。'
-  return '点一片拿起，再点放回。'
+  return ''
 }
 
 // Nothing leaves the trial until the player explicitly keeps or clears a habit.
@@ -148,14 +143,12 @@ export function tryMark(initial, save) {
     )
     .join('')
   dialog(
-    '做记号的小习惯',
-    `<p id="mark-question">假如拆开这排木片，下回想照原样装好。出发那天的你会怎么记？</p>
-    <div class="mark-places" role="group" aria-labelledby="mark-question">${options}</div>
+    '木片拆开后，怎么记住顺序？',
+    `<div class="mark-places" role="group" aria-label="记号的位置">${options}</div>
     <div class="mark-table">${picture('')}
       <div class="mark-pieces" role="group" aria-label="拿起一片木片，再点放回">${pieces}</div>
     </div>
-    <small class="mark-hint" role="status" aria-atomic="true"></small>
-    <small>${effect}留空照常生活。</small>`,
+    <div class="mark-hint" role="status" aria-atomic="true"></div>`,
     btn('markClear', initial ? '清除这项' : '这项留空', '', 'secondary') +
       btn('markApply', '记下习惯', 'check', 'primary'),
     'mark-room',

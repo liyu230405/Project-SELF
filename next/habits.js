@@ -1,4 +1,4 @@
-import { assess, ITEMS } from './identity.js'
+import { preferences, ITEMS } from './identity.js'
 
 // The id is an existing question, never a keyword in an interview or a letter.
 // Keep the low/high labels in semantic order, even for reverse-keyed questions.
@@ -22,6 +22,32 @@ export const HABITS = Object.freeze([
 ])
 
 const contexts = new Map(HABITS.map(h => [h.id, h]))
+// A conditional exception is never an extra answer to the social questions.
+// An absent exception shares the usual after-work decision and its history.
+const tired = Object.freeze({
+  id: 'tiredSeat', name: '忙完有点累时', low: '回窗边坐坐', high: '到长桌边找人聊聊',
+})
+contexts.set(tired.id, tired)
+export const seatQuestion = id => id === 'unwind' || id === 'reading'
+// The scene and its five-way edit must name the same action. An old
+// departure still quotes the original answer about a gathering of friends.
+export function dailyQuestion(q) {
+  if (!seatQuestion(q.id)) return q
+  const reading = q.id === 'reading'
+  const low = reading ? '独自重读几页' : '回家坐在窗边'
+  const high = reading ? '去图书馆找人聊聊这本书' : '去面包店找人聊聊'
+  const choices = q.choices.map(({ value }) => ({
+    value, label: value === 0 ? '两边都行' :
+      (Math.abs(value) < 1 ? '略偏向' : '') + (value > 0 ? high : low),
+  }))
+  const prompt = reading
+    ? '刚读完一本舍不得放下的书。接下来，你更想做什么？'
+    : '手里的活告一段落。平常，你更想去哪儿歇会儿？'
+  return { ...q, prompt, choices }
+}
+export function commonAnswers(answers) {
+  return Object.fromEntries(Object.entries(answers ?? {}).filter(([id]) => !seatQuestion(id)))
+}
 const bounded = n => Math.max(0, Math.min(100, n))
 const valid = n => Number.isFinite(n) && n >= 0 && n <= 100
 const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined
@@ -29,13 +55,14 @@ const round = n => 50 + Math.sign(n - 50) * Math.round(Math.abs(n - 50))
 
 // Use portrait(draft) as the second argument so only its already-validated
 // memory shifts are applied. Never inspect private prose or held-out answers.
-export function deriveHabits(draft, report = assess(draft.answers, draft.overrides)) {
+export function deriveHabits(draft, report = preferences(draft.answers, draft.overrides)) {
   const answers = Object.create(null)
   for (const q of ITEMS) {
     const index = own(draft.answers, q.id)
     if (Number.isInteger(index) && index >= 0 && index < q.choices.length) answers[q.id] = index
   }
   const habits = {}
+  const common = report.separateSeats ? commonAnswers(answers) : answers
   for (const { id, axis } of HABITS) {
     const q = questions.get(id)
     const value = q.choices[answers[id]]?.value ?? null
@@ -45,14 +72,21 @@ export function deriveHabits(draft, report = assess(draft.answers, draft.overrid
     const memory = !corrected && Number.isFinite(shift) ? Math.max(-25, Math.min(25, shift)) : 0
     // Count the focal answer once. Re-estimate its background without that
     // question, even when the player chose the middle option.
-    const otherAnswers = { ...answers }
+    const otherAnswers = { ...common }
     delete otherAnswers[id]
-    const background = assess(otherAnswers).axes.find(a => a.id === axis)
+    const background = preferences(otherAnswers).axes.find(a => a.id === axis)
     const prior = corrected ? override : bounded(background.score + memory)
     // Three parts concrete choice to one part general tendency. An unanswered
     // question gets no vote. An explicit midpoint softens a strong prior.
     const base = value === null ? prior : round((3 * (50 + 50 * value) + prior) / 4)
     habits[id] = { base, value, prior, corrected, memory, related: background.answered }
+    if (report.separateSeats && seatQuestion(id)) habits[id].seat = true
+  }
+  if (report.separateSeats && Object.hasOwn(draft, 'tiredSeat')) {
+    const value = draft.tiredSeat === 'window' ? -1 : draft.tiredSeat === 'table' ? 1 : 0
+    // Same weight as the ordinary concrete choice, without borrowing from
+    // any unrelated situation or amplifying a broad trait a second time.
+    habits.tiredSeat = { value, base: round(50 + 37.5 * value) }
   }
   return habits
 }
@@ -86,6 +120,13 @@ export function habitScore(p, id) {
   return h ? adjusted(initial(p, h), recent(p, id)) : 50
 }
 
+// A book left on my windowsill does not decide if I go to an open day.
+// An actual encounter with a reader may change what I try the next time.
+export function publicCompany(p, topic) {
+  const usual = valid(p?.traits?.social) ? p.traits.social : 50
+  return seatQuestion(topic) ? adjusted(usual, recent(p, topic)) : usual
+}
+
 function firsthand(p, event, outcome) {
   if (!Number.isInteger(p?.id) || p.id < 0 || !Number.isSafeInteger(event?.id) || event.id <= 0) return false
   if (!Number.isSafeInteger(event.at) || event.at < 0 || !Number.isInteger(event.actor)) return false
@@ -106,6 +147,7 @@ function firsthand(p, event, outcome) {
 // encounter, silence or a mere attempt has no known result and changes nothing.
 export function learnHabit(p, id, event, direction, outcome) {
   const h = contexts.get(id)
+  if (id === tired.id && !p?.habits?.tiredSeat) return null
   if (!h || (direction !== 1 && direction !== -1) || !outcomes.has(outcome)) return null
   if (!firsthand(p, event, outcome)) return null
   const history = recent(p, id)
@@ -137,8 +179,11 @@ export function habitSummary(p, id) {
   const notes = []
   const origin = answered ? '具体回答' : corrected ? '手动校准' : saved?.memory ? '经历影响' :
     saved?.related ? '同类回答' : !saved && base !== 50 ? '整体偏好' : '暂无依据'
-  if (answered) {
-    const q = questions.get(id)
+  if (answered && id === tired.id) {
+    notes.push('忙完有点累时，' + (saved.value === 0 ? '我在哪儿歇都行' : '我常' + (saved.value < 0 ? h.low : h.high)) + '。')
+  } else if (answered) {
+    const original = questions.get(id)
+    const q = saved.seat ? dailyQuestion(original) : original
     const label = q.choices.find(c => c.value === saved.value)?.label
     notes.push('出发前在「' + q.context + '」选了「' + label + '」。')
     if ((p?.traits?.[h.axis] - 50) * (base - 50) < 0) notes.push('这一次的选择和整体倾向不同。')

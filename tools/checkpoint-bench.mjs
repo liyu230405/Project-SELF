@@ -4,10 +4,12 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { epoch, trip, when } from './checkpoint-folds.mjs'
-import { blank, sample } from '../next/origin.js'
+import { blank, sample, seal } from '../next/origin.js'
+import { NOD } from '../next/editions.js'
+import { bindBook } from '../next/book-owner.js'
 import { startRecord, markFrame, parseRecord, continueRecord } from '../next/vault.js'
 import { DAY, sceneAt, visibleEvents } from '../next/events.js'
-import { advance } from '../next/world.js'
+import { advance, createWorld } from '../next/world.js'
 import { programme } from '../next/cinema.js'
 import { benchFrame } from '../next/shelf-frame.js'
 import { matches } from '../next/shelf-place.js'
@@ -65,6 +67,31 @@ export function draft(profile, count = 8, marking) {
 }
 export const sail = (profile = 'white', seed = 211, marking = 'edge', count = 8) =>
   trip(startRecord(draft(profile, count, marking), epoch, seed))
+
+// The original 206 voyage used the two seat answers in the social
+// portrait. They affected plans from departure and which later works
+// displaced the old cards. Keep that whole history until the first reload.
+export function originalCards(marking = 'edge') {
+  const r = startRecord(draft('demo', 8, marking), epoch, 206)
+  const { checkpoint, starts } = seal(r.draft, r.seed, '2026-12-30', NOD)
+  const w = createWorld(checkpoint, starts, r.seed, NOD)
+  bindBook(w, r)
+  const s = trip(r, w)
+  const save = () => JSON.stringify({ ...JSON.parse(s.save()), rules: NOD })
+  async function reload() {
+    const { record, world } = await continueRecord(save(), when(w.min))
+    assert.deepEqual(record.chapters, [{ rules: NOD, min: w.min, count: r.log.length }])
+    const { replayEdition, ...original } = w
+    assert.equal(replayEdition, NOD)
+    assert.deepEqual(world, original)
+    const resumed = trip(record, world)
+    assert.deepEqual(resumed.pages(), s.pages())
+    assert.deepEqual(resumed.pool(), s.pool())
+    return resumed.reload()
+  }
+  return { ...s, save, reload }
+}
+
 export function audit(w) {
   // One item, one place. Only a person who still owns an original
   // can keep a second-hand reminder in their private workbook.
@@ -218,7 +245,7 @@ export function survey() {
 // Real endings on both sides. The picture in the diary always comes
 // from the earlier trip, even when a different work occupies the stand.
 export async function photographs(marking = 'edge', cards = false) {
-  const s = cards ? sail('demo', 206, marking) : sail('white', 211, marking)
+  const s = cards ? originalCards(marking) : sail('white', 211, marking)
   const owner = cards ? 6 : 1
   const { w, r } = s,
     p = w.people[owner]

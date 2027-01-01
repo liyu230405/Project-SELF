@@ -37,8 +37,9 @@ function summarize(votes, direction) {
   return { weight, examples }
 }
 
-function assessAxis(axis, answers, overrides, conflicts) {
-  const items = questions.get(axis.id)
+function assessAxis(axis, answers, overrides, conflicts, omit) {
+  const all = questions.get(axis.id)
+  const items = omit ? all.filter(item=>!omit(item.id)) : all
   const votes = readVotes(answers, items)
   const low = summarize(votes, -1)
   const high = summarize(votes, 1)
@@ -88,16 +89,22 @@ function letter(axis) {
   return letters[axis.id][axis.score < 50 ? 0 : 1]
 }
 
-export function assess(answers = {}, overrides = {}) {
+export function preferences(answers = {}, overrides = {}, omit) {
   const conflicts = []
-  const axes = AXES.map(axis => assessAxis(axis, answers, overrides, conflicts))
+  const axes = AXES.map(axis => assessAxis(axis, answers, overrides, conflicts, omit))
   const traits = Object.fromEntries(axes.map(({ id, score }) => [id, score]))
   return {
     traits, axes,
-    type: axes.filter(axis => Object.hasOwn(letters, axis.id)).map(letter).join(''),
     answered: axes.reduce((sum, axis) => sum + axis.answered, 0),
     total: ITEMS.length, conflicts,
   }
+}
+
+// Only a historical departure needs the four-letter field. Keeping this
+// adapter separate lets a current voyage live without a type assignment.
+export function assess(answers = {}, overrides = {}) {
+  const report = preferences(answers, overrides)
+  return { ...report, type: report.axes.filter(axis => Object.hasOwn(letters, axis.id)).map(letter).join('') }
 }
 
 // 每个留出场景交叉考察两个维度。正号支持第一项，负号支持第二项。

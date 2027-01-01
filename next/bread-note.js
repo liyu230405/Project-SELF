@@ -1,5 +1,5 @@
 import { ITEMS } from './identity.js'
-import { btn, e } from './ui.js'
+import { btn } from './ui.js'
 import { tableOrigin } from './bread-choice.js'
 
 const habit = { warm: '蘸着汤，趁热吃完', save: '用纸包好，留给明早' }
@@ -48,9 +48,8 @@ function tasting(d) {
     )
     .join('')
   return `<div class="tasting">
-    <p>${e(supper.prompt)}你想尝哪一种？</p>
+    <b>食堂试吃，尝哪道菜？</b>
     <div class="chips" role="group" aria-label="食堂试吃">${options}</div>
-    <small role="status">${answer != null ? '试吃这一题已记在「更多选择」里。' : '这道试吃也在「更多选择」里，挑一次就好。'}</small>
   </div>`
 }
 
@@ -72,23 +71,14 @@ export function breadNote(d, question = false) {
     .join('')
   const appetite =
     taste > 0 ? '有新菜试吃时，我想尝尝没吃过的。' : taste < 0 ? '有新菜试吃时，我还是喜欢熟悉的做法。' : ''
-  const caption = question
-    ? '汤还热着，餐包剩下最后一角。平常你会怎么吃？'
-    : choice
-      ? '餐包剩下一角，我会' + choice + '。'
-      : appetite
+  const chosen = choice ? `<p>餐包剩下一角，我会${choice}。</p>` : ''
   return `<section class="bread-note">
     ${note(d.bread)}
-    <div><b>晚饭时的小习惯${question ? '　·　可留空' : ''}</b>
-    <p>${caption}</p>
-    ${
+    <div>${
       question
-        ? `<div class="chips" role="group" aria-label="晚饭最后一角">${options}</div>
-      <small>${choice ? '这是大家惯常的吃法。再点一次可以取消。' : '这份习惯会跟着每个自己上岛。'}</small>${tasting(d)}`
-        : choice && appetite
-          ? `<small>${appetite}</small>`
-          : ''
-    }
-    </div>
+        ? `<b>晚饭的餐包还剩一角，怎么吃？</b>
+          <div class="chips" role="group" aria-label="晚饭最后一角">${options}</div>${tasting(d)}`
+        : chosen + (appetite ? `<p>${appetite}</p>` : '')
+    }</div>
   </section>`
 }

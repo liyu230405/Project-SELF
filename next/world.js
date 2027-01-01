@@ -18,7 +18,7 @@ import { tendSill } from './sill-life.js'
 import { visitShelf, clearDesk } from './shelf.js'
 import { publicPiece, visibleLine } from './shelf-item.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, CROSSING, NOD, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, CROSSING, NOD, SEATS, hasRule, currentEdition, since, useEdition } from './editions.js'
 import { nextTurn, sortChest } from './chest.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
@@ -46,11 +46,12 @@ export { sceneAt, visibleEvents, who } from './events.js'
 const axes = ['social', 'abstraction', 'empathy', 'order', 'risk', 'persistence', 'autonomy', 'novelty']
 const cleanText = value => typeof value === 'string' ? value.trim().slice(0, 500) : ''
 const known = (w, p) => w.me.known.includes(p.id)
-function newSelf(cp, start, id) {
+function newSelf(cp, start, id, edition) {
   return {
     id, name: start.name, island: start.island, location: start.island,
     opportunity: start.opportunity ?? OPPORTUNITIES[id], place: '码头',
-    traits: { ...cp.traits }, type: cp.type ?? 'XXXX', interests: [...cp.interests], values: [...cp.values],
+    traits: { ...cp.traits }, ...(hasRule(edition, SEATS) ? {} : { type: cp.type ?? 'XXXX' }),
+    interests: [...cp.interests], values: [...cp.values],
     habits: structuredClone(cp.habits ?? {}), lessons: [],
     activity: '', goal: '', energy: 80, mood: 62, sleeping: false, nextAt: 0, lastDecision: 0,
     skills: Object.fromEntries(INTERESTS.map(t => [t, 0])), serial: 0, completed: 0,
@@ -67,6 +68,7 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
   // one on upgrade, even if the old questionnaire included a supper.
   if (!hasRule(edition, BREAD)) delete cp.table
   if (!hasRule(edition, BENCH)) delete cp.marking
+  if (!hasRule(edition, SEATS) && cp.habits) delete cp.habits.tiredSeat
   cp.island = cp.island?.trim() || '起点岛'
   cp.startMinute ??= 480
   if (!Number.isInteger(cp.startMinute) || cp.startMinute < 0 || cp.startMinute >= DAY) throw RangeError('请检查出发时间。')
@@ -85,7 +87,7 @@ export function createWorld(checkpoint, starts, seed = 42, edition = currentEdit
       activity: '靠岸', goal: '', relationships: {}, bag: [], known: [], visited: [cp.island],
       appointments: [], collected: [], lastPost: -DAY,
     },
-    people: entries.map((s, id) => newSelf(cp, s, id)),
+    people: entries.map((s, id) => newSelf(cp, s, id, edition)),
   }
   useEdition(w, edition)
   if (cp.ink) handOut(w)

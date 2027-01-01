@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AXES, ITEMS, PROBES, assess, predict } from '../next/identity.js'
+import { AXES, ITEMS, PROBES, assess, predict, preferences } from '../next/identity.js'
+import { seatQuestion } from '../next/habits.js'
 import { blank, calendar, checkDraft, dateString, portrait, seal, validDate } from '../next/origin.js'
 import {
   FORMAT, MAX_TEXT, PREFIX, DRAFT, RULES, archivedOrigin, baseWorld, intervene, minutesAt, noteScreening, pack, parseRecord, restore, startRecord, vault,
 } from '../next/vault.js'
 import { OPPORTUNITIES, advance } from '../next/world.js'
+import { NOD } from '../next/editions.js'
 
 // Fictional dates deliberately differ from the device clock and from the session epoch.
 const epoch = Date.UTC(2024, 3, 17, 13, 28)
@@ -143,7 +145,10 @@ test('输入范围、颜色、兴趣、题号和校准都在存储边界验证',
 
 test('文字保持私密，只有明确归因的有效记忆才改变偏好，校准优先且可撤回', () => {
   const d = draft()
-  const base = assess(d.answers)
+  const { unwind, ...common } = d.answers
+  assert.equal(unwind, 4)
+  assert.deepEqual(portrait(d, NOD).base, assess(d.answers))
+  const base = preferences(common, {}, seatQuestion)
   d.memories = [
     memory({ axis: 'risk', shift: 15 }), memory({ axis: 'risk', shift: 15 }),
     memory({ axis: 'order', shift: -15 }), memory({ axis: 'order', shift: -15 }),
@@ -163,7 +168,8 @@ test('文字保持私密，只有明确归因的有效记忆才改变偏好，�
   d.overrides = { risk: 0, order: 100 }
   const corrected = portrait(d)
   assert.deepEqual(corrected.traits, { ...base.traits, risk: 0, order: 100 })
-  assert.equal(corrected.type[3], 'J')
+  assert.equal(portrait(d, NOD).type[3], 'J')
+  assert.ok(!Object.hasOwn(corrected, 'type') && !Object.hasOwn(corrected.base, 'type'))
   d.overrides = {}
   assert.deepEqual(portrait(d), adjusted)
 })
@@ -174,7 +180,9 @@ test('盲测作答不反哺偏好，明细、预测和封存使用同一组最�
   const original = portrait(d)
   const sealed = seal(d, seed)
   assert.deepEqual(sealed.checkpoint.traits, original.traits)
-  assert.equal(sealed.checkpoint.type, original.type)
+  assert.ok(!Object.hasOwn(sealed.checkpoint,'type'))
+  assert.ok(baseWorld(startRecord(d, epoch, seed)).people.every(p=>!Object.hasOwn(p,'type')))
+  assert.equal(seal(d,seed,undefined,NOD).checkpoint.type, portrait(d,NOD).type)
   for (const a of original.axes) assert.equal(a.score, original.traits[a.id], a.id)
   for (const p of original.probes) {
     assert.equal(p.response, undefined)

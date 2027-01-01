@@ -14,7 +14,9 @@ import { epoch, trip, when } from './checkpoint-folds.mjs'
 
 const live = { ledger, step: advance }
 const target = 0
-export const answers = { walk: 0, poster: 1, unwind: 4 }
+// A second, independent preference for solitude keeps the introduction
+// fixture at 25. An answer about resting no longer decides a greeting.
+export const answers = { walk: 0, thought: 0, poster: 1, unwind: 4 }
 export function departed(seed, options = {}, edition = live) {
   const d = {
     ...blank(epoch),

@@ -78,8 +78,7 @@ export function createPocket(w, { stamp, audience, here, windows, office, table,
         items
           .filter(({ info }) => !from || info.origin === from)
           .map(({ item, info }) => pocketRow(item, info))
-          .join('') ||
-        `<p class="empty">${me.supper?.packet ? '没有能用来制作或赠送的东西。' : '背包空了，去各个地点走走。'}</p>`
+          .join('') || (me.supper?.packet ? '' : '<p class="empty">背包空了。</p>')
       )
     }
     dialog(
@@ -112,13 +111,11 @@ export function createPocket(w, { stamp, audience, here, windows, office, table,
       paperTag(x, describe(x)) +
         exhibit(x) +
         (x.kind === 'material'
-          ? row('make', '制作' + practice(x.theme).small, '会用掉这份材料', 'pen', x.id)
+          ? row('make', '用' + x.name + '做' + practice(x.theme).small, '', 'pen', x.id)
           : '') +
         windows.itemLink(x) +
         knots.itemLink(x) +
-        (options
-          .map((p) => row('give', '送给' + p.name, '他可以接受，也可以拒绝', 'heart', p.id + ':' + id))
-          .join('') || '<p class="empty">见面时，可以把它送给身边有空的朋友。</p>'),
+        options.map((p) => row('give', '送给' + p.name, '', 'heart', p.id + ':' + id)).join(''),
       btn('bagBack', '返回背包', 'left', 'subtle', x.id),
       'pocket',
     )

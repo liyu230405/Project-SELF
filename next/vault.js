@@ -21,6 +21,7 @@ import {
   currentEdition,
   GLIMPSE,
   KEPT,
+  SEATS,
   hasRule,
   since,
   supportsEdition,
@@ -47,8 +48,9 @@ const olderDrafts = new Map([
   ['v2.draft', PREFIX + 'draft'],
   ['v3.draft', 'self.checkpoint.v3.draft'],
   ['v4.draft', 'self.checkpoint.v4.draft'],
+  ['v5.draft', 'self.checkpoint.v5.draft'],
 ])
-export const DRAFT = 'self.checkpoint.v5.draft'
+export const DRAFT = 'self.checkpoint.v6.draft'
 const MAX_LOG = 25000
 // String.length counts UTF-16 code units. A JSON file written by this app
 // needs at most three UTF-8 bytes per unit, even for non-BMP characters.
@@ -226,6 +228,8 @@ function checkRecord(r, now, creating = false, continuing = false) {
     requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BREAD), '旧起点没有留下这项吃法。')
   if ('marking' in r.draft)
     requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, BENCH), '旧起点没有留下做记号的习惯。')
+  if ('tiredSeat' in r.draft)
+    requireThat(hasRule(r.chapters?.[0].rules ?? r.rules, SEATS), '旧起点没记过累时会坐在哪儿。')
   if ('glimpses' in r) {
     const seen = r.glimpses
     requireThat(
@@ -330,8 +334,9 @@ export function baseWorld(record) {
 
 function initialWorld(record) {
   checkChapters(record)
-  const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch))
-  const w = createWorld(checkpoint, starts, record.seed, record.chapters?.[0].rules ?? record.rules)
+  const first = record.chapters?.[0].rules ?? record.rules
+  const { checkpoint, starts } = seal(record.draft, record.seed, lastDepartureDay(record.epoch), first)
+  const w = createWorld(checkpoint, starts, record.seed, first)
   bindBook(w, record)
   return w
 }
@@ -712,8 +717,9 @@ export function vault(storage) {
   function oldDraft(id = 'v1.draft') {
     requireThat(olderDrafts.has(id))
     const d = draftFrom(legacyText(id))
-    requireThat(!Object.hasOwn(d.data, 'marking'))
-    requireThat(id === 'v4.draft' || !Object.hasOwn(d.data, 'bread'))
+    requireThat(!Object.hasOwn(d.data, 'tiredSeat'))
+    requireThat(id === 'v5.draft' || !Object.hasOwn(d.data, 'marking'))
+    requireThat(id === 'v5.draft' || id === 'v4.draft' || !Object.hasOwn(d.data, 'bread'))
     return d
   }
   function list() {

@@ -106,10 +106,6 @@
   background: #ffdf9f;
   color: #643518;
 }
-#meal-intent {
-  padding: 8px 0 0;
-  color: #66422a;
-}
 @media (max-width: 420px) {
   .meal-pick {
     font-size: 0.89rem;

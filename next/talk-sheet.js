@@ -56,7 +56,7 @@ export function createTalkSheet(w, { tick, applyNow, atSite, stamp }) {
     if (!topic) return changed()
     const lines = possibleLines(topic)
     const label = topic.arranged ? '今天的约纸' : '从前的约纸'
-    const intro = topic.arranged ? '' : '<p>原先约在' + stamp(topic.at) + '。这回碰见，可以再提起它。</p>'
+    const intro = topic.arranged ? '' : '<p>原先约在' + stamp(topic.at) + '。</p>'
     const printLine = topic.line
       ? `<article class="talk-clipping">
       <small>${ic('bookmark', 15)} 我夹下的一行　·　${stamp(topic.line.posted)} 发表</small>
@@ -69,7 +69,6 @@ export function createTalkSheet(w, { tick, applyNow, atSite, stamp }) {
         <details><summary>《${e(topic.title)}》</summary><p>“${e(topic.message)}”</p></details></div>
       </header>
       ${intro}${printLine}
-      <p class="quiet">选一句先看看。也可以把约纸收好，什么都不说。</p>
       <div class="talk-lines">${lines.map((a) => btn('talkPreview', title[a.voice], a.clip ? 'bookmark' : 'pen', 'secondary', proof(a))).join('')}</div>
       </section>`
     dialog(label, body, link('person', '先不说', 'left', topic.target), 'talk-room')

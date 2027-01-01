@@ -62,8 +62,9 @@ test('岛上十二种爱好都能从真实地点做到一件小东西，昼夜�
         assert.equal(found, w.me.bag[0])
         assert.equal(actions[0].action, 'make')
         assert.equal(actions[0].value, found.id)
-        assert.equal(actions[0].text, '做' + spec.small)
-        assert.match(actions[0].note, /用掉/)
+        assert.equal(actions[0].text, '用' + found.name + '做' + spec.small)
+        assert.equal(actions[0].note, undefined)
+        assert.match(pickup.text, /此处每日一次/)
         assert.ok(!intervene(r, w, { type: 'collect' }).ok)
         act('make', { item: found.id })
         const made = plan().made
@@ -92,7 +93,7 @@ test('同一处取材的爱好不能串线。到了现场以面前的材料为�
       const goal = practice(a)
       if (a === b || goal.place !== practice(b).place) continue
       const { w, r, act, plan } = trip([a, b])
-      assert.equal(plan().actions[0].note, '试做' + goal.small)
+      assert.equal(plan().actions[0].text, '去' + goal.place + '做' + goal.small)
       assert.equal(localCraft(w.checkpoint, goal.place), goal.small)
       act('travel', { place: goal.place })
       assert.equal(gatheringHere(w).theme, a)
@@ -165,7 +166,7 @@ test('留到早饭的一角可以过夜。取出、变硬和下一顿均按岛�
   assert.doesNotMatch(plan().body, /明早/)
   assert.equal(plan().actions[0].action, 'seek')
   advance(w, 240)
-  assert.match(plan().actions[0].note, /中午前/)
+  assert.match(plan().actions[0].text, /中午前/)
   advance(w, 479)
   assert.equal(plan().actions[0].action, 'breadTable')
   advance(w, 1)
@@ -178,7 +179,10 @@ test('留到早饭的一角可以过夜。取出、变硬和下一顿均按岛�
 test('带着小盆在码头看早饭时，临近中午先问纸包，午后仍能读卡，盆照常在手上', () => {
   const { w, act, plan } = trip(['种植'], 167, { bread: 'save', startMinute: 1320 })
   act('travel', { place: '面包店' })
-  act('breadSupper', myTable(w).options.find((a) => a.choice === 'save'))
+  act(
+    'breadSupper',
+    myTable(w).options.find((a) => a.choice === 'save'),
+  )
   act('travel', { place: '菜园' })
   act('collect')
   act('make', { item: plan().found.id })

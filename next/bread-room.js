@@ -6,12 +6,12 @@ import { mealPages, meals, soups, indoors, breakfastPlace } from './bread-frame.
 import { myTable } from './bread.js'
 
 const flap = {
-  save: ['包好，留给明早', '用纸包好', '明早再决定吃不吃。', 'fold'],
-  warm: ['趁热蘸汤', '蘸着汤吃完', '这一角就吃完了。', 'bread'],
-  toast: ['重新烤脆', '烤热吃掉', '纸摊开，接住掉下来的面包屑。', 'sun'],
-  milk: ['配一杯牛奶', '就着牛奶吃', '掰成小块，慢慢吃。', 'bread'],
-  other: ['今天想吃粥', '丢掉面包，吃粥', '面包放进厨余盒，另吃一碗热粥。', 'reset'],
-  late: ['面包放进厨余桶', '收拾纸包', '这回只收拾纸包，还没有吃饭。', 'fold'],
+  save: ['包好，留给明早', '用纸包好', 'fold'],
+  warm: ['趁热蘸汤', '蘸着汤吃完', 'bread'],
+  toast: ['重新烤脆', '烤热吃掉', 'sun'],
+  milk: ['配一杯牛奶', '就着牛奶吃', 'bread'],
+  other: ['今天想吃粥', '丢掉面包，吃粥', 'reset'],
+  late: ['面包放进厨余桶', '丢掉硬面包', 'fold'],
 }
 const title = '最后一角面包'
 const atTable = 'breadTable'
@@ -57,7 +57,7 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
     if (!inside()) return ''
     if (t.phase === 'evening') return row(atTable, '坐下来吃晚饭', soups[t.soup] + '和一只小餐包', 'bread')
     if (t.phase === 'later') return '<small class="bread-hours">傍晚五点以后，有热汤和小餐包。</small>'
-    return row('breadDiary', '刚才那顿晚饭', '翻一翻我的手记', 'book')
+    return row('breadDiary', '刚才那顿晚饭', '', 'book')
   }
   function siteLink() {
     const t = myTable(w)
@@ -75,26 +75,20 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
     return `<div data-bread-bag data-meal="${t?.phase ?? ''}">${bagRow(t)}</div>`
   }
   function diaryLink() {
-    return me.supper ? row('breadDiary', title, '翻看我吃过的几顿饭', 'bread') : ''
+    return me.supper ? row('breadDiary', title, '', 'bread') : ''
   }
   function destination(place) {
     const home = place === '住处'
-    return row('go', home ? '回住处' : '去面包店', '走到桌边再决定', home ? 'home' : 'bread', place)
+    return row('go', home ? '回住处' : '去面包店', '', home ? 'home' : 'bread', place)
   }
   function whereabouts() {
     return (me.island === me.home ? destination('住处') : '') + destination('面包店')
   }
   function note(t) {
     if (t.phase === 'evening')
-      return here() && t.options.length
-        ? '我这碗是' + soups[t.soup] + '。餐包还剩最后一角。'
-        : '家里和面包店都有热汤配餐包。'
-    if (t.phase === 'waiting')
-      return '纸包还在提袋里。第 ' + (t.packet.day + 2) + ' 天，清晨四点起到中午十二点前，可以拆开当早饭。'
-    if (t.phase === 'morning')
-      return t.options.length && here()
-        ? '昨晚给自己留了一角。中午以前，想怎么吃？' + (inside() ? '' : '想烤一烤，可以去面包店。')
-        : '早饭要在中午十二点前吃。可以去面包店、码头、菜园、海边，或回自己家。'
+      return here() && t.options.length ? '一碗' + soups[t.soup] + '，最后一角面包怎么吃？' : '去哪儿吃晚饭？'
+    if (t.phase === 'waiting') return '第 ' + (t.packet.day + 2) + ' 天，清晨四点至中午十二点前吃。'
+    if (t.phase === 'morning') return t.options.length && here() ? '中午前，想怎么吃？' : '早餐到中午十二点。'
     if (t.phase === 'late')
       return (
         '纸包还在，面包已经硬了。' +
@@ -124,13 +118,13 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
       ? `<div role="group" class="meal-options" aria-label="想怎么做">
       ${t.options
         .map(({ choice: c }) =>
-          btn('breadPick', flap[c][0], flap[c][3], 'meal-pick', c, 'aria-pressed="false"'),
+          btn('breadPick', flap[c][0], flap[c][2], 'meal-pick', c, 'aria-pressed="false"'),
         )
         .join('')}
-      </div><small id="meal-intent" role="status">选好后还可以改主意。</small>`
+      </div>`
       : ''
     const go = !ready && ['evening', 'morning', 'late'].includes(t.phase)
-    const commit = ready ? btn('breadDo', '选好再动手', 'check', 'primary', '', 'disabled') : ''
+    const commit = ready ? btn('breadDo', '确认', 'check', 'primary', '', 'disabled aria-live="polite"') : ''
     dialog(
       bagTitle[t.phase] ?? title,
       `
@@ -152,9 +146,6 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
     const button = $('#paper [data-a="breadDo"]')
     button.disabled = false
     button.innerHTML = ic('check') + e(flap[choice][1])
-    const intent = $('#meal-intent')
-    intent.textContent = flap[choice][2]
-    intent.scrollIntoView({ block: 'nearest' })
   }
   function commit() {
     const a = proposal
@@ -169,7 +160,7 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
     const { stage, soup, source } = shot.bread
     const next = myTable(w)
     const pic = picture(stage, shot.place, shot.island, shot.at, soup)
-    const reminder = stage === 'save' ? `<small>${e(note(next))}</small>` : ''
+    const reminder = stage === 'save' ? `<time>${e(note(next))}</time>` : ''
     const now = stage === 'late' && next.phase === 'evening'
     dialog(
       meals[stage],

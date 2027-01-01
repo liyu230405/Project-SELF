@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { benchPose, benchFrame, retainBench } from '../next/shelf-frame.js'
 import { filmFrame, savedFilmMark } from '../next/film-marks.js'
-import { markFrame, noteScreening } from '../next/vault.js'
-import { visibleEvents, who } from '../next/events.js'
+import { continueRecord, markFrame, noteScreening, parseRecord, restore, startRecord } from '../next/vault.js'
+import { DAY, sceneAt, visibleEvents, who } from '../next/events.js'
+import { programme } from '../next/cinema.js'
 import { playState, watchState } from '../next/scenes.js'
-import { sail } from '../tools/checkpoint-bench.mjs'
+import { draft, originalCards, sail } from '../tools/checkpoint-bench.mjs'
+import { epoch, trip, when } from '../tools/checkpoint-folds.mjs'
 
 test('两本手记的幕号、种子和人物都相同，书签和看过的生活也不能串过去', () => {
   const a = sail('white', 211, 'edge')
@@ -23,6 +25,49 @@ test('两本手记的幕号、种子和人物都相同，书签和看过的生�
   assert.equal(savedFilmMark(b.w, 1, 4014).bench.beat, 'paper')
   assert.throws(() => markFrame(b.r, 1, null, a.w), /不相符/)
   assert.equal(b.r.markers[1], 4014)
+})
+
+function bookmarkCards(s, day, id, note, beat) {
+  s.to(90 * DAY)
+  const { w, r } = s
+  const shot = programme(w, 6).days.get(day).find((e) => e.id === id)
+  assert.equal(shot.bench.kind, 'cards')
+  assert.equal(shot.bench.beat, beat)
+  assert.match(shot.detail, /从家里带来的纸.*索引卡/)
+  assert.equal(sceneAt(w, id, 'all').cause, note)
+  assert.equal(sceneAt(w, note, 'all').bench.beat, 'note')
+  assert.equal(sceneAt(w, id), null)
+  markFrame(r, 6, id, w)
+  return shot
+}
+
+function onlyBookmark(w, r, day, shot) {
+  assert.deepEqual(r.log, [])
+  assert.equal(r.markers[6], shot.id)
+  const page = programme(w, 6, r.markers[6])
+  assert.equal(page.days.has(day), false)
+  assert.equal(sceneAt(w, shot.id, 'all'), null)
+  assert.deepEqual(page.bookmarked, shot)
+  assert.deepEqual(savedFilmMark(w, 6, shot.id), shot)
+}
+
+test('旧版小满的第 45 天。初一在卡边画了短线，整天的片段都淡去后，接续仍能翻回这一幕', async () => {
+  const s = originalCards()
+  const shot = bookmarkCards(s, 45, 7294, 7131, 'cut')
+  const { world, record } = await continueRecord(s.save(), when(365 * DAY))
+  onlyBookmark(world, record, 45, shot)
+})
+
+test('只选阅读的第 48 天。初一把次序留在纸上，重开时书签还能找到那天唯一留下的画面', async () => {
+  const d = draft('demo', 8, 'edge')
+  d.interests = ['阅读']
+  d.answers.unwind = 3
+  d.answers.reading = 0
+  const s = trip(startRecord(d, epoch, 206))
+  const shot = bookmarkCards(s, 48, 7888, 7798, 'paper')
+  const now = when(365 * DAY)
+  const r = parseRecord(s.save(), now)
+  onlyBookmark(await restore(r, now), r, 48, shot)
 })
 
 const places = {

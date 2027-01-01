@@ -175,7 +175,7 @@ body:has(.watching) > #notice {
   overflow-wrap: anywhere;
 }
 @media (max-height: 530px) {
-  #cinema .rest-subtitle > small {
+  #cinema .rest-subtitle .film-strip small {
     display: block;
     font-size: 0.77rem;
     letter-spacing: 0;

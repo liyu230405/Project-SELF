@@ -2,18 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { blank, freezeTree, portrait } from '../next/origin.js'
 import { ITEMS, PROBES } from '../next/identity.js'
-import { HABITS, deriveHabits, habitScore, habitSummary, learnHabit, valueWeight } from '../next/habits.js'
+import { HABITS, deriveHabits, habitScore, habitSummary, learnHabit, valueWeight, dailyQuestion } from '../next/habits.js'
 import { VALUES } from '../next/life.js'
 import { record } from '../next/events.js'
 import { review } from '../next/journal.js'
+import { NOD } from '../next/editions.js'
 
 const copy = data => JSON.parse(JSON.stringify(data))
 const draft = (answers = {}, patch = {}) => ({
   ...blank(), name: '雨桥', date: '2024-05-18', answers, ...patch,
 })
 
-function origin(d) {
-  const report = portrait(d)
+function origin(d, edition) {
+  const report = portrait(d, edition)
   return freezeTree({ traits: report.traits, habits: deriveHabits(d, report) })
 }
 
@@ -25,9 +26,9 @@ function scene(cp = origin(draft())) {
   return { seq: 0, min: 8, people: [resident(cp, 0), resident(cp, 1)], events: [] }
 }
 
-test('忙完想独处、读完想交流和相反的人不再被同一个社交总分抹平', () => {
-  const a = origin(draft({ unwind: 4, reading: 4 }))
-  const b = origin(draft({ unwind: 0, reading: 0 }))
+test('旧起点仍保留忙完与读完相互影响的历史权重', () => {
+  const a = origin(draft({ unwind: 4, reading: 4 }), NOD)
+  const b = origin(draft({ unwind: 0, reading: 0 }), NOD)
   assert.deepEqual(a.traits, b.traits)
   assert.equal(a.traits.social, 50)
   assert.equal(habitScore(a, 'unwind'), 17)
@@ -38,6 +39,25 @@ test('忙完想独处、读完想交流和相反的人不再被同一个社交�
   assert.match(habitSummary(b, 'reading').text, /独自重读/)
   assert.equal(habitScore(a, 'show'), 50)
   assert.deepEqual(habitSummary(a, 'show'), habitSummary(b, 'show'))
+})
+
+test('忙完和读完各顾各的选择。社交总分、中间选项和看展都不受牵连', () => {
+  const a = origin(draft({ unwind: 4, reading: 4 }))
+  const b = origin(draft({ unwind: 0, reading: 0 }))
+  const c = origin(draft({ unwind: 0, reading: 4 }))
+  const explicit = origin(draft({ unwind: 0, reading: 2 }))
+  assert.deepEqual(a.traits, b.traits)
+  assert.deepEqual(b.traits, c.traits)
+  assert.equal(a.traits.social, 50)
+  assert.equal(habitScore(a, 'unwind'), 12)
+  assert.equal(habitScore(a, 'reading'), 88)
+  assert.equal(habitScore(b, 'unwind'), 88)
+  assert.equal(habitScore(b, 'reading'), 12)
+  assert.equal(habitScore(explicit, 'reading'), 50)
+  assert.equal(habitScore(c, 'show'), 50)
+  assert.match(habitSummary(a, 'reading').text, /和人聊聊/)
+  assert.match(habitSummary(b, 'reading').text, /独自重读/)
+  assert.deepEqual(habitSummary(a, 'show'), habitSummary(c, 'show'))
 })
 
 test('每个情境来自已有问题，按选项的含义取方向，整体背景不重复计算本题', () => {
@@ -54,7 +74,8 @@ test('每个情境来自已有问题，按选项的含义取方向，整体背�
       assert.ok(s.answered)
       assert.equal(s.base, s.score)
       assert.equal(Math.sign(s.score - 50), Math.sign(choice.value) || 0)
-      assert.ok(s.notes[0].includes(choice.label))
+      assert.ok(s.notes[0].includes(dailyQuestion(q).choices[index].label))
+      assert.ok(habitSummary(origin(draft({ [q.id]: index }), NOD), h.id).notes[0].includes(choice.label))
     }
   }
   assert.match(habitSummary(origin(draft({ station: 0 })), 'station').text, /想象/)
@@ -86,14 +107,20 @@ test('核对画像先看原答。明确的中间项不会因整体校准被写�
   for (const edit of [false, true]) {
     for (const social of [5, 50, 95]) {
       const d = draft(answers, { overrides: { social } })
-      const html = review(freezeTree(d), edit)
+      const recent = review(freezeTree(d), edit)
+      const pair = recent.match(/data-pair="seats">([\s\S]*?)<\/section>/)[1]
+      assert.equal(pair.match(/两边都行/g).length, 2)
+      assert.doesNotMatch(pair, /小聚|独处|偏向|去面包店|重读几页/)
+      assert.doesNotMatch(recent, /class="day-habits"/)
+      const html = review(d, edit, NOD)
       const panel = html.match(/<details class="day-habits">([\s\S]*?)<\/details>/)[1]
       const title = panel.match(/<summary>([\s\S]*?)<\/summary>/)[1]
-      assert.match(title, /「忙完之后」选了「两者差不多」/)
-      assert.doesNotMatch(title, /熟人小聚|自己安静|更想/)
-      assert.equal(panel.match(/<b>[^<]*「两者差不多」。<\/b>/g).length, 2)
-      const direction = social < 50 ? '稍偏向「自己安静一会儿」' : social > 50 ? '稍偏向「找熟人小聚」' : '两种做法都有可能'
-      assert.ok(panel.includes(direction))
+      assert.match(title, /^日常习惯\s*·\s*2 项/)
+      assert.match(panel, /忙完之后 · 两者差不多/)
+      assert.match(panel, /读完一本书 · 两者差不多/)
+      assert.equal(panel.match(/两者差不多/g).length, 2)
+      assert.doesNotMatch(panel, /<small|<p[ >]|熟人小聚|自己安静|偏向|更想/)
+      assert.equal(habitScore(origin(d, NOD), 'unwind'), social === 95 ? 61 : social === 5 ? 39 : 50)
       assert.equal(habitScore(origin(d), 'unwind'), social === 95 ? 61 : social === 5 ? 39 : 50)
     }
   }

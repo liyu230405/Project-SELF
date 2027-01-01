@@ -33,12 +33,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
   function indexLink() {
     const n = count()
     if (!n && !availableLeaves(w).length) return ''
-    return row(
-      'foldBox',
-      '私人夹页',
-      n ? `留了 ${n} 页 · 只有我能翻看` : '留下一幕亲历，也可以夹住来信',
-      'bookmark',
-    )
+    return row('foldBox', '私人夹页', n ? `${n} 页` : '', 'bookmark')
   }
 
   // In both reading windows the button points to that exact page, even
@@ -117,13 +112,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
       `<div class="fold-note"><span>${ic('lock', 16)}只有我能翻看</span><small>${n} / ${LEAF_LIMIT} 页</small></div>
       ${actions}
       ${full ? '<small>夹页已满。仍能给两张单页配对，取下一页后再添新的。</small>' : ''}
-      ${
-        leaves.length
-          ? filterable(leaves)
-          : `<div class="fold-intro">${foldArt('blank')}
-      <h3>有哪一刻想留下？</h3>
-      <p>一件刚做好的东西，或是忙完后坐下来的那一会儿。单独留着也好，以后还可以在另一面夹封信。</p></div>`
-      }`,
+      ${leaves.length ? filterable(leaves) : `<div class="fold-intro">${foldArt('blank')}</div>`}`,
       link('diary', '我的手记', 'left'),
     )
     wireSearch()
@@ -142,7 +131,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
             row('foldPart', '分开这两页', '两页都还在夹页里', 'book', id)
           : ''
       }
-      ${row('foldRemove', letter(page) ? '取下这封信' : '取下这一幕', '取下前再看一遍', 'minus', id)}
+      ${row('foldRemove', letter(page) ? '取下这封信' : '取下这一幕', '', 'minus', id)}
       </details>`
     paper(
       head(page),
@@ -160,12 +149,10 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
     if (!pair || pair.other) return read(id)
     const mail = letter(pair.page)
     paper(
-      '空白的一面',
-      `<article class="fold-sheet fold-plain${mail ? '' : ' fold-vacant-front'}">${foldArt('blank')}<div class="fold-ink">
-    <h3>这一面还空着。</h3>
-    <p>${mail ? '我可以从手记里挑一刻，留在这封信背后。' : '要是想起谁写过的一句话，就把那封信夹在这里。'}</p>
-    <small>也可以始终留白。</small></div></article>${privateLine}`,
-      link('foldFlip', '翻回去', 'reset', id) + primary('foldPick', mail ? '挑一幕' : '挑封信', id, 'plus'),
+      '这一面还空着',
+      `<article class="fold-sheet fold-plain${mail ? '' : ' fold-vacant-front'}">${foldArt('blank')}</article>`,
+      link('foldFlip', '翻回去', 'reset', id) +
+        primary('foldPick', mail ? '挑一幕亲历' : '挑一封信', id, 'plus'),
       'fold-turned',
     )
   }
@@ -185,9 +172,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
     const full = count() === LEAF_LIMIT
     const recent = full ? [] : availableLeaves(w).filter((p) => fits(p) && !held(p.id))
     const heading = mail ? '挑一封来信' : '挑一幕亲历'
-    const empty = mail
-      ? '还没有可选的来信。已经夹成一对的，可以先分开。'
-      : '做点东西、坐下歇一会儿、照料窗台，或去看看岛上的陈列。'
+    const empty = mail ? '还没有可选的来信。' : '还没有可选的片段。'
     const options = [
       ...single.map((p) => option(p, 'foldChoose', null, '单独夹着')),
       ...recent.map((p) => option(p, 'foldChoose')),
@@ -196,7 +181,7 @@ export function createFoldRoom(w, record, { stamp, tick, save, diary, person }) 
     paper(
       heading,
       `${current ? `<p class="fold-fixed">和「${e(title(current.page))}」放在一起</p>` : ''}
-      <small>${full ? '夹页已满，只能挑单独夹着的一页。' : (mail ? '从最近收到的信里挑。' : '从最近的手记里挑。') + (current ? '也可以选单独夹着的一页。' : '')}</small>
+      ${full && options.length ? '<p>夹页已满，只能挑单独夹着的一页。</p>' : ''}
       ${options.length ? filterable(options) : `<p class="note">${full ? '没有合适的单页。可以先分开两页，或取下一页。' : empty}</p>`}`,
       current ? undo(id) : back(),
     )

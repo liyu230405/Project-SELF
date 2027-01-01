@@ -4,6 +4,7 @@ import { chestArt } from './chest-art.js'
 import { cards, contents, pageOf, spaceFor } from './chest-view.js'
 import { carriedArt } from './pocket-art.js'
 import { recordSpace } from './vault.js'
+import { isPot } from './sill.js'
 
 const movement = (side) => (side === 'put' ? '留在家里' : '带出门')
 function piece(card, chosen, review = false) {
@@ -24,15 +25,15 @@ export function createChestRoom(w, record, { atSite, stamp, audience, tick, appl
   const prompt = () => Object.keys(me.chest ?? {}).length + ' 件在家 · 背包 ' + me.bag.length + '/32'
   function entrance() {
     if (!nearby()) return ''
-    return `<button data-a="chest" class="list-row chest-link">${chestArt(contents(me))}<span><b>门后的木箱</b>
-      <small>${prompt()}</small></span>${ic('next', 16)}</button>`
+    return `<button data-a="chest" class="list-row chest-link">${chestArt(contents(me))}<span class="row-content"><b>门后的木箱</b>
+      <span class="row-fact">${prompt()}</span></span>${ic('next', 16)}</button>`
   }
   function bagLink() {
     if (nearby()) return row('chest', '整理木箱', prompt(), 'home')
     if (me.bag.length < 32) return ''
     return me.island === me.home
-      ? row('go', '背包满了 · 回住处', '可以把东西留在家里的木箱里', 'home', '住处')
-      : row('cross', '背包满了 · 看海图', '回' + me.home + '的住处，放几件到木箱里', 'boat')
+      ? row('go', '背包满了 · 回住处整理', '', 'home', '住处')
+      : row('cross', '背包满了 · 看海图', me.home, 'boat')
   }
   const start = (side = me.bag.length ? 'put' : 'take', message = '') => {
     current = {
@@ -65,7 +66,7 @@ export function createChestRoom(w, record, { atSite, stamp, audience, tick, appl
       put.size ? '放下 ' + put.size + ' 件' : '',
       take.size ? '带走 ' + take.size + ' 件' : '',
     ].filter(Boolean)
-    return words.join('，') || `每次最多选 ${BUNDLE} 件 · 核对后再放`
+    return words.join('，')
   }
   function show(message = '') {
     current.review = false
@@ -74,11 +75,12 @@ export function createChestRoom(w, record, { atSite, stamp, audience, tick, appl
       return btn('chestTab', text, '', 'chest-tab', key, `aria-pressed="${key === side}"`)
     }
     const alreadyFull = recordSpace(record, w.min).full
+    const warning = (alreadyFull ? '行动记录已满。' : '') + (unsaved() ? '尚未保存 · 离开前请导出备份。' : '')
     dialog(
       '门后的木箱',
       `<div class="chest-head">${chestArt(all.take)}
      <div role="status"><b>${e(message || (side === 'put' ? '想把哪件留在家里？' : '今天想带哪件出门？'))}</b>
-     <small>${alreadyFull ? '行动记录已满。物件还可以查看。' : ''}${unsaved() ? '尚未保存 · 离开前请导出备份。' : alreadyFull ? '' : '木箱在住处。放进去的育苗盆会暂停生长。'}</small></div></div>
+     ${warning ? `<span class="chest-short">${warning}</span>` : ''}</div></div>
      <div class="chest-tabs">${tab('put', '背包 ' + me.bag.length + '/32') + tab('take', '在家 ' + all.take.length + ' 件')}</div>
      <div class="chest-search">
        <input id="chest-search" type="search" maxlength="80" autocomplete="off"
@@ -132,10 +134,10 @@ export function createChestRoom(w, record, { atSite, stamp, audience, tick, appl
        / ${pages}${nav(1, 'next', offset + 1 === pages)}</div>`
         : ''
     const empty = all[side].length
-      ? '没找到这件。换个名字或日子试试。'
+      ? '没找到这件。'
       : side === 'put'
         ? '背包里没有可以收起来的东西。'
-        : '木箱还是空的。先从背包里挑一件吧。'
+        : '木箱还是空的。'
     const cards = rows.map((x) => piece(x, chosen[side].has(x.item.id))).join('')
     $('#chest-page').innerHTML =
       `<div class="chest-nav"><b aria-live="polite">${movement(side)} · ${n}</b>${browse}</div>
@@ -169,10 +171,10 @@ export function createChestRoom(w, record, { atSite, stamp, audience, tick, appl
         : a.put.length
           ? '放进木箱'
           : '放进背包'
+    const storesPot = me.bag.some((item) => a.put.includes(item.id) && isPot(item))
     dialog(
       '核对清单',
-      `<p>点一下物件就能划掉它。关上清单，东西都留在原处。</p>
-     ${sections}`,
+      sections + (storesPot ? '<p>育苗盆放进木箱后暂停生长。</p>' : ''),
       `<div class="chest-review-note" role="status">${balance()}${note ? `<small class="chest-short">${e(note)}</small>` : ''}</div>
       <div class="chest-actions">${btn('chestBack', '再挑挑', '', 'subtle') + btn('chestApply', confirm, '', 'primary', '', ok && enough ? '' : 'disabled')}</div>`,
       'chest-room chest-review',

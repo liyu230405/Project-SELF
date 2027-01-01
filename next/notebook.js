@@ -52,7 +52,7 @@ export function createNotebook(w, { tick, applyNow, atSite, stamp, changeSite })
             target,
           ),
         )
-        .join('') || '<p>还没有收下的页。到了码头或图书馆，可以亲手抄下一行。</p>',
+        .join('') || '<p>还没有收下的页。</p>',
       link('diary', '我的手记', 'left'),
       'notebook',
     )
@@ -205,13 +205,7 @@ export function createNotebook(w, { tick, applyNow, atSite, stamp, changeSite })
        <small>${stamp(page.at)}　·　${e(page.by)}</small>
        ${clip ? rows : '<p>' + e(page.excerpt) + '</p>'}
       </article>
-      ${
-        clip
-          ? '<small>可以抄一句留给自己。每人夹一行，换之前可以再看看。</small>'
-          : page.readOnly
-            ? '<small>这是早年的一页，作品记录不全。可以重读，不能摘句。</small>'
-            : ''
-      }`,
+      ${!clip && page.readOnly ? '<p>早年的记录不全，无法摘句。</p>' : ''}`,
       link('pages', '翻看其他页', 'left') +
         (prior
           ? btn('savedPages', '看看我的摘句', 'marked', 'secondary', clip.target)

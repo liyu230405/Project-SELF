@@ -132,7 +132,7 @@ test('同一位作者，两条同名的船。只看第一件的开头、搁置�
 })
 
 test('同桌两人的合影可以指向彼此，不能凭旁白或别人的书签记为单人史', () => {
-  const { w } = depart(3, 4201781, { ...sample(), date: '2026-12-30' })
+  const { w } = depart(3, 4201781, { ...sample(), date: '2026-12-30', overrides: { social: 55 } })
   advance(w, 30 * DAY)
   const talk = programme(w, 1).conversations.find((s) => s.peer === 2)
   assert.ok(talk)

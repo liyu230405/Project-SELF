@@ -170,7 +170,8 @@ export function mountInk(host, { base = [], draft = [], max = 8, onChange = () =
     const help = get('.ink-help')
     if (full()) help.textContent = max ? '纸上已画满，撤回一笔就能重画。' : '这张纸已画满。'
     else if (!nib.hidden) help.textContent = keyboard() ? '方向键作画，空格收笔，Esc 取消。' : '方向键移动，空格落笔。按住 Shift 微调。'
-    else help.textContent = '拖动画线，轻点落墨。' + (base.length ? '只改新笔，底稿保留。' : '也可以留白。')
+    else help.textContent = ''
+    help.hidden = !help.textContent
   }
   function draw() {
     get('.ink-draft').innerHTML = marks(draft)

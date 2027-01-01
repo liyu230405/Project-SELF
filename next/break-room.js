@@ -39,7 +39,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
   function siteLink() {
     const { work, at } = tabs()
     if (!work || !at || !atSite()) return ''
-    return row('breakPreview', title[at], work.text + '，歇一会儿', icon(at), work.source)
+    return row('breakPreview', title[at], '', icon(at), work.source)
   }
   function diaryLink() {
     const { work, last } = tabs()
@@ -47,7 +47,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     return row(
       'breakDiary',
       '忙了一阵以后',
-      work ? '还有一会儿留给自己' : stamp(last.at) + '　' + seat[last.where],
+      work ? work.text : stamp(last.at) + '　' + seat[last.where],
       'sun',
     )
   }
@@ -55,9 +55,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     const { work } = tabs()
     if (!work || me.breaks?.length) return
     $('#first-steps').innerHTML =
-      `<article><div class="spread"><b>接下来，想歇一会儿吗？</b>${tool('dismiss', '收起', 'close')}</div>
-      <p>窗边能看见海，面包店有张长桌。手记里也能找到。</p>
-      <div class="inline">${link('breakPick', '选个地方', 'sun')}</div></article>`
+      `<article><div class="spread">${link('breakPick', '找个地方歇一会儿', 'sun')}${tool('dismiss', '收起', 'close')}</div></article>`
   }
   function choose() {
     const { work } = tabs()
@@ -73,16 +71,13 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
         else if (local) button = to('go', '走到' + room[where], icon(where), room[where])
         else button = to('sail', '先乘船回' + me.home, 'boat', w.islands.indexOf(me.home))
         return `<article>${picture(where, w.min, island, false)}
-       <h3>${e(island)} · ${seat[where]}</h3>
-       <small>${where === 'window' ? '回自己家，安静一下。' : '坐在门边，看看人来人往。'}</small>${button}</article>`
+       <h3>${e(island)} · ${seat[where]}</h3>${button}</article>`
       })
       .join('')
     dialog(
       '想在哪儿歇一会儿？',
-      `<p>${e(work.text)}，把接下来的一刻留给自己。</p>
-       <div class="seat-options">${options}</div>
-       <small>到场后再决定是否坐下。这一回可以留到${until(work.at)}，做了新东西就记新的一回。</small>`,
-      link('close', '继续手头的事', 'right'),
+      `<div class="seat-options">${options}</div>`,
+      `<time>${until(work.at)} 前</time>` + link('close', '继续手头的事', 'right'),
       'break-room',
     )
   }
@@ -92,10 +87,9 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     dialog(
       title[at],
       `<div data-seat="${work.source}">${picture(at, w.min, me.island, false)}</div>
-      <p class="seat-line">${e(work.text)}，${at === 'window' ? '这扇窗前正好空着。' : '门边的长桌还有位子。'}</p>
-      <small>只写进自己的手记。想告诉谁，可以之后再决定。</small>`,
+      <p class="seat-line">${e(work.text)}，${at === 'window' ? '这扇窗前正好空着。' : '门边的长桌还有位子。'}</p>`,
       link('breakPick', '换个地方', 'left') +
-        btn('sitDown', '合上手记，坐一会儿', 'book', 'primary', work.source),
+        btn('sitDown', '坐一会儿，只写进自己的手记', 'book', 'primary', work.source),
       'break-room',
     )
   }
@@ -130,17 +124,15 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     dialog(
       '忙了一阵以后',
       (work ? row('breakPick', '选个地方歇一会儿', work.text, 'sun') : '') +
-        (letters.length ? row('breakThreads', '那几封短笺', '只留两个人说出口的事', 'mail') : '') +
-        (entries
-          ? '<h3>坐过的地方</h3>' + entries
-          : '<p>做好一件东西、安顿一盆苗、给原来的明信片添几笔，或在开放日做一页手记。想歇的时候，可以回自己家，也可以去面包店。</p>') +
+        (letters.length ? row('breakThreads', '那几封短笺', '', 'mail') : '') +
+        (entries ? '<h3>坐过的地方</h3>' + entries : '') +
         (notes.length === 11 ? `<small>${kept}</small>` : ''),
       link('diary', '回到手记', 'book'),
       'break-room',
     )
   }
   function past(id, enter = false) {
-    const { notes, last } = tabs()
+    const { notes } = tabs()
     const index = notes.findIndex((x) => x.id === id)
     if (index === -1) return diary()
     const s = notes[index]
@@ -158,14 +150,12 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     )
     const arrow =
       typeof shared === 'number'
-        ? row('breakThread', '写给' + sender(shared) + '的短笺', '翻看两个人说过的话', 'mail', shared)
+        ? row('breakThread', '写给' + sender(shared) + '的短笺', '', 'mail', shared)
         : s.used
           ? '<small>那时也写信说起过这一刻。</small>'
           : mail
-            ? row('breakRecipients', '想告诉谁', '可选 · 只寄给一个人，寄出前还能改主意', 'mail', s.id)
-            : s.id === last?.id && !me.known.length
-              ? '<small>这回先留给自己。以后记下别人的通信地址，也可以问问他们。</small>'
-              : ''
+            ? row('breakRecipients', '选一位收信人', '', 'mail', s.id)
+            : ''
     dialog(
       seat[s.where] + '的片刻',
       `<div class="seat-illustration">${picture(s.where, s.at, s.island, true, enter)}</div>
@@ -224,8 +214,8 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
       })
       .join('')
     dialog(
-      '把一句话写给谁',
-      `<p>这一刻只写给一个人。下一步先看看信。</p>${options || '<p>这回先留在手记里。</p>'}`,
+      '选一位收信人',
+      options || '<p>这回先留在手记里。</p>',
       link('breakPast', '先放一放', 'left', id),
       'break-room',
     )
@@ -247,17 +237,17 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
         ? to('breakDraft', '写下我的这一回', 'pen', id)
         : work
           ? to('breakPick', '先去坐一会儿', 'sun')
-          : '<small>下回亲手做完一件事，在家或面包店歇过脚，就能告诉对方。也可以自己留着。</small>'
-      return `<small>${stamp(q.expires)} 前都能答复。</small>
+          : '<span>还没记下歇脚的片刻。</span>'
+      return `<time>答复期限　${stamp(q.expires)}</time>
       <div class="break-choices">${answer}${link('breakDecline', '告诉对方这次不聊', 'mail', id)}
       ${link('breakClose', '先收好，不回信', 'fold', id)}</div>`
     }
     if (info.pending)
-      return `<p class="quiet">到${stamp(q.expires)} 就把这回收好。对方可以不答。</p>
+      return `<time>等到 ${stamp(q.expires)}</time>
       ${link('breakClose', '不用等这次回信了', 'fold', id)}`
-    if (info.canAsk) return row('breakDraft', '想再问问吗', '先看看这次要写的那句话', 'pen', id)
-    if (mailPause(w, id)) return '<small>已经暂停来信。往来的短笺仍在这里。</small>'
-    if (q && info.nextAt > w.min) return '<small>同一个人，七天里只问这一回。还可以照常写信。</small>'
+    if (info.canAsk) return row('breakDraft', '再写一封短笺', '', 'pen', id)
+    if (mailPause(w, id)) return '<p>已暂停来信。</p>'
+    if (q && info.nextAt > w.min) return `<time>下次可问　${stamp(info.nextAt)}</time>`
     return ''
   }
   function thread(id) {
@@ -303,7 +293,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     } else if (mode === 'note' && b.canAsk) {
       action = { type: 'askBreak', target, seat }
       note = b.text
-      detail = '只寄这句话。对方下回歇过后，愿意说才会写来。两天后收好这一回，七天里只问一次。'
+      detail = '对方可以不答。等两天，七天内只能问一次。'
       label = '寄出'
     } else return thread(target)
     proposal = action
@@ -315,7 +305,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     dialog(
       close ? '和' + sender(target) + '的短笺' : '写给' + sender(target),
       `<div class="letter-proof">${ic(close ? 'fold' : 'mail', 22)}<p>${e(note)}</p></div>
-      <small>${e(detail)}</small>`,
+      <p>${e(detail)}</p>`,
       cancel + btn('breakSend', label, close ? 'fold' : 'mail', 'primary', target),
       'break-room',
     )

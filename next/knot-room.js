@@ -47,16 +47,15 @@ export function createKnotRoom(w, record, { tick, atSite, stamp, office, save })
   function itemLink(item) {
     if (!isCord(item)) return ''
     return here()
-      ? row('knotStart', '拿这根绳试船', '在明信片上挪动两根桩，试完收回', 'boat', item.id)
-      : row('go', '去码头试船', '把绳铺在自己的明信片上', 'boat', '码头')
+      ? row('knotStart', '拿这根绳试船', '', 'boat', item.id)
+      : row('go', '去码头试船', '', 'boat', '码头')
   }
   function crafted(item) {
     const spot = $('#first-steps')
-    if (!here()) return notify('双环绳结收好了。带到码头，能在明信片上试船。')
+    if (!here()) return notify('双环绳结已入包。')
     const rest = $('[data-a="breakPick"]', spot)
     spot.innerHTML = `<article><div class="spread"><b>打好了一对绳环</b>${tool('dismiss', '收起', 'close')}</div>
-      <p>铺在明信片上，试试小船能走多远。玩完绳结还在。</p>
-      <div class="inline">${link('knotStart', '拿去试船', 'boat', item.id)}
+      <div class="inline">${link('knotStart', '在明信片上试船', 'boat', item.id)}
       ${rest ? link('breakPick', '去歇一会', 'sun') : ''}</div></article>`
   }
 
@@ -81,18 +80,17 @@ export function createKnotRoom(w, record, { tick, atSite, stamp, office, save })
     if (!id && all.length > 1) {
       show(
         '用哪一根试船？',
-        '<small>试完就把绳结收回来。</small>' +
-          all
-            .map((item, i) =>
-              row(
-                edition === null ? 'knotStart' : 'knotPrint',
-                '双环绳结 · 第 ' + (i + 1) + ' 根',
-                lineOrigin(itemTrail(item)),
-                'anchor',
-                edition === null ? item.id : edition + ':' + item.id,
-              ),
-            )
-            .join(''),
+        all
+          .map((item, i) =>
+            row(
+              edition === null ? 'knotStart' : 'knotPrint',
+              '双环绳结 · 第 ' + (i + 1) + ' 根',
+              lineOrigin(itemTrail(item)),
+              'anchor',
+              edition === null ? item.id : edition + ':' + item.id,
+            ),
+          )
+          .join(''),
         link('close', '先收着', 'left'),
       )
       return
@@ -162,8 +160,7 @@ export function createKnotRoom(w, record, { tick, atSite, stamp, office, save })
     pause()
     show(
       '垫在哪张纸上？',
-      `<p class="quiet">只换底纸，先把两根桩留在原处。</p>
-      <div class="knot-list">${table.papers
+      `<div class="knot-list">${table.papers
         .map((paper, i) => {
           const p = i === selected.index ? selected : paper
           const note =
@@ -190,7 +187,7 @@ export function createKnotRoom(w, record, { tick, atSite, stamp, office, save })
       `<div class="knot-mini">${knotArt({ ink: selected.ink, pose, route, x: route.stop, done: true })}</div>
       <p>${e(outcome(route))}　${e(status(pose))}</p>
       ${old ? `<div class="knot-old">${inkArt(knotInk(old.pose))}<div><small>将换下这条试线${selected.kind === 'line' ? '，桌上的底纸也会跟着换' : ''}</small><p>${e(status(old.pose))}</p></div></div>` : ''}
-      <p class="note">只在这次登岛时留着。换张画可以照着摆，也可以把试线垫在下面。回到扉页或刷新后就收起，不会画到原件上。</p>`,
+      <p class="note">回到扉页或刷新后，试线就会消失。原画保留。</p>`,
       back() + main('knotReplace', old ? '换掉旧线' : '留下这条', 'bookmark'),
     )
   }

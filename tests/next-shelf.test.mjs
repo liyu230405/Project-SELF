@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { audit, draft, sail } from '../tools/checkpoint-bench.mjs'
+import { audit, draft, originalCards, sail } from '../tools/checkpoint-bench.mjs'
 import { epoch, trip } from '../tools/checkpoint-folds.mjs'
 import { DRAFT, RULES, baseWorld, markFrame, parseRecord, startRecord, vault } from '../next/vault.js'
 import { DAY, record, sceneAt, visibleEvents } from '../next/events.js'
@@ -437,7 +437,7 @@ test('今天的纸只在本项目、同一块料和七日内有用。未到调�
 })
 
 test('亲眼看到的索引卡可以夹进手记。撤展、旁观别处和后来知道名字都不能重画那一夜', async () => {
-  const s = sail('demo', 206)
+  const s = originalCards()
   const { w, r } = s
   s.to(55 * DAY)
   const shots = programme(w, 6).bench

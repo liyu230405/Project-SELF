@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { coPresent, DAY, dayOf, midnight, visibleEvents } from '../next/events.js'
 import { habitScore, valueWeight } from '../next/habits.js'
 import { practice } from '../next/life.js'
+import { NOD, useEdition } from '../next/editions.js'
 import { atOpenDay, openDay, planOuting, stepOuting } from '../next/visits.js'
 
 const copy = w => JSON.parse(JSON.stringify(w))
@@ -113,11 +114,16 @@ test('亲临公告地点才算在场，离开、睡着、未开场和闭场都�
   assert.equal(atOpenDay(w, p), false)
 })
 
-test('同一告示可以无人赴会。只改变阅读偏好，只有图书馆的决定可能不同', () => {
+test('同一告示可以无人赴会。旧版读书偏好能改变图书馆的决定，新版尚未读书就不带上选座的答案', () => {
   let empty = 0, changed = 0
   for (let seed = 0; seed < 256; seed++) {
     const w = fresh(seed)
     if (w.people.every(p => !plan(w, p))) empty++
+    const person = w.people[0]
+    const now = [0, 100].map(base => plan(w, { ...person, habits: { reading: { base } } }, 0,
+      { habitScore: () => base }))
+    assert.deepEqual(now[0], now[1])
+    useEdition(w, NOD)
     const low = plan(w, w.people[0], 0, { habitScore: () => 0 })
     const high = plan(w, w.people[0], 0, { habitScore: () => 100 })
     if (!!low !== !!high) {

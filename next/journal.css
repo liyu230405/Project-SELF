@@ -128,10 +128,12 @@
   display: block;
   margin-bottom: 26px;
 }
-.section-name p {
-  margin: 8px 0 0;
-  color: var(--sub);
-  font-size: 0.94rem;
+.memory-privacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.88rem;
+  margin-left: auto;
 }
 .portrait-page {
   display: grid;
@@ -814,6 +816,11 @@ details .bias {
 .self-name h1 {
   margin: 0 0 4px;
   font-size: 1.68rem;
+}
+.self-name time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--deep);
 }
 .self-page h2 {
   font-size: 1.25rem;

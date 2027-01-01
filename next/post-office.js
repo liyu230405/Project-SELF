@@ -34,13 +34,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
   function boardLink() {
     if (!here()) return ''
     const pinned = localPrint(w)
-    if (!pinned)
-      return row(
-        'pierBoard',
-        '码头的小画板',
-        home() ? '把自己的画印一份，留给路过的人' : '木夹上还没有画',
-        'pen',
-      )
+    if (!pinned) return row('pierBoard', '码头的小画板', home() ? '' : '空的', 'pen')
     const note = home() ? '我夹在码头的画' : pinned.held ? '这版摹本我已经带走了' : '可以带走一份摹本'
     return `<button data-a="pierBoard" class="print-link">
       ${sheet(pinned.ink)}<span><b>${e(name(pinned))}</b><small>${note}</small></span>${ic('next', 16)}</button>`
@@ -49,11 +43,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     return row(
       'cardDesk',
       '装明信片的纸袋',
-      record.pencil
-        ? '有一份没画完的草图'
-        : me.card.prints.length
-          ? '看看从别的岛带回的画'
-          : '翻开出发日的原件',
+      record.pencil ? '草图未完成' : me.card.prints.length ? me.card.prints.length + ' 张摹本' : '',
       'pen',
     )
   }
@@ -77,21 +67,16 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
       : !atSite()
         ? '<small>停下来就能画画。</small>'
         : btn('cardPencil', record.pencil ? '接着画' : c.ink.length ? '添几笔' : '开始画', 'pen', 'primary')
-    const hints = c.board
-      ? c.board.version === c.version
-        ? '码头上夹着这一版的摹本。'
-        : '码头上还是上一次的画，想换时再换。'
-      : '原件随身带着。想给路过的人看，可以去自己岛的码头夹一份摹本。'
+    const board = c.board ? (c.board.version === c.version ? ' · 已夹在码头' : ' · 码头仍是旧画') : ''
     show(
       '装明信片的纸袋',
       `
       ${message ? `<p class="paper-success" role="status">${e(message)}</p>` : ''}
       ${taken ? trial(c.prints[0]) : ''}
-      <div class="spread paper-meta"><b>${label(c)}</b><small>${c.version ? stamp(c.at) : e(w.checkpoint.date)}</small></div>
+      <div class="spread paper-meta"><b>${label(c)}${board}</b><small>${c.version ? stamp(c.at) : e(w.checkpoint.date)}</small></div>
       ${sheet(c.ink)}
-      <p class="quiet">${hints}</p>
       ${home() && c.board ? row('pierBoard', '看看夹在码头的画', name(c.board), 'anchor') : ''}
-      ${c.version || c.prints.length ? row('cardCompare', '把两张画放到光下', '拖动看原画，叠起来找共同的笔迹', 'sun') : ''}
+      ${c.version || c.prints.length ? row('cardCompare', '把两张画放到光下', '', 'sun') : ''}
       ${
         c.prints.length
           ? `<h3>从别的岛带回来的</h3>
@@ -114,7 +99,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     show(
       name(item),
       `<p>${e(item.island)} · ${stamp(item.at)} 夹上</p>
-      ${sheet(item.ink)}<p class="quiet">${stamp(item.takenAt)}，我带回了这一张。以后那边换了画，这里也还会留着它。</p>${trial(item)}`,
+      ${sheet(item.ink)}<time>${stamp(item.takenAt)} 带回</time>${trial(item)}`,
       returnLink() + btn('cardCompare', '对光', 'sun', 'primary', i),
     )
   }
@@ -127,8 +112,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
       show(
         '码头的小画板',
         `<div class="paper-empty">${ic('anchor', 34)}
-        <h3>空空的木夹</h3>
-        <p>${home() ? '我可以夹一张画，也可以让它空着。想看的人会自己来。' : '板上还没有夹画。风吹过来，两只小木夹轻轻碰了一下。'}</p></div>`,
+        <h3>空空的木夹</h3></div>`,
         link('here', '看看周围', 'left') +
           (home() && c.ink.length
             ? btn('cardPublish', '夹一张画', 'pen', 'primary')
@@ -136,11 +120,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
       )
       return
     }
-    const copy = home()
-      ? '原件在我这里。收走木夹上的画，已经被人带走的摹本还会留在他们手里。'
-      : pinned.held
-        ? '这张画，我的纸袋里也有一份。'
-        : '可以拿一份摹本。画上没有通信地址，想联络的话可以另翻码头留言册。'
+    const copy = home() ? '<p>取下后，已带走的摹本仍会留在别人手里。</p>' : ''
     const tools = home()
       ? btn('cardWithdraw', '取下这张', 'fold', 'secondary', pinned.edition) +
         (pinned.version === c.version ? '' : btn('cardPublish', '换上新画', 'pen', 'primary'))
@@ -156,7 +136,7 @@ export function createPostOffice(w, record, { perform, save, stamp, atSite }) {
     show(
       name(pinned),
       `<small>${e(pinned.island)}码头 · ${stamp(pinned.at)} 夹上</small>
-      ${sheet(pinned.ink)}<p>${copy}</p>`,
+      ${sheet(pinned.ink)}${copy}`,
       returnLink() + tools,
     )
   }

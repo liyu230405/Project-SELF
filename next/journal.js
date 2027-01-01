@@ -2,6 +2,8 @@ import { flagNameIssue, clearNameIssue, myChanges } from './port-names.js'
 import { sailings, editTicket, updateNames } from './tickets.js'
 import { AXES, ITEMS, PROBES } from './identity.js'
 import { keepsake, review } from './self-portrait.js'
+import { seatBoard } from './seat-page.js'
+import { dailyQuestion } from './habits.js'
 import { inkArt, mountInk } from './ink.js'
 import { breadNote } from './bread-note.js'
 import { markNote, tryMark } from './mark-note.js'
@@ -15,7 +17,7 @@ const steps = [0, 1, 4, 5, 6]
 const chapters = ['样子', '生活', '更多选择', '换个场景', '看看我', '选岛', '候船']
 const groups = [...new Set(ITEMS.map((q) => q.group))]
 const num = (n) => String(n).padStart(2, '0')
-const section = (name, text) => `<header class="section-name"><h1>${e(name)}</h1><p>${e(text)}</p></header>`
+const title = (name) => `<h1 class="section-name">${e(name)}</h1>`
 const field = (label, id, value, extra = '', type = 'text') =>
   `<label class="field"><b>${e(label)}</b><input data-field="${e(id)}" type="${type}" value="${e(value)}" ${extra}></label>`
 const selectable = (id, choices, value) =>
@@ -36,19 +38,15 @@ function picker(d, name, key, options) {
 }
 function first(d) {
   return (
-    section(
-      '想从哪天重新出发？',
-      '你和几个分身有着相同的过去。从这天起，你们住在不同的岛，各自做决定。',
-    ) +
+    title('那一天的我') +
     `<div class="portrait-page">
       <div>${card(d, 'smile')}<div class="center">${link('randomLook', '换个样子', 'reset')}</div></div>
       <div class="form">
-        ${field('那时大家怎么叫你？', 'name', d.name, 'maxlength="16" placeholder="可以是一个小名" autocomplete="off"')}
+        ${field('昵称', 'name', d.name, 'maxlength="16" autocomplete="off"')}
         <div class="two dates">
-          ${field('从这一天起', 'date', d.date, `min="1900-01-01" max="${dateString()}"`, 'date')}
+          ${field('出发日期', 'date', d.date, `min="1900-01-01" max="${dateString()}"`, 'date')}
           ${field('出发时间', 'startMinute', hm(d.startMinute), '', 'time')}
         </div>
-        <small>从这一刻起，岛上的一分钟和现实一样长。</small>
         <div><b>发型</b><div class="chips">${STYLES.map((s, i) => btn('style', s, '', 'chip', i, `aria-pressed="${i === d.look.style}"`)).join('')}</div></div>
         ${picker(d, '肤色', 'skin', SKINS) + picker(d, '发色', 'hair', HAIR) + picker(d, '上衣', 'coat', COATS)}
       </div>
@@ -56,6 +54,18 @@ function first(d) {
   )
 }
 
+const lifeParts = [
+  ['歇脚', '.seat-study', '[data-a="seatTopic"][aria-pressed="true"]'],
+  ['爱好与取舍', '.past-hobbies', '[data-a="interests"]'],
+  ['晚饭', '.bread-note', '[data-a="breadHabit"]'],
+  ['做记号', '.mark-note', '[data-a="markTry"]'],
+  ['往事', '.past-story', '[data-a="addMemory"]'],
+]
+function lifeIndex() {
+  return `<nav class="life-contents" aria-label="那时的生活">${lifeParts
+    .map(([name], i) => btn('lifePart', name, '', '', i))
+    .join('')}</nav>`
+}
 function past(d) {
   const chips = (k, items) =>
     `<div class="chips">${items
@@ -73,27 +83,24 @@ function past(d) {
       })
       .join('')}</div>`
   return (
-    section('那时，你怎么过一天？', '挑几件你还记得的事。大家都带着这些习惯出发，往后各有各的过法。') +
-    `<h3>空下来，我喜欢做什么？</h3>${chips('interests', INTERESTS)}
-    <h3>两件事撞在一起，我先顾哪件？</h3>
-    <p class="quiet">最在意的先选。再点一次就能取消。</p>${chips('values', VALUES)}
+    '<section class="seat-study" aria-label="出发前的习惯"></section>' +
+    `<h3 class="past-hobbies">我的爱好</h3>${chips('interests', INTERESTS)}
+    <h3>我最看重什么？</h3>${chips('values', VALUES)}
     ${breadNote(d, true)}
     ${markNote(d.marking, true)}
-    <div class="spread"><h3>经历　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
-    <small>往事记在这台设备上，存档里能读到原文。你可以自己选它改变了什么。</small><div class="memories">${
-      d.memories
-        .map(
-          (m, i) => `<article class="memory">
-      <div class="spread"><b>记忆 ${num(i + 1)}</b>${tool('dropMemory', '移去这段经历', 'trash', i)}</div>
+    <div class="spread past-story"><h3>往事　<small>${d.memories.length} / 20</small></h3>${btn('addMemory', '记一件事', 'plus', 'secondary', '', d.memories.length >= 20 ? 'disabled' : '')}</div>
+    <div class="memories">${d.memories
+      .map(
+        (m, i) => `<article class="memory">
+      <div class="spread"><b>往事 ${num(i + 1)}</b>${i === 0 ? '<span class="memory-privacy">' + ic('lock', 15) + '本机明文保存</span>' : ''}${tool('dropMemory', '移去这段经历', 'trash', i)}</div>
       <div class="two">${field('发生在', 'memories.' + i + '.date', m.date, `min="1900-01-01" max="${e(d.date)}"`, 'date')}
-        ${field('给它起个名字', 'memories.' + i + '.title', m.title, 'maxlength="42" placeholder="例：第一次一个人旅行"')}</div>
-      <label class="field"><b>当时发生了什么？</b><textarea maxlength="320" rows="3" placeholder="随档案保存在本机" data-field="memories.${i}.meaning">${e(m.meaning)}</textarea></label>
+        ${field('题名', 'memories.' + i + '.title', m.title, 'maxlength="42"')}</div>
+      <label class="field"><b>当时发生了什么？</b><textarea maxlength="320" rows="3" data-field="memories.${i}.meaning">${e(m.meaning)}</textarea></label>
       <label class="field"><b>这件事改变了什么？</b>${selectable('memories.' + i + '.axis', [['', '只作为回忆，不改变偏好'], ...AXES.map((x) => [x.id, x.name + ' · ' + x.low + ' / ' + x.high])], m.axis)}</label>
       ${m.axis ? bias(m, i) : ''}
     </article>`,
-        )
-        .join('') || '<p class="note">哪件事让你改了主意？比如第一次独自旅行，才发现临时改道也挺好。</p>'
-    }</div>`
+      )
+      .join('')}</div>`
   )
 }
 
@@ -105,10 +112,9 @@ function bias(m, i) {
 function test(d, n, blind, editing = false) {
   const items = blind ? PROBES : ITEMS,
     k = blind ? 'probes' : 'answers',
-    q = items[n]
+    q = dailyQuestion(items[n])
   const done = Object.keys(d[k]).length
   const list = items.filter((item) => item.group === q.group)
-  const keys = q.choices.length === 2 ? '1 或 2' : '1–' + q.choices.length
   const group = groups.indexOf(q.group)
   const picker = `<div class="test-head spread"><b>${blind ? '我会怎么选' : e(q.group)}</b><small>已答 ${done} / ${items.length}</small></div>
     <progress value="${done}" max="${items.length}" aria-label="${blind ? '已试过的场景' : '已回答的情境'}"></progress>
@@ -144,37 +150,28 @@ function test(d, n, blind, editing = false) {
           ? ''
           : `<nav class="spread jump">
         ${tool('backQ', '上一题', 'prev')}
-        <div class="dots">${list.map((t) => btn('jumpQ', '', '', t === q ? 'current' : d[k][t.id] != null ? 'done' : '', items.indexOf(t), `aria-label="第 ${items.indexOf(t) + 1} 题${d[k][t.id] != null ? '，已答' : ''}" ${t === q ? 'aria-current="true"' : ''}`)).join('')}</div>
+        <div class="dots">${list.map((t) => btn('jumpQ', '', '', t.id === q.id ? 'current' : d[k][t.id] != null ? 'done' : '', items.indexOf(t), `aria-label="第 ${items.indexOf(t) + 1} 题${d[k][t.id] != null ? '，已答' : ''}" ${t.id === q.id ? 'aria-current="true"' : ''}`)).join('')}</div>
         ${link('skipQ', d[k][q.id] != null ? '下一题' : '跳过', 'next')}
       </nav>`
       }
     </article>
-    <div class="spread info-line"><small>按 ${keys} 选择。${blind ? '这里的选择只用来对照。' : '可以留空。'}</small>${!editing && d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}</div>`
+    ${!editing && d[k][q.id] != null ? link('clearQ', '清空此题', 'reset') : ''}`
 }
 function branches(d, unfold) {
   return (
-    section(
-      '我们各去一座岛',
-      d.custom
-        ? '你可以给几座岛都选上旧烤炉。到了那儿，想不想烤面包，他们自己决定。'
-        : '每座岛都有住处、菜园和工坊。我们同一天出发，到了那儿各自拿主意。',
-    ) +
+    title('我们各去一座岛') +
     `<div class="split-intro">
-    <div><b>还有几个分身一起出发？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
+    <div><b>同行的分身</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
     ${field('我住的岛', 'island', d.island, 'maxlength="12"')}</div>
-    <div class="chips">${btn('auto', '让世界安排', 'wave', 'chip', '', `aria-pressed="${!d.custom}"`) + btn('custom', '我来选际遇', 'pen', 'chip', '', `aria-pressed="${d.custom}"`)}</div>
-    ${sailings(d, field, unfold)}
-    <p class="quiet">${ic('lock', 16)} 这份手记会以明文保存在本机。</p>`
+    <div class="chips">${btn('auto', '随机分配不同际遇', 'wave', 'chip', '', `aria-pressed="${!d.custom}"`) + btn('custom', '我来选际遇', 'pen', 'chip', '', `aria-pressed="${d.custom}"`)}</div>
+    ${sailings(d, field, unfold)}`
   )
 }
 
 function waitingRoom(d) {
   return `<article class="waiting-room">
-    <small>${ic('boat', 20)}${e(d.date)}　/　${hm(d.startMinute)}　·　候船室</small>
-    <h1>船还没开。</h1>
-    <p>窗台上有一盒铅笔，一张空白明信片。<br>想给我们留点什么？</p>
+    <h1>给每个我画张明信片</h1>
     <div id="departure-paper"></div>
-    <p class="quiet">每个人都会带走一张。以后可以接着画，也可以夹在码头给路过的人看。空着也能出发。</p>
   </article>`
 }
 
@@ -194,9 +191,18 @@ export function openJournal(app, d, api) {
   const root = document.createElement('section')
   root.className = 'journal'
   app.replaceChildren(root)
+  const seats = seatBoard(
+    root,
+    d,
+    () => {
+      dirty = true
+      flush()
+    },
+    controller.signal,
+  )
   function status() {
     for (const target of root.querySelectorAll('[data-state]'))
-      target.textContent = error ? '保存失败' : saved ? '本机草稿' : '仅本次有效'
+      target.textContent = error ? '保存失败' : saved ? '草稿已存本机' : '仅本次有效'
   }
   function flush() {
     if (!dirty) return
@@ -230,6 +236,7 @@ export function openJournal(app, d, api) {
     }
   }
   function draw(stay = false) {
+    seats.clear()
     if (chapter === 5 && $('.trip-names', root)?.open) unfold = true
     drawing?.destroy()
     drawing = null
@@ -264,6 +271,7 @@ export function openJournal(app, d, api) {
       <div class="journal-main">
         <header class="spread">
           ${link('exitDraft', '返回扉页', 'left')}
+          ${chapter === 1 ? lifeIndex() : ''}
           <small>${optional ? chapters[chapter] + '　·　可选' : `<span class="save-mobile" data-state></span><span class="step-number">${num(index + 1)} / ${num(steps.length)}</span>`}</small>
           ${tool('help', '了解玩法与隐私', 'info')}
         </header>
@@ -273,6 +281,12 @@ export function openJournal(app, d, api) {
         </footer>
       </div>
     </div>`
+    if (chapter === 1) {
+      seats.paint()
+      $('.chapter', root).addEventListener('scroll', updatePart)
+      $('.chapter', root).addEventListener('focusin', updatePart)
+      updatePart()
+    }
     expand(open)
     $('.chapter', root).scrollTop = y || 0
     const current = $('[aria-current="step"]', root)
@@ -288,6 +302,43 @@ export function openJournal(app, d, api) {
       })
     }
     status()
+  }
+  function updatePart() {
+    const sheet = $('.chapter', root)
+    const area = sheet.getBoundingClientRect()
+    // The last three sections fit together on a desktop. When a player
+    // jumps to the last one, scrollTop alone would light up the first.
+    const focus = document.activeElement
+    const b = focus !== sheet && sheet.contains(focus) && focus.getBoundingClientRect()
+    const near =
+      b && b.top >= area.top && b.bottom <= area.bottom
+        ? b.top + b.height / 2
+        : Math.min(area.top + 0.33 * area.height, area.bottom - 70)
+    const i = lifeParts.reduce((active, [, selector], index) => {
+      const elem = $(selector, root)
+      return elem && elem.getBoundingClientRect().top <= near ? index : active
+    }, 0)
+    const index = $('.life-contents', root)
+    if (!index) return
+    for (const [k, b] of [...index.querySelectorAll('button')].entries()) {
+      if (k === i) b.setAttribute('aria-current', 'location')
+      else b.removeAttribute('aria-current')
+    }
+  }
+  function findPart(n) {
+    const part = lifeParts[n]
+    if (!part || chapter !== 1) return
+    const [, selector, target] = part
+    const section = $(selector, root)
+    if (!section) return
+    const focus = $(target, root)
+    if (focus && !focus.disabled) focus.focus({ preventScroll: true })
+    else {
+      section.tabIndex = -1
+      section.focus({ preventScroll: true })
+    }
+    section.scrollIntoView({ block: 'start' })
+    updatePart()
   }
   function expanded() {
     return [...root.querySelectorAll('.self-page details[open]')].map((t) => t.dataset.fold || 'day')
@@ -310,10 +361,20 @@ export function openJournal(app, d, api) {
     focus.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   function go(n) {
+    const compared = chapter === 3 && !editing && +n === 4 && Object.keys(d.probes).length > 0
     editing = undefined
     flush()
     chapter = Number(n)
     draw()
+    if (compared) {
+      const feedback = $('.probe-comparison', root)
+      if (feedback) {
+        feedback.tabIndex = -1
+        feedback.focus({ preventScroll: true })
+        feedback.scrollIntoView({ block: 'start' })
+        return
+      }
+    }
     $('.chapter', root).focus({ preventScroll: true })
   }
   function nextQuestion() {
@@ -354,7 +415,7 @@ export function openJournal(app, d, api) {
     const line = keepsake(d)
     api.confirm(
       '从这一天出发？',
-      `<p class="departure-rule">出发以后，这段过去就不能再改了。关掉游戏，岛上的时间也照常走。</p>
+      `<p class="departure-rule">出发后，过去不能再改。岛上与现实等速，关掉游戏也一样。</p>
       <div class="confirm-start">${card(d)}<div>
       <h3>我去${e(d.island.trim())}</h3>
       <p>${e(d.date)}　${hm(d.startMinute)}<br>连我在内，${d.count + 1} 个人去 ${d.count + 1} 座岛。</p>
@@ -362,9 +423,7 @@ export function openJournal(app, d, api) {
     ${line ? `<p class="launch-place">${e(line)}</p>` : ''}
     <div class="launch-paper">
       ${inkArt(d.ink)}
-      <span>${d.ink.length ? '出发前的 ' + d.ink.length + ' 笔' : '留白的明信片'}
-        <small>每人带走一张，可以接着画。</small>
-      </span>
+      <span>${d.ink.length ? '明信片 · ' + d.ink.length + ' 笔' : '留白的明信片'} · 每人一张</span>
     </div>
     ${
       d.custom
@@ -430,7 +489,10 @@ export function openJournal(app, d, api) {
     button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   function command(a, v, source) {
+    if (a.startsWith('seat') && seats.command(a, v)) return
     switch (a) {
+      case 'lifePart':
+        return findPart(Number(v))
       case 'why':
         return dialog(
           '认识那一天的自己',
@@ -574,7 +636,12 @@ export function openJournal(app, d, api) {
       case 'markClear':
         return markTrial?.(a, v)
       case 'editPast':
-        return go(1)
+        go(1)
+        return findPart(1)
+      case 'editSeats':
+        go(1)
+        seats.pick(d.answers.unwind == null && d.answers.reading != null ? 'reading' : 'unwind', true)
+        return
       case 'editMemory':
         go(1)
         $(`input[data-field="memories.${v}.title"]`, root)?.focus()

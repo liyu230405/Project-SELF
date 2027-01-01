@@ -509,6 +509,29 @@ dialog > header .round {
   flex: 1;
   min-width: 0;
 }
+.list-row .row-content {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  color: var(--deep);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.row-content > b {
+  flex: 0 1 auto;
+  min-width: min(4em, 45%);
+}
+.row-content .row-fact {
+  min-width: 0;
+  max-width: 57%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+}
+.row-content > b:only-child {
+  min-width: 0;
+}
 .list-row .icon {
   color: var(--sea);
 }

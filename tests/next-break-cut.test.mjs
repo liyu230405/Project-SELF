@@ -131,7 +131,7 @@ test('第一次换座可能比第三回晚很多天。两个剪口分别计数�
 
 test('接续保留旧八页、旧书签和原有空缺。算到同一分钟，下一次坐下才开始计数', async () => {
   const old = startRecord(draft(2), epoch, 10)
-  const { checkpoint, starts } = seal(old.draft, old.seed, '2026-12-30')
+  const { checkpoint, starts } = seal(old.draft, old.seed, '2026-12-30', NOTES)
   const live = createWorld(checkpoint, starts, old.seed, NOTES)
   // This historical fixture bypasses baseWorld, which normally binds the log.
   bindBook(live, old)

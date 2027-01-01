@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DAY, visibleEvents, sceneAt } from '../next/events.js'
-import { advance } from '../next/world.js'
-import { blank, sample } from '../next/origin.js'
-import { CHEST, OFFERS, useEdition } from '../next/editions.js'
+import { advance, createWorld } from '../next/world.js'
+import { blank, sample, seal } from '../next/origin.js'
+import { CHEST, NOD, OFFERS } from '../next/editions.js'
+import { bindBook } from '../next/book-owner.js'
 import { currentVisit, offerReturn } from '../next/reunion.js'
 import { presentForMe, rememberRefusal } from '../next/gift-memory.js'
 import { workFor } from '../next/shared-gifts.js'
@@ -49,10 +50,17 @@ const writer = (w, r) => {
   }
   return { w, r, run, play, to, go, copy }
 }
+// The original social choices were interpreted at departure, before
+// anyone had moved or exchanged a gift. Replay that part, too.
+function historicalWorld(r, rules) {
+  const { checkpoint, starts } = seal(r.draft, r.seed, '2026-12-30', rules)
+  const w = createWorld(checkpoint, starts, r.seed, rules)
+  bindBook(w, r)
+  return w
+}
 function baker(earlier) {
-  const r = startRecord(draft, epoch, 19),
-    w = baseWorld(r)
-  if (earlier) useEdition(w, earlier)
+  const r = startRecord(draft, epoch, 19)
+  const w = earlier ? historicalWorld(r, earlier) : baseWorld(r)
   const ops = writer(w, r)
   const { go, play, to } = ops
   go('南栖')
@@ -265,7 +273,7 @@ test('旧程序能在同一件小卷上问两次。换版时不收回桌上的�
 
 test('原件暂时搁在家中架上，拒绝仍按当时那两个人记住。旧架没有替人取回的动作', async () => {
   const r = startRecord({ ...sample(), date: '2024-06-01', count: 2 }, epoch, 13)
-  const w = baseWorld(r)
+  const w = historicalWorld(r, NOD)
   const [p, friend] = w.people
   advance(w, 53960)
   assert.deepEqual(p.relationships[1].keptWorks, [52])
@@ -283,7 +291,11 @@ test('原件暂时搁在家中架上，拒绝仍按当时那两个人记住。�
   assert.equal(workFor(p, friend).id, 102)
   assert.equal(p.relationships[-1], undefined)
   assert.deepEqual(w.me.known, [])
-  await writer(w, r).copy()
+  const { world, record } = await continueRecord(oldFile({ w, r }, NOD), now(w))
+  const expected = structuredClone(w)
+  delete expected.replayEdition
+  assert.deepEqual(world, expected)
+  await writer(world, record).copy()
   // Probe a possible future rearrangement without taking a turn for its owner.
   const copy = structuredClone(w)
   const [maker, other] = copy.people

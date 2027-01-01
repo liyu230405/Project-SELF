@@ -26,6 +26,7 @@ const css = (
     [
       'theme',
       'journal',
+      'seat-page',
       'world',
       'landing',
       'cinema',

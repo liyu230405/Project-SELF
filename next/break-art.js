@@ -749,3 +749,6 @@ function hands(c, p, pose) {
     group(left, cast) + group(right, cast) + (drinking ? mug(p) : '') + group(left, palm) + group(right, palm)
   )
 }
+
+// The departure table uses the same places, before anyone sits down.
+export { light, palette, windowDetails, doorway, desk, chair }

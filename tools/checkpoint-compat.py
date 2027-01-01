@@ -309,7 +309,7 @@ def check_wooden_draft(browser, builds):
     with fresh_page(browser, builds) as page:
         page.set_viewport_size({"width": 360, "height": 740})
         v4 = "self.checkpoint.v4.draft"
-        v5 = "self.checkpoint.v5.draft"
+        v6 = "self.checkpoint.v6.draft"
         page.goto(BEFORE)
         click(page, "new")
         page.locator('[data-field="name"]').fill("野棠")
@@ -318,21 +318,21 @@ def check_wooden_draft(browser, builds):
         click(page, "exitDraft")
         page.goto(SITE)
         old = raw(page, v4)
-        check(json.loads(old)["data"]["bread"] == "save" and raw(page, v5) is None, "Wrong earlier draft")
+        check(json.loads(old)["data"]["bread"] == "save" and raw(page, v6) is None, "Wrong earlier draft")
         page.goto(AFTER)
         click(page, "library")
         click(page, "copyOldDraft", "v4.draft")
         click(page, "confirm")
         expect(page.locator('[data-field="name"]')).to_have_value("野棠")
         click(page, "chapter", 1)
-        expect(page.locator(".mark-note")).to_contain_text("可留空")
+        expect(page.locator(".mark-note")).to_contain_text("木片拆开后，怎么记住顺序？")
         click(page, "markTry")
         click(page, "markPiece", 2)
         click(page, "markPlace", "edge")
         click(page, "markApply")
         click(page, "exitDraft")
         page.goto(SITE)
-        newer = raw(page, v5)
+        newer = raw(page, v6)
         copied = json.loads(newer)["data"]
         check(copied.pop("marking") == "edge", "Missing mark on the copy")
         check(copied == json.loads(old)["data"] and raw(page, v4) == old, "Older journal changed")
@@ -341,7 +341,7 @@ def check_wooden_draft(browser, builds):
         page.locator('[data-field="name"]').fill("南枝")
         click(page, "exitDraft")
         page.goto(SITE)
-        check(raw(page, v5) == newer, "Old journal overwrote the new one")
+        check(raw(page, v6) == newer, "Old journal overwrote the new one")
         revised = raw(page, v4)
         check(json.loads(revised)["data"]["name"] == "南枝", "Old draft no longer usable")
         page.goto(AFTER)
@@ -352,9 +352,91 @@ def check_wooden_draft(browser, builds):
         click(page, "markTry")
         click(page, "markClear")
         click(page, "exitDraft")
-        check(raw(page, v4) == revised and "marking" not in json.loads(raw(page, v5))["data"],
+        check(raw(page, v4) == revised and "marking" not in json.loads(raw(page, v6))["data"],
               "Clearing the choice crossed journal versions")
         print("✓ old journal and new wooden trial, independent edits preserved on both clients", flush=True)
+
+
+def check_seat_draft(browser, builds):
+    """A draft may be copied and changed. A running voyage keeps its past."""
+    with fresh_page(browser, builds) as page:
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.emulate_media(reduced_motion="reduce")
+        page.set_default_timeout(45000)
+        v5 = "self.checkpoint.v5.draft"
+        v6 = "self.checkpoint.v6.draft"
+        page.goto(BEFORE)
+        click(page, "new")
+        page.locator('[data-field="name"]').fill("南枝")
+        page.locator('[data-field="startMinute"]').fill('08:20')
+        click(page, "forward")
+        click(page, "breadHabit", "save")
+        click(page, "markTry")
+        click(page, "markPlace", "edge")
+        click(page, "markApply")
+        click(page, "forward")
+        click(page, "chapter", 2)
+        click(page, "group", 1)
+        for i, key in [(8, "1"), (15, "2")]:
+            click(page, "jumpQ", i)
+            page.keyboard.press(key)
+        click(page, "exitDraft")
+        page.goto(SITE)
+        original = raw(page, v5)
+        data = json.loads(original)["data"]
+        check(data["answers"] == dict(unwind=0, reading=1) and data["marking"] == "edge" and
+              data["bread"] == "save" and raw(page, v6) is None, "Expected the edition 22 journal")
+        page.goto(AFTER)
+        click(page, "library")
+        click(page, "copyOldDraft", "v5.draft")
+        click(page, "confirm")
+        click(page, "chapter", 1)
+        expect(page.locator('[data-a="seatTopic"][data-v="reading"]')).to_contain_text("略偏窗边")
+        click(page, "seatWhen")
+        click(page, "seatTest", "window")
+        click(page, "seatKeep")
+        click(page, "exitDraft")
+        page.goto(SITE)
+        fresh = raw(page, v6)
+        check(json.loads(fresh)["data"] == dict(data, tiredSeat="window"), "Other answers changed")
+        check(raw(page, v5) == original, "Copy changed the first journal")
+
+        page.goto(BEFORE)
+        click(page, "draft")
+        click(page, "chapter", 6)
+        click(page, "forward")
+        click(page, "confirm")
+        click(page, "collect")
+        click(page, "make")
+        click(page, "peekNext")
+        click(page, "filmMark")
+        click(page, "returnHere")
+        page.goto(SITE)
+        old = slots(page, CURRENT)[0]
+        key = CURRENT + old["id"]
+        before = raw(page, key)
+        check(old["rules"] == "isles-nod-22" and old["min"] == 0 and old["draft"] == data,
+              "Expected an original voyage with two seat answers")
+        check(raw(page, v6) == fresh, "Launching an old draft damaged the new one")
+        page.clock.set_fixed_time(EPOCH / 1000 + 8 * 3600)
+        page.goto(AFTER)
+        click(page, "library")
+        click(page, "historical", old["id"])
+        click(page, "confirm")
+        expect(page.locator("#game-day")).to_contain_text("16:20", timeout=30000)
+        click(page, "diary")
+        click(page, "origin")
+        expect(page.locator("dialog .self-page")).to_contain_text("和熟人小聚")
+        expect(page.locator("dialog .tired-seat")).to_have_count(0)
+        page.goto(SITE)
+        copies = [r for r in slots(page, CURRENT) if r["id"] != old["id"]]
+        check(len(copies) == 1 and raw(page, key) == before, "Lost the original voyage")
+        copy = copies[0]
+        check(copy["chapters"] == [dict(rules=old["rules"], min=480, count=2)], "Wrong chapter boundary")
+        for field in ("epoch", "draft", "log", "glimpses", "markers"):
+            check(old[field] == copy[field], "Lost a part of the previous journey: " + field)
+        check(raw(page, v6) == fresh, "The current draft was replaced")
+        print("✓ edition 22 journal copy and an eight-hour continuation without crossing histories", flush=True)
 
 
 def run():
@@ -363,6 +445,7 @@ def run():
     parser.add_argument("current", type=Path, help="CHECKPOINT.html with versioned saves")
     parser.add_argument("--sill", type=Path, help="Also rehearse continuation from the e0223bf window build")
     parser.add_argument("--folds", type=Path, help="Check a real v4 draft made in the 5ed1897 build")
+    parser.add_argument("--seats", type=Path, help="Check an edition 22 draft and voyage from before the seat trials")
     args = parser.parse_args()
     builds = {BEFORE: args.preview.resolve(strict=True), AFTER: args.current.resolve(strict=True)}
     with sync_playwright() as pw:
@@ -377,6 +460,8 @@ def run():
                 check_continuation(browser, {BEFORE: args.sill.resolve(strict=True), AFTER: builds[AFTER]})
             if args.folds:
                 check_wooden_draft(browser, {BEFORE: args.folds.resolve(strict=True), AFTER: builds[AFTER]})
+            if args.seats:
+                check_seat_draft(browser, {BEFORE: args.seats.resolve(strict=True), AFTER: builds[AFTER]})
         finally:
             browser.close()
 

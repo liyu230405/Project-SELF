@@ -1,5 +1,6 @@
 import { ITEMS, PROBES, probeBasis } from './identity.js'
-import { deriveHabits, HABITS, habitSummary } from './habits.js'
+import { deriveHabits, HABITS, habitSummary, seatQuestion, dailyQuestion } from './habits.js'
+import { seatPhrase } from './seat-study.js'
 import { breadNote, usualBread } from './bread-note.js'
 import { markLine, markNote } from './mark-note.js'
 import { portrait, hm, pastMemories } from './origin.js'
@@ -11,6 +12,10 @@ const hasBasis = (r, x) => x.answered || x.corrected || r.shifts[x.id] !== 0
 // Use only words the player chose. The departure slip stays meaningful even
 // when the only thing known about a person is what they do with a bread roll.
 export function keepsake(d) {
+  if (d.tiredSeat || d.answers.unwind != null || d.answers.reading != null) {
+    const first = seatPhrase(d, 'unwind') || seatPhrase(d, 'reading')
+    return first + seatPhrase(d, 'tiredSeat')
+  }
   if (d.bread) return '餐包剩下一角，我会' + usualBread(d) + '。'
   if (d.marking) return markLine(d.marking)
   if (d.interests.length) return '那时我喜欢' + d.interests[0] + '。'
@@ -20,8 +25,8 @@ export function keepsake(d) {
   return ''
 }
 
-function answerRow(d, id, edit, label) {
-  const q = questions.get(id)
+function answerRow(d, id, edit, label, atSeat = false) {
+  const q = atSeat ? dailyQuestion(questions.get(id)) : questions.get(id)
   const text = q.choices[d.answers[id]].label
   return `<div class="said"><span><small>${e(q.context)}</small>${e(text)}</span>${
     edit
@@ -43,7 +48,7 @@ export function pairedChoices(d, report) {
   const edges = new Set(HABITS.map((h) => h.id))
   const pairs = []
   for (const axis of report.axes) {
-    const chosen = axis.evidence.map((id) => questions.get(id))
+    const chosen = [...questions.values()].filter((q) => q.axis === axis.id && hasAnswer(d, q))
     const weight = (q) => q.choices[d.answers[q.id]].value
     const best = (sign) =>
       chosen
@@ -62,8 +67,17 @@ export function pairedChoices(d, report) {
   return pairs.sort((a, b) => b.local - a.local)
 }
 
+function seats(d, edit) {
+  const chosen = ['unwind', 'reading'].filter((id) => d.answers[id] != null)
+  if (!d.tiredSeat && !chosen.length) return ''
+  return `<section class="contrast"><h2>那时的习惯</h2>
+    ${chosen.length ? `<div class="in-context" data-pair="seats">${chosen.map((id) => answerRow(d, id, edit, 'pair', true)).join('')}</div>` : ''}
+    ${d.tiredSeat ? `<p class="tired-seat">${e(seatPhrase(d, 'tiredSeat'))}</p>` : ''}
+    ${edit ? link('editSeats', '回桌边试试', 'pen') : ''}
+    </section>`
+}
 function parallels(d, r, edit) {
-  const pairs = pairedChoices(d, r)
+  const pairs = pairedChoices(d, r).filter((pair) => !r.separateSeats || !pair.ids.some(seatQuestion))
   if (!pairs.length) {
     // A single answer outside the nine island habits must be visible too.
     const other = ITEMS.find(
@@ -81,25 +95,17 @@ function parallels(d, r, edit) {
 
 function everyday(d, report, edit) {
   const person = { traits: report.traits, habits: deriveHabits(d, report) }
-  const chosen = HABITS.map((h) => habitSummary(person, h.id)).filter((x) => x.answered)
+  const chosen = HABITS.map((h) => habitSummary(person, h.id)).filter(
+    (x) => x.answered && !(report.separateSeats && seatQuestion(x.id)),
+  )
   if (!chosen.length) return ''
-  const highlight =
-    chosen.find((x) => (person.traits[x.axis] - 50) * (x.base - 50) <= 0 && !x.uncertain) ?? chosen[0]
-  // The literal answer comes first, including a midpoint. The lean below
-  // it also reflects other answers, edits and explicitly attributed memories.
-  const outlook = (x) =>
-    x.uncertain
-      ? '两种做法都有可能。'
-      : (Math.abs(x.base - 50) < 15 ? '稍偏向' : '更偏向') + '「' + (x.base < 50 ? x.low : x.high) + '」。'
   return `<details class="day-habits">
-    <summary>带到岛上的习惯　·　${chosen.length} 个场景${ic('down', 16)}
-      <small>${e(highlight.notes[0])}</small></summary>
+    <summary>日常习惯　·　${chosen.length} 项${ic('down', 16)}</summary>
     ${chosen
       .map((x) => {
         const q = questions.get(x.id)
         return `<article>
-        <b>${e(x.notes[0])}</b>
-        <small>${e(x.name)}，${e(outlook(x))}</small>
+        <span>${e(x.name)} · ${e(q.choices[d.answers[x.id]].label)}</span>
         ${edit ? btn('reviewQ', '改选', 'pen', 'link', q.index, `aria-label="改选${e(q.context)}" data-from="habit-${q.id}"`) : ''}
       </article>`
       })
@@ -111,7 +117,6 @@ function probeFeedback(d, r, edit) {
   const rows = r.probes.filter((q) => q.response != null)
   if (!rows.length) return ''
   return `<section class="probe-comparison"><h2>换个场景试试</h2>
-    <p class="quiet">对照一下自己的选择。这几件事只留在手记里。</p>
     ${rows
       .map((p) => {
         const i = PROBES.findIndex((q) => q.id === p.id),
@@ -125,7 +130,7 @@ function probeFeedback(d, r, edit) {
         <div class="in-context"><div><small>我的选择</small>${e(q.choices[p.response].label)}</div>
           <div><small>按平时的习惯猜</small>${known && p.index === p.response ? '也会选这一项' : e(guess)}</div></div>
         ${edit ? btn('reviewProbe', '重新选', 'pen', 'link', i, `aria-label="重新选第 ${i + 1} 个场景" data-from="probe-${p.id}"`) : ''}
-        ${known ? `<details data-fold="${p.id}"><summary>为什么这样猜${ic('down', 16)}</summary><small>${e(p.reason)}改过偏好后，这里的猜想会跟着变。</small></details>` : ''}
+        ${known ? `<details data-fold="${p.id}"><summary>为什么这样猜${ic('down', 16)}</summary><small>${e(p.reason)}</small></details>` : ''}
       </article>`
       })
       .join('')}
@@ -145,8 +150,7 @@ function axisRow(d, r, x, edit) {
     <span class="axis-data"><b>${x.name}</b><small>${x.answered}/${x.total} 题</small>
       <span class="scale">${x.low}<i style="--bias:${x.score}%"></i>${x.high}</span>
       <strong>${basis ? x.score : '—'}</strong>${ic('down', 15)}</span></summary>
-    <p>${x.description}</p>
-    ${basis ? `<small>${e(values.join('　·　'))}</small>` : '<small>留空时，两边都可以。</small>'}
+    ${basis ? `<small>${e(values.join('　·　'))}</small>` : ''}
     ${memories.map((m) => `<small>《${e(m.title)}》${m.shift > 0 ? '+' : ''}${m.shift}</small>`).join('')}
     ${
       edit
@@ -161,34 +165,30 @@ function axisRow(d, r, x, edit) {
 function more(d, r) {
   const done = r.answered,
     answers = Object.keys(d.probes).length
+  const included = [
+    d.answers.supper != null && '食堂试吃',
+    d.answers.unwind != null && '忙完',
+    d.answers.reading != null && '读完书',
+  ].filter(Boolean)
   const preview = done
-    ? `已选 ${done} / ${r.total}${d.answers.supper != null ? '，含食堂试吃' : ''}`
-    : `${r.total} 个生活场景，挑想说的就好`
+    ? `已选 ${done} / ${r.total}${included.length ? '，含' + included.join('、') : ''}`
+    : `${r.total} 个情境`
   const total = PROBES.length
-  return `<section class="more-scenes"><h2>还想补充什么？</h2>
+  return `<section class="more-scenes" aria-label="补充情境">
     ${row('chapter', '更多选择', preview, 'pen', 2)}
-    ${row('chapter', '换个场景试试', `${answers ? '已试 ' + answers + ' / ' + total : total + ' 个新场景'}，只对照，不改习惯`, 'eye', 3)}
+    ${row('chapter', '猜猜我会怎么选', `只作对照 · ${answers} / ${total}`, 'eye', 3)}
   </section>`
 }
 
-export function review(d, edit = false) {
-  const r = portrait(d)
-  const any =
-    d.interests.length ||
-    d.values.length ||
-    d.memories.length ||
-    d.bread ||
-    d.marking ||
-    r.answered ||
-    Object.keys(d.overrides).length
+export function review(d, edit = false, edition) {
+  const r = portrait(d, edition)
   const tally = !edit && r.answered ? `补充情境 ${r.answered} / ${r.total}` : ''
   return `<section class="self-page">
     <header class="self-name">
       <div class="mini portrait">${avatar(d.look)}</div>
-      <div><h1>${e(d.name.trim() || '那一天的我')}</h1>
-      <small>${e(d.date)}　${hm(d.startMinute)}</small></div>
+      <h1>${e(d.name.trim() || '那一天的我')}</h1>
+      <time>${e(d.date)}　${hm(d.startMinute)}</time>
     </header>
-    ${!any ? `<p>这一页还空着。${edit ? '可以留下一件常做的事，也可以直接出发。' : ''}</p>` : ''}
     ${
       d.interests.length || d.values.length
         ? `<div class="favours">
@@ -198,6 +198,7 @@ export function review(d, edit = false) {
         : ''
     }
     ${edit ? link('editPast', d.interests.length || d.values.length || d.memories.length ? '改爱好和往事' : '记下爱好和往事', 'pen') : ''}
+    ${r.separateSeats ? seats(d, edit) : ''}
     ${breadNote(d)}
     ${edit && d.bread ? link('editHabit', '换个吃法', 'pen') : ''}
     ${d.marking ? markNote(d.marking, edit) : ''}
@@ -220,8 +221,7 @@ export function review(d, edit = false) {
         : ''
     }
     <details class="preferences" data-fold="all"><summary>${edit ? '细调平时的偏好' : '平时的偏好'}${ic('down', 16)}
-      ${tally ? `<small>${tally}</small>` : ''}</summary>
-      ${edit ? '<p class="quiet">手调后，平时的偏好以你设的为准。遇到答过的事，仍会多听一听当时的选择。</p>' : ''}
+      ${tally ? `<span>${tally}</span>` : ''}</summary>
       ${r.axes.map((x) => axisRow(d, r, x, edit)).join('')}
     </details>
     ${probeFeedback(d, r, edit)}

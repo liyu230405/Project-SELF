@@ -38,18 +38,6 @@ import { review } from './journal.js'
 const empty = (text) => `<p class="note">${e(text)}</p>`
 const tab = (a, label, icon, shortcut, v = '') =>
   btn(a, label, icon, 'dock-tab', v, `title="${label}　${shortcut}"`)
-const caption = {
-  码头: '小船系在栈桥旁。可以查阅本岛的留言册，也可以乘船去别的岛。',
-  住处: '进门的地方有两扇窗，桌上放着出发前的手记。',
-  海边: '沿着潮线走，有时会捡到光滑的白贝壳。',
-  菜园: '在这里找几颗种子，做成小盆栽，可以带回住处养在窗边。',
-  图书馆: '空白的卡片，刚好可以记一点今天的事。',
-  工坊: '窗边的木屑还带着松香。',
-  电台: '本岛的街巷和其他岛的电台，偶尔会响起你留下的话。',
-  面包店: '烤炉边备好了面粉，今天想试试什么？',
-  潮汐站: '展开记录纸，看看潮水从哪里来。',
-  灯塔: '窗外是整片海。转过身，可以把此刻留在相纸上。',
-}
 const FORMATTER = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'UTC' })
 export function openIsland(app, record, w, api) {
   const paper = $('#paper')
@@ -135,10 +123,10 @@ export function openIsland(app, record, w, api) {
     $('#here').innerHTML = atSite()
       ? seeing
         ? `<button data-a="person" data-v="${seeing.id}">${ic('calendar', 22)}
-          <span>见到了${e(seeing.name)}<small>${e(me.place)} · 打开约纸</small></span>${ic('next', 17)}</button>`
+          <span>在${e(me.place)}见到${e(seeing.name)}</span>${ic('next', 17)}</button>`
         : `<button data-a="here">
-        ${ic(siteIcon(me.place), 24)}<span>我在${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
-      : `<button data-a="places">${ic('pin', 24)}<span>散步中<small>找个地方停下</small></span>${ic('next', 17)}</button>`
+        ${ic(siteIcon(me.place), 24)}<span>我在${e(me.place)}${people.length ? ' · 身边有' + people.length + '人' : ''}</span>${ic('next', 17)}</button>`
+      : `<button data-a="places">${ic('pin', 24)}<span>散步中</span>${ic('next', 17)}</button>`
     $('#scene-nav').innerHTML = going ? `<span class="route">前往 ${e(going)}…</span>` : ''
     $('.dock [data-a="contacts"]').classList.toggle(
       'new',
@@ -339,8 +327,7 @@ export function openIsland(app, record, w, api) {
     if (home && home.day > today.day + 1) fairs.push(home)
     dialog(
       '群岛开放日',
-      `<p>八处场地，轮流开门。来去自由，告示上只写时间和地方。</p>
-      ${fairs
+      `${fairs
         .map((f) => {
           const date = calendar(cp, f.start).date.slice(5).replace('-', ' 月 ') + ' 日'
           const which = f.day === today.day ? '今天' : f.day === today.day + 1 ? '明天' : '我岛的下一场'
@@ -365,8 +352,7 @@ export function openIsland(app, record, w, api) {
           }
           </div></article>`
         })
-        .join('')}
-      <small>开放日以前也能去走走。其他人会看天气，也会有自己的打算。</small>`,
+        .join('')}`,
       btn('cross', '看看海图', 'compass', 'secondary'),
     )
   }
@@ -396,7 +382,7 @@ export function openIsland(app, record, w, api) {
     if (button) {
       $('b', button).textContent = '这里有变化，再看看'
       $('small', button).textContent = '这次点按不会拾取材料'
-    } else offer.innerHTML = row('here', '这里有变化', '重新看看展台和材料', 'eye')
+    } else offer.innerHTML = row('here', '重新查看展台和材料', '', 'eye')
     const title = $('.print > small', paper)
     if (title) title.textContent = '刚才看到的展品'
     delete offer.dataset.gather
@@ -429,31 +415,25 @@ export function openIsland(app, record, w, api) {
         ? row(
             'collect',
             '拾取' + practice(th).material,
-            '可制作' + practice(th).small + ' · 这里一天一次',
+            '可制作' + practice(th).small + ' · 每日一次',
             'shell',
             key,
           )
         : empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。')
     const pickup = th ? `<div data-gather="${e(key)}" aria-live="polite">${materials}</div>` : ''
     const guide = !!$('#first-steps article[data-landing]:not([data-evening])')
-    const where =
-      me.place === '码头' && me.island === me.home && guide
-        ? '我住在这座岛上。还有' +
-          '零一两三四五六七八'[record.draft.count] +
-          '个我，各住一座岛。可以坐船去看看。'
-        : caption[me.place]
-    const content = `<p>${changed ? '材料换了，刚才没取东西。' : where}</p>
+    const content = `${changed ? '<p>材料换了，刚才没取东西。</p>' : ''}
       ${guide ? pickup : ''}
       ${rests.siteLink()}
       ${table.siteLink()}
-      ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
+      ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair), 'pen', fair.day) : ''}
       <div data-nearby aria-live="polite">${nearby}</div>
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3>${exhibit(found)}<p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
-      ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
+      ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '', 'boat') + (me.island !== me.home ? row('seek', '读卡记下通信地址', '', 'mail') : '') : ''}
       ${me.place === '码头' ? knots.siteLink() : ''}
       ${me.place === '码头' ? almanacRow() : ''}
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
-      ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
+      ${me.place === '电台' ? row('broadcast', '向群岛公开广播', '', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.name + ' · ' + cp.date, 'book') : ''}
       ${guide ? '' : pickup}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
@@ -464,8 +444,7 @@ export function openIsland(app, record, w, api) {
     const visiblyHere = localPeople(w)
     dialog(
       '在' + me.island + '走走',
-      `<p>${flat ? '点地图上的地名也能到。' : '点地面散步，点地名走过去。'}</p>
-      <div class="site-list">${accessible
+      `<div class="site-list">${accessible
         .map((x) => {
           const list = visiblyHere.filter((p) => p.place === x)
           const info =
@@ -492,8 +471,7 @@ export function openIsland(app, record, w, api) {
   function sail() {
     dialog(
       '群岛海图',
-      `<p>每一座岛都有自己的生活。到达后，去码头翻翻通信卡片，或走近岸边的身影。</p>
-      ${almanacRow()}
+      `${almanacRow()}
       <div class="archipelago">${w.islands
         .map((x, i) => {
           const port = me.known.map((id) => who(w, id)).find((p) => p.island === x)
@@ -539,8 +517,8 @@ export function openIsland(app, record, w, api) {
               id,
             )
           })
-          .join('') || empty('目前还没有通信地址。乘船到其他岛，在码头读署名卡片，或者亲自走到对方身边。')),
-      btn('cross', '去海图看看', 'boat', 'primary'),
+          .join('') || empty('目前还没有通信地址。')),
+      btn('cross', me.known.length ? '去海图看看' : '去外岛码头找署名卡', 'boat', 'primary'),
     )
   }
   // A contact sheet may outlive the encounter that opened it. Leave
@@ -616,7 +594,7 @@ export function openIsland(app, record, w, api) {
       `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
       <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${contact}</small></p></div>
-      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', '打个招呼', first != null ? '看看现在方不方便聊聊' : '停下来说话就交换署名卡', 'user', id) : '')}
+      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', '打个招呼', first != null ? '' : '可能互换署名卡', 'user', id) : '')}
       ${
         p
           ? agenda.personal(id) +
@@ -624,9 +602,9 @@ export function openIsland(app, record, w, api) {
         ${address.note(id)}
         ${notebook.personLink(id)}
         ${rests.itemLink(id)}
-        ${row('letter', '写封信', '问候、聊聊过去或说说自己想要的距离', 'pen', id)}
-        ${!paper && !card ? row('invite', '约个时间见面', '对方可以拒绝或改约', 'calendar', id) : ''}
-        ${near && !busy ? row('bag', '想送点东西', '打开随身背包', 'heart') : ''}
+        ${row('letter', '写封信', '', 'pen', id)}
+        ${!paper && !card ? row('invite', '邀请见面', '', 'calendar', id) : ''}
+        ${near && !busy ? row('bag', '挑件礼物', '', 'heart') : ''}
         ${address.settingsLink(id)}
         ${lines.length ? '<h3>最近的来往</h3>' + entries(lines, id) : ''}`
           : ''
@@ -652,23 +630,20 @@ export function openIsland(app, record, w, api) {
     dialog(
       broadcast ? '留在电台的话' : '写给' + p.name,
       `${broadcast ? '' : address.note(id)}
-      <label class="field"><b>${broadcast ? '大家都可能听见，不要留私人信息。' : '写句问候，或聊聊共同经历过的一件事。'}</b>
-      <textarea id="letter" rows="5" maxlength="500" placeholder="${broadcast ? '此时此刻，你想说点什么？' : '见字如面。'}"></textarea></label>
+      <label class="field">${broadcast ? '<b>公开广播，请勿留下私人信息。</b>' : ''}
+      <textarea id="letter" rows="5" maxlength="500" aria-label="${broadcast ? '广播内容' : '信的正文'}"></textarea></label>
       ${
         broadcast
-          ? `<label class="field letter-intent"><b>播出后</b>
-            <select id="beacon"><option value="no">只播出这段话</option><option value="yes">附上来这座电台的路线</option></select></label>
-            <small>听众自己决定来不来。附路线不会约定见面。</small>`
-          : `<label class="field letter-intent"><b>想明确告诉他什么？</b>
-        <select id="intent"><option value="">按信里的话理解</option>
+          ? `<label class="field letter-intent">
+            <select id="beacon" aria-label="广播范围"><option value="no">只播出这段话</option><option value="yes">附上来这座电台的路线</option></select></label>`
+          : `<label class="field letter-intent">
+        <select id="intent" aria-label="这封信的用意"><option value="">按信里的话理解</option>
         ${Object.entries(INTENTS)
           .map(([key, label]) => `<option value="${e(key)}">${e(label)}</option>`)
           .join('')}
         </select></label>
-        <p id="mail-effect" role="status" aria-live="polite"></p>
-        <small>收信安排不会取消已有约定。需要见面，请单独发出邀约。</small>`
-      }
-      <p class="quiet">${broadcast ? '广播原文照播。只有你选择附上路线，它才会进入听众的出行考虑。' : '这里只用本地规则理解有限的话题，回信来自预写语句。'}</p>`,
+        <p id="mail-effect" role="status" aria-live="polite"></p>`
+      }`,
       btn('send', broadcast ? '公开留言' : '寄出', 'mail', 'primary', id),
     )
     $('#letter').focus()
@@ -681,7 +656,7 @@ export function openIsland(app, record, w, api) {
     dialog(
       '我的手记',
       `<div class="day-overview"><b>${c.date}　${c.time}</b><p>第 ${c.day} 天　·　${e(me.island)}　·　${me.away ? '散步中' : e(me.place)}</p>
-      <small>只记录我亲历或获知的事。旁观片段不会写进我的记忆。</small></div>
+      </div>
       ${row('origin', '出发前的我', cp.date + '　' + hm(cp.startMinute), 'user')}
       ${folds.indexLink()}
       ${album.entrance()}
@@ -706,19 +681,19 @@ export function openIsland(app, record, w, api) {
         }
       导出能保留经历，重新导入仍有相同上限。</p>`
       : ''
-    const backup = row('backup', '导出备份', '明文 JSON · 请妥善保管', 'save')
+    const backup = row('backup', '导出备份', '明文 JSON', 'save')
     dialog(
       '群岛生活',
       `<small>${saveIssue ? '最新进度只在此窗口' : '本机独立存档'}　·　${e(cp.name)}　·　<span data-save-stamp>${stamp(w.min)}</span></small>
       ${saveIssue ? `<p role="alert" class="warning">还没保存。${e(saveIssue)}</p>` : ''}${usage}
       ${saveIssue ? backup : ''}
-      ${row('origin', '出发前的我', '习惯、选择和往事', 'book')}
-      ${row('saveNow', saveIssue ? '重试保存' : '保存到本机', saveIssue ? '成功后继续自动存档' : '行动后自动存档', 'check')}
+      ${row('origin', '出发前的我', '', 'book')}
+      ${row('saveNow', saveIssue ? '重试保存' : '保存到本机', '', 'check')}
       ${saveIssue ? '' : backup}
       ${row('screen', '切换全屏', '', 'expand')}
-      ${row('openArrival', '登岛提示', '接着做自己的事，或旁观另一个我', 'compass')}
+      ${row('openArrival', '登岛提示', '', 'compass')}
       ${row('help', '玩法与隐私', '', 'info')}
-      ${row('leave', '回到扉页', '离开后按实际经过的时间继续', 'fold')}`,
+      ${row('leave', '回到扉页', '时间照常走', 'fold')}`,
       btn('close', '继续生活', 'right', 'primary'),
       'ledger-menu',
     )
@@ -975,7 +950,7 @@ export function openIsland(app, record, w, api) {
       case 'origin':
         return dialog(
           '出发前的我',
-          review(record.draft),
+          review(record.draft, false, record.chapters?.[0].rules ?? record.rules),
           btn('close', '合上手记', '', 'secondary'),
           'archive',
         )

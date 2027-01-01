@@ -1,6 +1,7 @@
 import { clamp, dayOf, islandOf, midnight, pick, record, roll } from './events.js'
 import { fairKit } from './fair-kit.js'
-import { FAIR, MEETING, since } from './editions.js'
+import { publicCompany } from './habits.js'
+import { FAIR, MEETING, SEATS, since } from './editions.js'
 
 // These are things a visitor can do alone even if nobody else turns up.
 const venues = ['图书馆', '菜园', '工坊', '海边', '电台', '灯塔', '面包店', '潮汐站']
@@ -62,7 +63,8 @@ export function planOuting(w, p, day, { weekend, practice, habitScore, valueWeig
     roll(w, p.id, 338, day) < 0.25 + t.risk * 0.003 + t.novelty * 0.003 - t.autonomy * 0.002
   if (!radio) {
     const affinity = p.interests.some(theme => practice(theme).place === fair.place)
-    const company = fair.place === '图书馆' ? habitScore(p, 'reading') : t.social
+    const company = fair.place !== '图书馆' ? t.social :
+      since(w, SEATS) ? publicCompany(p, 'reading') : habitScore(p, 'reading')
     const turnout = (weekend ? 0.18 : 0.05) + company * 0.0044 + t.risk * 0.0017 + t.novelty * 0.0017 +
       valueWeight(p, '亲密') * 0.12 + (affinity ? 0.17 : 0) - t.autonomy * 0.001
     if (roll(w, p.id, 337, day) >= Math.max(0.05, turnout)) return null

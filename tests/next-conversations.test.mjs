@@ -17,6 +17,8 @@ function fiction() {
     count: 3,
     interests: ['阅读'],
     answers: { reading: 4, unwind: 4 },
+    // Her inclination to talk to a stranger is independent of her two seats.
+    overrides: { social: 85 },
   }
   const r = startRecord(draft, epoch, 65)
   return { r, w: baseWorld(r) }
