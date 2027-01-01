@@ -50,16 +50,23 @@ export function besidePeer(frame, owner) {
   return owner === a ? b : owner === b ? a : null
 }
 
+// Follow a particular decision. A later book of the same title, a
+// stranger's gift and today's live project all have different identities.
+export function firstProject(works, owner) {
+  return works.find((work) => work.initial && work.owner === owner && work.steps[0]?.kind === 'opportunity')
+}
+
 export function opening(w, id) {
   const start = reels(w, id)
     .reverse()
     .filter((x) => x.at === 0 && ownScene(x, id))
   const first = start.find((s) => s.kind === 'opportunity')
   if (!first) return null
-  const story = collection(w, id).find((t) => t.initial && t.owner === id && t.steps[0].id === first.id)
+  const story = firstProject(collection(w, id), id)
   // Keep the first encounter within a single work, even if the maker starts
   // a different one with the same name and shows that one in public first.
-  if (story?.steps.length > 1) return { shots: highlights(story), title: '最初的计划 · 选段' }
+  if (story?.steps.length > 1 && story.steps[0].id === first.id)
+    return { shots: highlights(story), title: '最初的计划 · 选段' }
   // Some arrivals happen at night. This is an earlier decision followed
   // by an actual light going out. Nothing here wakes the character.
   const rest = start.find((x) => x.id > first.id && x.kind === 'rest' && x.verb === '熄了灯')

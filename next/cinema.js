@@ -1,7 +1,7 @@
 import { $, e, ic, btn, link, row, avatar, dialog, closeDialog, notify } from './ui.js'
 import { calendar } from './origin.js'
 import { markFrame, noteScreening } from './vault.js'
-import { opening, cover, catalogue, ownScene, tablePeer, besidePeer } from './glimpse.js'
+import { opening, cover, catalogue, ownScene, tablePeer, besidePeer, firstProject } from './glimpse.js'
 import { savedFilmMark } from './film-marks.js'
 import { windowCaption, windowPicture } from './sill-room.js'
 import { fairPicture } from './fair-album.js'
@@ -132,13 +132,21 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       ids.length ? `<h3>${title}</h3><div class="film-list">${ids.map(visible).join('')}</div>` : ''
     const visiting = !seen.size
     const first =
-      next != null
-        ? `<button type="button" data-a="peekNext" class="first-reel">${cover(w, visiting)}</button>`
-        : ''
+      next == null
+        ? ''
+        : visiting
+          ? `<button type="button" data-a="peekNext" class="first-reel">${cover(w, true)}</button>`
+          : link('peekNext', '再看一个人', 'film')
     const book = group('留下书签的片段', priorPins)
-    const familiar = group('在岛上有了地址', known)
+    const familiar = group('有地址，还没看过', known)
     const showAll = next !== null ? link('filmFind', '展开全部 ' + count + ' 位的名字', 'users') : ''
-    const hint = `<small class="first-note">只有玩家能看。想联系对方，可以当面问好，或去码头记下地址。</small>`
+    const hint = `<small class="first-note">片段只有玩家能看。想写信，可以去对方岛上的码头读署名卡。</small>`
+    const follow =
+      all || current || !watched.length
+        ? ''
+        : watched.length > 1
+          ? row('chooseWork', '最初的打算', '从出发那天看起', 'book')
+          : followRow(watched[0])
     const peer = besidePeer(current, session?.owner)
     const nearby = current?.peerGift ? '刚才一起看作品的那一位' : '刚才同桌的那一位'
     const beside =
@@ -146,10 +154,10 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         ? row('peekBeside', '也看看' + name(peer), nearby + ' · 从第一幕看起', 'user')
         : ''
     const front = `${visiting && !current ? '<p>我们带着同一张明信片靠岸。另一个我先想做什么？</p>' : ''}
-      ${beside}
-      ${first}${hint}
+      ${beside}${follow}
+      ${first}
       ${group('看过的生活', watched.slice().reverse())}
-      ${book}${familiar}
+      ${book}${familiar}${hint}
     `
     dialog(
       all ? '按名字找' : '另一个我',
@@ -158,6 +166,35 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
         (all ? link('filmList', '收起名单', 'left') : showAll),
       'film-library film-shelf',
     )
+  }
+
+  function followRow(owner) {
+    const plan = firstProject(collection(w, owner), owner)
+    return plan
+      ? row(
+          'firstWork',
+          name(owner) + '的《' + plan.title + '》',
+          plan.steps.length === 1 ? '出发时的打算' : '从出发那天看起',
+          'book',
+          owner,
+        )
+      : row('filmIndex', name(owner), '翻看留下的片段', 'film', owner)
+  }
+
+  function followOrBookmark(owner) {
+    const marker = at(owner)
+    const bookmark =
+      marker == null
+        ? ''
+        : btn(
+            'peekMarked',
+            '回到书签',
+            'marked',
+            'secondary',
+            owner,
+            `aria-label="回到${e(name(owner))}的书签"`,
+          )
+    return `<div class="film-row">${followRow(owner)}${bookmark}</div>`
   }
 
   function workRow(work) {
@@ -287,8 +324,12 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       `<div class="film-origin">${portrait(page.owner)}<span><b>${e(name(page.owner))}的${e(entry.theme)}</b>
         <small>从 ${stamp(entry.startedAt)} 开始 · 已留下 ${entry.steps.length} 段</small></span></div>
         ${entry.steps.map((step, i) => row('filmWorkStep', step.verb, stamp(step.at) + '　' + step.place, 'play', i)).join('')}
-        <p class="quiet">按事情发生的先后排列。还没有的结果，留给以后。</p>`,
-      link('filmIndex', '选片', 'left', page.owner) + btn('filmShort', play, 'play', 'primary'),
+        ${entry.initial && entry.steps.length === 1 ? '<p class="quiet">这件事只拍到了出发时的打算。</p>' : ''}`,
+      link('filmIndex', '选片', 'left', page.owner) +
+        (entry.steps.length > 1
+          ? btn('filmWorkStep', '最近一幕', '', 'secondary', entry.steps.length - 1)
+          : '') +
+        btn('filmShort', play, 'play', 'primary'),
       'film-library',
     )
   }
@@ -454,6 +495,27 @@ export function createCinema(w, record, { show, save, stamp, backToBreak, backTo
       case 'peekFirst':
         beginStory(id)
         break
+      case 'chooseWork':
+        pause()
+        dialog(
+          '接着旁观',
+          `<div class="film-list">${catalogue(w, record).watched.map(followOrBookmark).join('')}</div>`,
+          link('filmList', '看别的片段', 'left'),
+          'film-library',
+        )
+        break
+      case 'firstWork': {
+        if (!record.glimpses?.includes(id)) {
+          chooseFilm()
+          break
+        }
+        pause()
+        page = programme(w, id, at(id))
+        const entry = firstProject(page.works, id)
+        if (entry) work(entry.id)
+        else index(id)
+        break
+      }
       case 'peekBeside': {
         const peer = besidePeer(current, session?.owner)
         if (peer !== null) beginStory(peer)

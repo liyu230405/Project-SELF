@@ -346,7 +346,7 @@ export function createBreakRoom(w, { perform, stamp, atSite, tick }) {
     if (!Object.hasOwn(commands, a)) return false
     tick()
     if (a !== 'breakSend') proposal = null
-    $('#first-steps').replaceChildren()
+    if (!$('#first-steps [data-landing]')) $('#first-steps').replaceChildren()
     commands[a](Number(v))
     return true
   }

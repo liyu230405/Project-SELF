@@ -196,7 +196,7 @@ function newGame() {
     )
   else launchJournal(blank(), null)
 }
-function startSession(r, w, afterSave = null, passed = 0) {
+function startSession(r, w, afterSave = null, passed = 0, example = false) {
   // Importing or opening a new copy can succeed in memory even when a
   // browser is out of space. Retry against the same revision. Retire the
   // source draft only once its voyage actually has a durable first copy.
@@ -228,6 +228,7 @@ function startSession(r, w, afterSave = null, passed = 0) {
     saveIssue,
     confirm: confirmation,
     passed,
+    example,
     download: () => offerDownload(pack(r, w)),
     help,
     updateVolume,
@@ -457,7 +458,7 @@ async function command(a, v, node) {
         '上岛看看',
         () => {
           const r = startRecord(a, Date.now(), 4201781)
-          startSession(r, baseWorld(r))
+          startSession(r, baseWorld(r), null, 0, true)
         },
       )
     }
@@ -476,6 +477,12 @@ paper.addEventListener('cancel', (event) => {
   command('close').catch(failure)
 })
 document.addEventListener('keydown', (event) => {
+  // After a button changes the view, holding Enter must not also choose
+  // the next action (notably spending the material I just picked up).
+  if (event.repeat && event.key === 'Enter' && !event.isComposing && event.target.closest?.('button')) {
+    event.preventDefault()
+    return
+  }
   if (
     paper.open ||
     event.defaultPrevented ||

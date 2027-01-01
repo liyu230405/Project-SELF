@@ -476,6 +476,7 @@ def drawing(game):
     p, click = game.page, game.click
     click("sample")
     click("confirm")
+    click("bag")
     click("cardDesk")
     click("cardPencil")
     click("cardTurn")
@@ -863,6 +864,210 @@ def historical(game):
     check(game.raw(slot) == original and game.raw(key) == old, "Old client data changed")
 
 
+def supper_guide(game):
+    p, click, d = game.page, game.click, game.modal
+    p.emulate_media(reduced_motion="reduce")
+    click("new")
+    game.field("name").fill("行舟")
+    game.field("date").fill("2024-06-01")
+    game.field("startMinute").fill("16:59")
+    click("forward")
+    click("breadHabit", "save")
+    for _ in range(4):
+        click("forward")
+    click("confirm")
+    guide = p.locator("#first-steps")
+    expect(guide).to_contain_text("我是行舟")
+    expect(guide).not_to_contain_text("明早")
+    p.clock.set_fixed_time(EPOCH + 60)
+    expect(guide).to_contain_text("面包店", timeout=8000)
+    expect(guide).to_contain_text("留给明早")
+    click("go", "面包店")
+    expect(d.locator('[data-a="breadTable"]')).to_be_visible(timeout=45000)
+    click("breadTable")
+    click("breadPick", "save")
+    click("breadPick", "warm")
+    click("close")
+    expect(guide).to_contain_text("坐下来吃")
+    check(len(game.records()[0]["log"]) == 1, "Looking at a meal ate it")
+    click("breadTable")
+    click("breadPick", "warm")
+    click("breadDo")
+    click("close")
+    expect(guide).to_contain_text("蘸着热汤吃完了")
+    click("peekNext")
+    click("returnHere")
+    click("diary")
+    click("origin")
+    expect(d).to_contain_text("明早")
+    data = game.records()[0]
+    check([s["action"]["type"] for s in data["log"]] == ["travel", "breadSupper"]
+          and data["draft"]["bread"] == "save" and data["log"][-1]["action"]["choice"] == "warm",
+          "A personal choice overwrote everyone's original bread habit")
+
+
+def landing_keyboard(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 33, count=3, startMinute=1439, interests=[], bread="save")
+    guide = p.locator("#first-steps")
+    guide.locator('[data-a="go"][data-v="面包店"]').focus()
+    p.clock.set_fixed_time(EPOCH + 60)
+    expect(guide.locator("article")).to_be_focused(timeout=8000)
+    p.keyboard.press("Enter")
+    check(not game.records()[0]["log"], "At midnight a supper trip became a pickup")
+    guide.locator('[data-a="collect"]').focus()
+    for _ in range(4):
+        p.keyboard.down("Enter")
+    p.keyboard.up("Enter")
+    expect(guide.locator(".landing-kept")).to_be_focused()
+    expect(guide.locator('[data-a="make"]')).to_be_visible()
+    check([v["action"]["type"] for v in game.records()[0]["log"]] == ["collect"],
+          "Holding Enter spent the material just picked up")
+    click("peekNext")
+    click("filmMark")
+    click("returnHere")
+    expect(guide).to_contain_text("打算或书签")
+    click("chooseWork")
+    expect(game.modal.locator('[data-a="peekMarked"]')).to_have_count(1)
+    expect(game.modal.locator('[data-a="firstWork"]')).to_have_count(1)
+    click("peekMarked")
+    click("returnHere")
+    guide.locator('[data-a="make"]').press("Enter")
+    expect(guide.locator(".landing-kept")).to_contain_text("双环")
+
+
+def landing_routes(game):
+    p, click = game.page, game.click
+    p.emulate_media(reduced_motion="reduce")
+    click("sample")
+    click("confirm")
+    guide = p.locator("#first-steps")
+    expect(guide).to_contain_text("我是小满")
+    if p.locator("#isle canvas").count():
+        click("viewMap")
+    expect(guide).to_contain_text("示例")
+    expect(guide).to_contain_text("我住在白鹭屿")
+    expect(guide).to_contain_text("另外三个我")
+    expect(guide).to_contain_text("画画")
+    expect(guide).to_contain_text("彩绘贝壳")
+
+    def reachable():
+        p.wait_for_function("""() => {
+            const places = document.querySelectorAll('[data-map]')
+            if(places.length !== 10) return false
+            return [...places, ...document.querySelectorAll(
+                '#first-steps [data-route], .dock button, #here button, [data-local]'
+            )].every(b => {
+                const {x,y,width,height}=b.getBoundingClientRect()
+                return [.25, .5, .75].every(f => b.contains(document.elementFromPoint(x+width*f,y+height/2)))
+            })
+        }""", timeout=5000)
+
+    for width, height in [(1920, 1080), (1440, 900), (1366, 768), (1280, 720), (1024, 640), (820, 600)]:
+        p.set_viewport_size({"width": width, "height": height})
+        reachable()
+    guide.locator('[data-a="foldArrival"]').press("Enter")
+    expect(guide.locator('[data-a="openArrival"]')).to_be_focused()
+    check(not game.records()[0]["log"], "Dismissing tips must be private")
+    reachable()
+    click("gameMenu")
+    click("openArrival")
+    expect(guide.locator('[data-a="go"]')).to_be_focused()
+    guide.locator('[data-a="peekNext"]').press("Enter")
+    click("returnHere")
+    expect(guide).to_contain_text("重看第一幕")
+    expect(guide).to_contain_text("去海边")
+    click("contacts")
+    expect(game.modal).to_contain_text("没有通信地址")
+    click("close")
+    click("places")
+    expect(game.modal.locator('[data-v="海边"]')).to_contain_text("彩绘贝壳")
+    click("go", "工坊")
+    expect(game.modal).to_contain_text("一截松木")
+    click("close")
+    expect(guide).to_contain_text("鲸尾书签")
+    click("collect")
+    expect(guide).to_contain_text("一截松木")
+    expect(guide).to_contain_text("用掉这份材料")
+    click("item")
+    expect(game.modal).to_contain_text("工坊")
+    click("close")
+    click("foldArrival")
+    p.reload()
+    click("resume")
+    if p.locator("#isle canvas").count():
+        click("viewMap")
+    expect(guide.locator('[data-a="openArrival"]')).to_be_visible()
+    click("openArrival")
+    click("make")
+    expect(guide.locator(".landing-kept")).to_contain_text("鲸尾书签")
+    expect(guide.locator(".landing-kept .pocket-art")).to_be_visible()
+    reachable()
+    check([s["action"]["type"] for s in game.records()[0]["log"]] == ["travel", "collect", "make"],
+          "Opening a guide, leaving or watching changed my travel or item log")
+    click("cross")
+    click("sail", 2)
+    expect(guide.locator('[data-a="seek"]')).to_be_visible()
+    expect(p.locator("[data-local]").first).to_contain_text("熟悉的身影")
+    reachable()
+    # On resize, the old padding used to put two destinations on top of
+    # each other. The cursor must stay distinct from the current location.
+    p.set_viewport_size({"width": 1280, "height": 720})
+    reachable()
+    radio = p.locator('[data-map="7"]')
+    radio.hover()
+    pier = p.locator('[data-map="1"][aria-current="location"]')
+    fill = 'el=>getComputedStyle(el).backgroundColor'
+    check(radio.evaluate(fill) != pier.evaluate(fill), "Hover looked the same as my current place")
+    box = radio.bounding_box()
+    p.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    expect(game.modal).to_contain_text("望潮岛 · 电台")
+
+
+def first_project(game):
+    p, click, d = game.page, game.click, game.modal
+    p.emulate_media(reduced_motion="reduce")
+    blank_fixture(game, 3, name="星露", count=2, startMinute=500, interests=["天文", "摄影"], bread="save")
+    guide = p.locator("#first-steps")
+    expect(guide).to_contain_text("我是星露")
+    expect(guide).to_contain_text("袖珍星图")
+    click("go", "灯塔")
+    expect(d).to_contain_text("可制作袖珍星图", timeout=45000)
+    click("collect")
+    expect(guide).to_contain_text("一张空白相纸")
+    click("make")
+    expect(guide.locator(".landing-kept")).to_contain_text("袖珍星图")
+    before = game.records()[0]["log"]
+    click("peekNext")
+    expect(p.locator("#cinema")).to_contain_text("阿澜")
+    expect(p.locator("#cinema")).to_contain_text("没有人的窗")
+    expect(p.locator("#cinema")).to_contain_text("一张空白相纸")
+    click("returnHere")
+    click("contacts")
+    expect(d).to_contain_text("没有通信地址")
+    return_later(game, 8)
+    expect(guide).to_contain_text("8 小时")
+    expect(guide).to_contain_text("袖珍星图")
+    click("firstWork")
+    expect(d).to_contain_text("没有人的窗")
+    expect(d).to_contain_text("12:05")
+    expect(d).to_contain_text("13:51")
+    d.locator('footer [data-a="filmWorkStep"]').click()
+    expect(p.locator("#cinema")).to_contain_text("阿澜")
+    expect(p.locator("#cinema")).to_contain_text("没有人的窗")
+    click("returnHere")
+    click("cinema")
+    expect(d.locator('[data-a="firstWork"]')).to_contain_text("没有人的窗")
+    click("close")
+    check(before == game.records()[0]["log"], "Following a film gave my character an action")
+    click("cross")
+    click("sail", 1)
+    click("seek")
+    expect(d).to_contain_text("已记下通信地址，尚未见面", timeout=15000)
+    check([s["action"]["type"] for s in game.records()[0]["log"][len(before):]] == ["travel", "seek"],
+          "The guide sent a message or recorded an introduction")
+
+
 def first_glimpse(game):
     p, click = game.page, game.click
     blank_fixture(game, 10, count=8, startMinute=120)
@@ -909,7 +1114,19 @@ def first_glimpse(game):
     click("peekNext")
     expect(film).to_contain_text("阿岑")
     expect(film).to_contain_text("做了第一个决定")
+    click("filmMark")
     click("returnHere")
+    click("chooseWork")
+    expect(game.modal.locator('[data-a="firstWork"]')).to_have_count(2)
+    expect(game.modal.locator('[data-a="peekMarked"]')).to_have_count(1)
+    click("peekMarked", 4)
+    expect(film).to_contain_text("阿岑")
+    click("returnHere")
+    click("cinema")
+    click("chooseWork")
+    click("firstWork", 7)
+    expect(game.modal).to_contain_text("小苇")
+    click("close")
     click("contacts")
     expect(game.modal).to_contain_text("没有通信地址")
     saved = game.records()[0]
@@ -1641,7 +1858,9 @@ def new_exhibit(game, wait=True):
     expect(game.modal).to_contain_text("群岛阅读地图")
     expect(game.modal).to_contain_text("可制作索引书签")
     click("collect")
-    expect(p.locator("#notice")).to_contain_text("索引书签")
+    expect(p.locator('#first-steps [data-a="make"]')).to_contain_text("索引书签")
+    expect(p.locator('#first-steps .landing-kept')).to_contain_text("空白卡纸")
+    expect(p.locator("#notice")).not_to_have_class("show")
     check(len(game.records()[0]["log"]) == len(prior) + 1, "Gather lost or repeated")
 
 
@@ -2055,6 +2274,7 @@ def missed_breakfast(game):
 def sill_window(game):
     p, click = game.page, game.click
     blank_fixture(game)
+    click("places")
     click("go", "菜园")
     click("collect")
     click("make")
@@ -3379,6 +3599,15 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 568) as game:
+                        landing_keyboard(game)
+                        print("✓ holding Enter cannot spend a new material, one viewer and a bookmark")
+                    with isolated(browser, 320, 568) as game:
+                        supper_guide(game)
+                        print("✓ my choice at supper and our habits at departure stay separate")
+                    with isolated(browser, 320, 568) as game:
+                        landing_routes(game)
+                        print("✓ first-person route, skip, independent film, map hit tests, making after a detour and reload")
                     for manual in (False, True):
                         with isolated(browser, 320, 568) as game:
                             pier_tickets(game, manual)
@@ -3529,6 +3758,10 @@ def run():
                     with isolated(browser) as game:
                         cross_version(game)
                         print("✓ Alpha 2 and Checkpoint share a browser origin without sharing saves")
+                with isolated(browser, 390 if webgl else 320, 740 if webgl else 568) as game:
+                    first_project(game)
+                    print("✓ from a star chart to a different use of photo paper, follow a first project and read an address",
+                          "WebGL" if webgl else "map fallback")
                 with isolated(browser, 320, 568) as game:
                     two_friends(game)
                     print("✓ two offers, a returned piece, a new work accepted and reopening the same scene after ninety days",

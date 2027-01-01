@@ -1,4 +1,5 @@
 import { createPocket } from './pocket.js'
+import { createLanding, firstSteps, localCraft } from './landing.js'
 import { exhibit } from './shelf-room.js'
 import { createChestRoom } from './chest-room.js'
 import { createFoldRoom } from './fold-room.js'
@@ -15,6 +16,7 @@ import { createFairDesk } from './fair-desk.js'
 import { createFairAlbum } from './fair-album.js'
 import { createBreakRoom } from './break-room.js'
 import { createBreadRoom } from './bread-room.js'
+import { myTable } from './bread.js'
 import { createAddressBook } from './address-book.js'
 import { letterHeading, pairedLetters, previousLetter } from './letter-pair.js'
 import { besideMe, inPerson } from './greeting-room.js'
@@ -135,7 +137,7 @@ export function openIsland(app, record, w, api) {
         ? `<button data-a="person" data-v="${seeing.id}">${ic('calendar', 22)}
           <span>见到了${e(seeing.name)}<small>${e(me.place)} · 打开约纸</small></span>${ic('next', 17)}</button>`
         : `<button data-a="here">
-      ${ic(siteIcon(me.place), 24)}<span>${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
+        ${ic(siteIcon(me.place), 24)}<span>我在${e(me.place)}<small>${people.length ? people.length + ' 人在这里' : '在这里做点什么'}</small></span>${ic('next', 17)}</button>`
       : `<button data-a="places">${ic('pin', 24)}<span>散步中<small>找个地方停下</small></span>${ic('next', 17)}</button>`
     $('#scene-nav').innerHTML = going ? `<span class="route">前往 ${e(going)}…</span>` : ''
     $('.dock [data-a="contacts"]').classList.toggle(
@@ -186,6 +188,7 @@ export function openIsland(app, record, w, api) {
       refreshPresence()
       refreshGathering()
       if ($('#first-steps [data-return]')) startHint(true)
+      landing.refresh(w.min)
     }
   }
   function perform(action, quiet = false) {
@@ -203,17 +206,20 @@ export function openIsland(app, record, w, api) {
     if (result.ok) {
       pendingSave = true
       if (!saveIssue) persist()
-      $('#first-steps').replaceChildren()
       refresh()
-      if (me.breakWork?.source === w.seq) rests.tip()
+      const guided = landing.after(w.min, action.type)
+      if (!guided) $('#first-steps').replaceChildren()
+      if (!guided && me.breakWork?.source === w.seq) rests.tip()
     }
-    if (result.message && !quiet) notify(result.message)
+    const arrived = result.ok && action.type === 'travel' && (!action.island || landing.active())
+    if (result.message && !quiet && !arrived) notify(result.message)
     return result
   }
   const selected = (place) => {
     going = place || ''
     if (!place) walkingTo = null
     updateHUD()
+    landing.refresh(w.min)
   }
   const arrive = (place, meta = {}) => {
     if (closed || playback || paper.open) return
@@ -368,6 +374,21 @@ export function openIsland(app, record, w, api) {
   // the same craft changes the origin of the material. Never auto-accept it.
   const gatherKey = ({ site, theme, day, done }) =>
     JSON.stringify([me.island, me.place, day, site?.id, theme, done])
+  const landing = createLanding(me, cp, record, {
+    example: api.example,
+    passed: api.passed,
+    mealAt: () => myTable(w),
+    offerAt() {
+      if (!atSite() || going) return null
+      const offer = gatheringHere(w)
+      return {
+        theme: offer.theme,
+        done: offer.done,
+        key: gatherKey(offer),
+        knownHere: me.known.some((id) => who(w, id).island === me.island),
+      }
+    },
+  })
   function refreshGathering() {
     const offer = paper.open && $('[data-gather]', paper)
     if (!offer || offer.dataset.gather === gatherKey(gatheringHere(w))) return
@@ -395,7 +416,7 @@ export function openIsland(app, record, w, api) {
       )
       .join('')
   }
-  function site() {
+  function site(changed = false) {
     if (!atSite()) return places()
     const offer = gatheringHere(w)
     const { site: found, theme: th, done } = offer
@@ -408,12 +429,21 @@ export function openIsland(app, record, w, api) {
         ? row(
             'collect',
             '拾取' + practice(th).material,
-            '可制作' + practice(th).small + (th === '航海' ? '，在纸上试船' : ''),
+            '可制作' + practice(th).small + ' · 这里一天一次',
             'shell',
             key,
           )
         : empty(fair ? '今天已找过材料，还可以到开放日的桌边坐坐。' : '今天已经在这里找过材料。明天再来吧。')
-    const content = `<p>${caption[me.place]}</p>
+    const pickup = th ? `<div data-gather="${e(key)}" aria-live="polite">${materials}</div>` : ''
+    const guide = !!$('#first-steps article[data-landing]:not([data-evening])')
+    const where =
+      me.place === '码头' && me.island === me.home && guide
+        ? '我住在这座岛上。还有' +
+          '零一两三四五六七八'[record.draft.count] +
+          '个我，各住一座岛。可以坐船去看看。'
+        : caption[me.place]
+    const content = `<p>${changed ? '材料换了，刚才没取东西。' : where}</p>
+      ${guide ? pickup : ''}
       ${rests.siteLink()}
       ${table.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
@@ -425,7 +455,7 @@ export function openIsland(app, record, w, api) {
       ${['码头', '图书馆'].includes(me.place) ? notebook.localLink() : ''}
       ${me.place === '电台' ? row('broadcast', '给群岛留句话', '公开内容可能被其他自己听到', 'sound') : ''}
       ${me.place === '住处' ? windows.entrance() + chest.entrance() + row('origin', '翻看共同起点', cp.name + ' · ' + cp.date, 'book') : ''}
-      ${th ? `<div data-gather="${e(key)}" aria-live="polite">${materials}</div>` : ''}
+      ${guide ? '' : pickup}
       ${row('bag', '打开背包', me.bag.length + ' 件随身物品' + (me.supper?.packet ? '　·　另有一个纸包' : ''), 'bag')}`
     dialog(me.island + ' · ' + me.place, content)
   }
@@ -434,7 +464,7 @@ export function openIsland(app, record, w, api) {
     const visiblyHere = localPeople(w)
     dialog(
       '在' + me.island + '走走',
-      `<p>选一个地方走过去，或点地面自由散步。</p>
+      `<p>${flat ? '点地图上的地名也能到。' : '点地面散步，点地名走过去。'}</p>
       <div class="site-list">${accessible
         .map((x) => {
           const list = visiblyHere.filter((p) => p.place === x)
@@ -444,7 +474,16 @@ export function openIsland(app, record, w, api) {
               : list.length
                 ? list.map((p) => audience(p.id)).join('、')
                 : ''
-          return row('go', x, info, siteIcon(x), x)
+          const here = x === me.place && atSite() && gatheringHere(w)
+          const craft =
+            x === '住处'
+              ? '窗台和木箱'
+              : here?.done
+                ? '今天已取过材料'
+                : here?.theme
+                  ? practice(here.theme).small
+                  : localCraft(cp, x)
+          return row('go', x, [info, craft].filter(Boolean).join(' · '), siteIcon(x), x)
         })
         .join('')}</div>`,
       btn('cross', '去别的岛', 'boat', 'primary'),
@@ -677,6 +716,7 @@ export function openIsland(app, record, w, api) {
       ${row('saveNow', saveIssue ? '重试保存' : '保存到本机', saveIssue ? '成功后继续自动存档' : '行动后自动存档', 'check')}
       ${saveIssue ? '' : backup}
       ${row('screen', '切换全屏', '', 'expand')}
+      ${row('openArrival', '登岛提示', '接着做自己的事，或旁观另一个我', 'compass')}
       ${row('help', '玩法与隐私', '', 'info')}
       ${row('leave', '回到扉页', '离开后按实际经过的时间继续', 'fold')}`,
       btn('close', '继续生活', 'right', 'primary'),
@@ -723,13 +763,20 @@ export function openIsland(app, record, w, api) {
       walkingTo = null
       game.classList.toggle('watching', !!shot)
       refresh()
+      if (!shot) landing.refresh(w.min)
     },
   })
   function startHint(again = false) {
     let title, body, controls
     const prior = api.passed
+    const summary = prior >= 2 ? whileAway(w, prior, stamp, returnSince) : null
+    if (
+      !again &&
+      firstSteps(record.log) &&
+      (!summary || (summary.action === 'cinema' && !me.sill && !me.supper?.packet))
+    )
+      return landing.draw(w.min)
     if (prior >= 2) {
-      const summary = whileAway(w, prior, stamp, returnSince)
       title = '欢迎回来，' + cp.name
       body = summary.text
       controls = link(
@@ -744,18 +791,6 @@ export function openIsland(app, record, w, api) {
             ? link('window', '看看窗台', 'sprout')
             : link('go', '回住处', 'home', '住处')
       if (me.supper?.packet) controls += link('breadTable', '看看纸包', 'bread')
-    } else if (!record.log.length && w.min <= 1) {
-      title = '你好，' + cp.name
-      body =
-        '你独自抵达了' + me.island + '。另外 ' + w.people.length + ' 个自己，带着一样的明信片去了别的岛。'
-      controls =
-        link('cardDesk', '翻开明信片', 'pen') +
-        (cp.interests.includes('种植')
-          ? link('go', '去菜园', 'sprout', '菜园')
-          : link('go', '回住处', 'home', '住处')) +
-        (record.glimpses?.length || record.markers?.some(Boolean)
-          ? link('cinema', '再看一幕', 'film')
-          : link('peekNext', '先看一个人', 'film'))
     } else return
     const hint = $('#first-steps')
     const article = `<article ${prior >= 2 ? 'data-return' : ''}><div class="spread"><b>${e(title)}</b>${tool('dismiss', '收起', 'close')}</div>
@@ -792,7 +827,8 @@ export function openIsland(app, record, w, api) {
   }
   function command(a, v) {
     const id = +v
-    if (a === 'cinema' || a === 'window' || a === 'peekNext') $('#first-steps').replaceChildren()
+    if (!landing.active() && (a === 'cinema' || a === 'window' || a === 'peekNext'))
+      $('#first-steps').replaceChildren()
     if (
       cinema.command(a, v) ||
       playback ||
@@ -812,6 +848,11 @@ export function openIsland(app, record, w, api) {
     )
       return
     switch (a) {
+      case 'openArrival':
+      case 'foldArrival':
+        closeDialog()
+        landing.toggle(a === 'openArrival', w.min)
+        break
       case 'dismiss':
         $('#first-steps').replaceChildren()
         break
@@ -820,6 +861,7 @@ export function openIsland(app, record, w, api) {
         walkingTo = null
         mount(!flat)
         updateHUD()
+        landing.refresh(w.min)
         break
       case 'rotate':
         scene.rotate(id)
@@ -872,20 +914,21 @@ export function openIsland(app, record, w, api) {
         closeDialog()
         const result = perform({ type: 'make', item: id }, true)
         if (result.ok && isPot(me.bag[0])) windows.crafted(me.bag[0])
-        else if (result.ok && isCord(me.bag[0])) knots.crafted(me.bag[0])
-        else notify(result.message)
+        else if (result.ok && isCord(me.bag[0]) && !$('#first-steps article[data-landing]'))
+          knots.crafted(me.bag[0])
+        else if (!result.ok || !$('#first-steps .landing-kept')) notify(result.message)
         break
       }
       case 'collect': {
         tick()
         if (!atSite() || v !== gatherKey(gatheringHere(w))) {
-          site()
-          return notify('这里变了，重新看看。没有拾取材料。')
+          if (atSite()) return site(true)
+          return notify('已经走开了，没取到材料。')
         }
         closeDialog()
         const result = applyNow({ type: 'collect' }, true)
         if (result.ok && me.bag[0].theme === '种植') windows.gathered()
-        else notify(result.message)
+        else if (!result.ok || !$('#first-steps .landing-kept')) notify(result.message)
         break
       }
       case 'give': {

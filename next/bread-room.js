@@ -241,7 +241,7 @@ export function createBreadRoom(w, { stamp, tick, atSite, applyNow }) {
     tick()
     const t = myTable(w)
     if (!t) return true
-    $('#first-steps').replaceChildren()
+    if (!$('#first-steps [data-landing]')) $('#first-steps').replaceChildren()
     if (a === atTable) view(t)
     else if (a === 'breadDiary') diary()
     else if (

@@ -38,7 +38,7 @@ function first(d) {
   return (
     section(
       '想从哪天重新出发？',
-      '你和几个分身，带着相同的过去登上不同的岛。你过自己的生活，也能看看他们怎么选。',
+      '你和几个分身有着相同的过去。从这天起，你们住在不同的岛，各自做决定。',
     ) +
     `<div class="portrait-page">
       <div>${card(d, 'smile')}<div class="center">${link('randomLook', '换个样子', 'reset')}</div></div>
@@ -157,7 +157,7 @@ function branches(d, unfold) {
       '我们各去一座岛',
       d.custom
         ? '你可以给几座岛都选上旧烤炉。到了那儿，想不想烤面包，他们自己决定。'
-        : '你先在自己的岛上安顿下来。其他分身也已经出发，他们会自己挑想做的事。',
+        : '每座岛都有住处、菜园和工坊。我们同一天出发，到了那儿各自拿主意。',
     ) +
     `<div class="split-intro">
     <div><b>还有几个分身一起出发？</b><div class="chips">${[2, 3, 4, 5, 6, 7, 8].map((n) => btn('count', n, '', 'chip count', n, `aria-pressed="${n === d.count}"`)).join('')}</div></div>
@@ -172,9 +172,9 @@ function waitingRoom(d) {
   return `<article class="waiting-room">
     <small>${ic('boat', 20)}${e(d.date)}　/　${hm(d.startMinute)}　·　候船室</small>
     <h1>船还没开。</h1>
-    <p>窗台上有一盒铅笔，一张空白明信片。<br>我想，先在纸上画一道线。</p>
+    <p>窗台上有一盒铅笔，一张空白明信片。<br>想给我们留点什么？</p>
     <div id="departure-paper"></div>
-    <p class="quiet">每位自己都会带着这张底稿登船。以后有人会接着画，有人会夹在码头给路过的人看。也可以空着出发。</p>
+    <p class="quiet">每个人都会带走一张。以后可以接着画，也可以夹在码头给路过的人看。空着也能出发。</p>
   </article>`
 }
 

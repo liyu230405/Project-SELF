@@ -27,6 +27,7 @@ const css = (
       'theme',
       'journal',
       'world',
+      'landing',
       'cinema',
       'ink',
       'post-office',

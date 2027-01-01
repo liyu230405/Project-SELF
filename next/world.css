@@ -451,12 +451,6 @@
   color: white;
   background: var(--sea);
 }
-.map-place button.beacon {
-  background: #aa4b26;
-  color: #fff;
-  font-size: 0.81rem;
-  padding: 4px 10px;
-}
 .scene-still {
   display: flex;
   align-items: center;

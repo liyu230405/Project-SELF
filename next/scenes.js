@@ -101,23 +101,46 @@ export function watchState(w, event) {
   }
 }
 
+// Leave a finger's width between destinations, including in the pocket map.
 const points = [
-  [23, 26],
-  [53, 84],
-  [39, 44],
-  [25, 54],
-  [44, 66],
-  [78, 28],
-  [49, 22],
+  [21, 21],
+  [51, 82],
+  [38, 47],
+  [16, 53],
+  [31, 76],
+  [78, 21],
+  [50, 17],
   [62, 47],
-  [65, 68],
-  [79, 56],
+  [71, 76],
+  [84, 53],
 ]
 export function makeMap(surface, { onArrive, onPerson }) {
   let current
   const ui = document.createElement('div')
   ui.className = 'paper-map'
   surface.replaceChildren(ui)
+  // Guides, save errors and visiting friends all change the space
+  // occupied by the controls. Keep the actual destinations within reach.
+  const bounds = new ResizeObserver(fitChart)
+  const panel = surface.parentElement
+  const controls = ['#game-day', '#first-steps', '#here', '.dock'].map((id) => panel.querySelector(id))
+  function fitChart() {
+    if (!ui.isConnected || panel.classList.contains('watching')) return
+    // On rotation the previous padding can be taller than the new map.
+    const box = surface.getBoundingClientRect()
+    const [day, tip, here, dock] = controls.map((el) => el.getBoundingClientRect())
+    const hasTip = controls[1].childElementCount > 0
+    const beside = hasTip && (box.width >= 560 || (box.height <= 530 && box.width >= 450))
+    const left = beside ? tip.right - box.left : 0
+    const top =
+      (beside || !hasTip ? day.bottom : controls[1].firstElementChild.getBoundingClientRect().bottom) -
+      box.top
+    const bottom = box.bottom - Math.min(dock.top, here.top)
+    ui.style.setProperty('--chart-space', `${top}px 0 ${bottom}px ${left}px`)
+  }
+  // Padding is written on ui. Its content box changes in response to the
+  // measurement, while the surrounding viewport stays the same size.
+  for (const element of [surface, ...controls]) bounds.observe(element)
   // A short landscape display and a long subtitle leave very different
   // spaces for a still. Measure only at a cut or when the framing changes.
   const composition = new ResizeObserver(fitStill)
@@ -164,7 +187,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
   <path stroke="#6cb8b6" stroke-width="21" fill="none" stroke-dasharray="13 30" d="M70 250Q30 75 239 61T534 37Q637 85 729 60T920 253Q976 449 727 497T324 523Q65 496 70 250Z"/>
   <path stroke="#fbe2aa" fill="#b9cd87" stroke-width="34" d="M117 237Q70 92 272 99Q337 112 440 71T645 103Q884 16 881 311Q915 462 708 450T506 500Q234 500 211 406Q100 389 117 237Z"/>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#eee0ab" stroke-width="17">
-    <path d="M530 502L440 390L390 265L230 156L250 325L440 390L650 406L790 336L620 275L490 132L390 265L620 275L650 406M620 275L780 168"/>
+    <path d="M510 492L310 456L380 282L210 126L160 318L310 456L710 456L840 318L620 282L500 102L380 282L620 282L710 456M620 282L780 126M510 492L710 456"/>
   </g>
   <g fill="#6d985f"><path d="M409 160l17 38h-34zM430 167l15 34h-30ZM494 287l29 53h-55ZM532 311l16 31h-32ZM178 198l18 40h-36ZM735 185l22 49h-44ZM839 269l20 39h-40ZM338 369l20 43h-40ZM601 380l14 34h-28Z"/></g>
   </svg>`
@@ -216,12 +239,14 @@ export function makeMap(surface, { onArrive, onPerson }) {
     }
     ui.innerHTML = `<div class="chart">${mapInk}${PLACES.map((place, i) => {
       const here = !state.away && place === state.place
-      const list = state.people.filter((a) => a.place === place)
-      return `<div style="left:${points[i][0]}%;top:${points[i][1]}%" class="map-place ${here ? 'here' : ''}">
-        <button data-map="${i}">${ic(placeIcon[i], 15)}${place}${here && place === '住处' && state.sill ? ic('sprout', 15) : ''}</button>
-        ${list.map((p) => `<button class="beacon" data-local="${p.id}">${e(p.name)}</button>`).join('')}
+      return `<div style="left:${points[i][0]}%;--map-y:${points[i][1]}%;--row:${points[i][1] < 35 ? 17 : points[i][1] > 65 ? 83 : 50}%" class="map-place ${here ? 'here' : ''}">
+        <button data-map="${i}" ${here ? 'aria-current="location"' : ''}>${ic(placeIcon[i], 15)}${place}${here && place === '住处' && state.sill ? ic('sprout', 15) : ''}</button>
       </div>`
-    }).join('')}</div>`
+    }).join('')}</div>${
+      state.people.length
+        ? `<div class="map-company">${state.people.map((p) => `<button data-local="${p.id}">${ic('user', 15)}${e(p.name)} · ${e(p.place)}</button>`).join('')}</div>`
+        : ''
+    }`
   }
   ui.onclick = (ev) => {
     if (current?.paused) return
@@ -236,6 +261,7 @@ export function makeMap(surface, { onArrive, onPerson }) {
       if (!instant) onArrive(place, { manual: false })
     },
     destroy() {
+      bounds.disconnect()
       composition.disconnect()
       ui.remove()
     },
