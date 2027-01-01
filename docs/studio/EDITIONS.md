@@ -51,6 +51,10 @@
 
 换版前已经在路上的信照原来的先后处理。如果想一段时间都安静，通信安排仍可随时调整。
 
+在同一个地方遇见几位自己，可以看头像和外套来分辨。打个招呼，对方有时只会点一点头。没互换过署名卡，手记里只写衣服的颜色。下回遇见，能认出这张脸。想知道叫什么，可以等两个人真的停下来说话，也可以去码头读署名卡。读卡只能让我有对方的地址。
+
+点头没有答应聊天，也没有要求独处。如果明确说了「现在想自己待会儿」，这段时间就让对方自己待着。曾经赴过约，下一次再遇见仍有可能只点点头。老档里已经见过的人仍然认识，约好见面的时间和已经说过的话不变。
+
 ## 给后续制作团队
 
 第一批接续覆盖 `isles-encounters-6`（47f9ed4）和 `isles-sill-7`（e0223bf）到开放日版。支持的顺序见 `next/editions.js`。容器格式和模拟规则各自演进。仅调整镜头、按钮和布局通常无需改变规则。若会改变人物决定、物品归属、事件及顺序、旧操作能否成功或旧片段的事实，需要给规则单独命名。
@@ -78,6 +82,7 @@ node tools/checkpoint-folds.mjs /tmp/ffaa9ea
 node tools/checkpoint-knots.mjs --full
 node tools/checkpoint-bench.mjs --full /tmp/5ed1897
 node tools/checkpoint-crossing.mjs --full /tmp/3c5c165
+node tools/checkpoint-greeting.mjs --full /tmp/3a663b3
 python3 tools/checkpoint-compat.py /tmp/5be299f/dist/CHECKPOINT.html dist/CHECKPOINT.html --sill /tmp/e0223bf/dist/CHECKPOINT.html --folds /tmp/5ed1897/dist/CHECKPOINT.html
 ```
 
@@ -91,5 +96,7 @@ python3 tools/checkpoint-compat.py /tmp/5be299f/dist/CHECKPOINT.html dist/CHECKP
 - `isles-bench-20` 验收要核对五个旧版时点，包括开工后、调整前和已完工的分界。新存档里只收本人确认的 `marking`，人物的私纸、架上物件、实物上的线和展台样貌从行动和时间重演。摄影和书签不能回写这几种状态。捏人草稿使用 `v5.draft`。`v4.draft` 可以含面包习惯，不能含记号选择。
 
 - `isles-crossing-21` 把只属于寄件人的投递间隔记在自己的通讯录里。核对更版前、在途、刚收到、一封已到而下一封尚未到的分界。只有按新规则寄出的普通信享有在途隔离。通信暂停仍然立即生效。不能从信上刻的时间，或从当前没人来往，推测一封旧信是否回复。原信对照只用这页已经能读的双方记录和明确的因果编号。
+
+- `isles-nod-22` 的点头通过真实见面重演，只记第一次和最近一次时间。独处和精力不足先判断，之后按个人当天意愿、当前精力与心绪、正在进行的找人活动和最近赴约经历决定。旧规则的拒绝和已经交换的名址在当时照旧成立。新规则只用于更新后发生的问候。
 
 接续仍需从出发日重演，时间越长成本越大。复查脚本无法代替真实设备容量、备份和多年使用的检验。

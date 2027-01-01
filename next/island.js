@@ -17,6 +17,7 @@ import { createBreakRoom } from './break-room.js'
 import { createBreadRoom } from './bread-room.js'
 import { createAddressBook } from './address-book.js'
 import { letterHeading, pairedLetters, previousLetter } from './letter-pair.js'
+import { besideMe, inPerson } from './greeting-room.js'
 import { deliveredToMe, whileAway } from './returning.js'
 import { createAgenda } from './agenda.js'
 import { currentVisit } from './reunion.js'
@@ -379,12 +380,27 @@ export function openIsland(app, record, w, api) {
     if (title) title.textContent = '刚才看到的展品'
     delete offer.dataset.gather
   }
+  let nearby = ''
+  function whoIsHere(people) {
+    return people
+      .map(
+        (p) =>
+          agenda.currentLink(p.id) ||
+          besideMe(
+            p.id,
+            !me.known.includes(p.id) && me.passing?.[p.id] ? '见过的身影' : audience(p.id),
+            p.activity,
+            selfLook(w, p.id),
+          ),
+      )
+      .join('')
+  }
   function site() {
     if (!atSite()) return places()
     const offer = gatheringHere(w)
     const { site: found, theme: th, done } = offer
     const key = gatherKey(offer)
-    const people = here()
+    nearby = whoIsHere(here())
     const fair = atOpenDay(w) ? openDay(w) : null
     const materials = !th
       ? ''
@@ -401,7 +417,7 @@ export function openIsland(app, record, w, api) {
       ${rests.siteLink()}
       ${table.siteLink()}
       ${fair ? row('fair', fairDesk(w)?.page ? '回到开放日的桌边' : '开放日 · ' + fair.activity, '今天 ' + hours(fair) + ' · 和拾取材料分开', 'pen', fair.day) : ''}
-      ${people.map((p) => agenda.currentLink(p.id) || row('person', audience(p.id), p.activity, 'user', p.id)).join('')}
+      <div data-nearby aria-live="polite">${nearby}</div>
       ${found ? `<article class="print"><small>${e(found.title)} · ${e(audience(found.maker))}</small><h3>《${e(found.name)}》</h3>${exhibit(found)}<p>${stamp(found.openedAt)} 留在了这里。</p></article>` : ''}
       ${me.place === '码头' ? office.boardLink() + row('cross', '乘船出发', '打开群岛海图', 'boat') + (me.island !== me.home ? row('seek', '读署名卡片', '翻看码头的公开通信地址', 'mail') : '') : ''}
       ${me.place === '码头' ? knots.siteLink() : ''}
@@ -476,7 +492,9 @@ export function openIsland(app, record, w, api) {
                 ? `${stamp(event.at)}　${event.withdrawn ? '已收回　' : event.actor === -1 && event.shot.people.length === 1 ? '我写道　' : letterHeading(event) ? letterHeading(event) + '　' : ''}${event.detail.slice(0, 42)}`
                 : p.island +
                     (me.relationships[id]?.firstMet == null
-                      ? ' · 已记下通信地址，尚未见面'
+                      ? me.passing?.[id]
+                        ? ' · 点过头，还没交谈'
+                        : ' · 已记下通信地址，尚未见面'
                       : ' · 已当面见过'),
               'mail',
               id,
@@ -491,6 +509,22 @@ export function openIsland(app, record, w, api) {
   function refreshPresence() {
     if (!paper.open) return
     const entries = here()
+    const board = $('[data-nearby]', paper)
+    if (board) {
+      const html = whoIsHere(entries)
+      if (nearby !== html) {
+        const old = board.contains(document.activeElement) && document.activeElement.dataset
+        board.innerHTML = html
+        nearby = html
+        if (old) {
+          const keep = Array.from(board.querySelectorAll('button')).find(
+            (b) => b.dataset.a === old.a && b.dataset.v === old.v,
+          )
+          const focus = keep || $('[data-a="close"]', paper)
+          focus?.focus({ preventScroll: true })
+        }
+      }
+    }
     const head = $('[data-in-person]', paper)
     if (head) {
       const id = Number(head.dataset.inPerson)
@@ -528,14 +562,22 @@ export function openIsland(app, record, w, api) {
     const card = agenda.first(id)
     const choosing = card?.overlap && near && w.min >= card.at
     const busy = near && (near.talkingUntil || near.withFriendUntil > w.min)
-    const contact = first != null ? stamp(first) + ' 第一次见面' : '还没当面见过'
+    const passed = me.passing?.[id]
+    const contact =
+      first != null
+        ? stamp(Math.min(first, passed?.since ?? first)) + ' 第一次见面'
+        : passed
+          ? stamp(passed.at) + ' 点过头，还没交谈'
+          : p
+            ? '还没当面见过'
+            : '这张脸有点眼熟。'
     const lines = p ? contactWindow(visibleEvents(w), id) : []
     dialog(
-      p?.name || '熟悉的身影',
+      p?.name || (passed ? '见过的身影' : '熟悉的身影'),
       `<div class="who${paper ? ' prior-contact' : ''}" ${near ? 'data-in-person="' + id + '"' : ''}>
       <div class="portrait mini">${avatar(selfLook(w, id))}</div>
-      <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${p ? contact : '这张脸有点眼熟。'}</small></p></div>
-      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', first != null ? '聊两句' : '打个招呼', first != null ? '在这里说说话' : '当面认识彼此', 'user', id) : '')}
+      <p><span class="present-activity">${near ? '在' + e(me.place) + ' · ' + e(near.activity) : '通信地址 · ' + e(p.island)}</span><small>${contact}</small></p></div>
+      ${paper || fresh || (busy ? '<p class="note waiting-on-talk">正在和人说话，过会儿再来吧。</p>' : near && !choosing ? row('hello', '打个招呼', first != null ? '看看现在方不方便聊聊' : '停下来说话就交换署名卡', 'user', id) : '')}
       ${
         p
           ? agenda.personal(id) +
@@ -861,7 +903,7 @@ export function openIsland(app, record, w, api) {
         if (result.ok)
           dialog(
             audience(id),
-            `<p>${e(result.message)}</p>${talk.entrance(id)}`,
+            inPerson(selfLook(w, id), result) + talk.entrance(id),
             btn('close', '先到这里', '', 'subtle') +
               (me.known.includes(id) ? btn('person', '查看来往', 'mail', 'primary', id) : ''),
           )

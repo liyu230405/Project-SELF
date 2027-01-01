@@ -2274,6 +2274,112 @@ def reply_after_work(game):
     expect(game.modal).to_contain_text("窗边的片刻")
 
 
+def passing_faces(game):
+    p, click = game.page, game.click
+    p.emulate_media(reduced_motion="reduce")
+    blank_fixture(game, 7, name="远灯", startMinute=500, interests=[],
+                  answers=dict(walk=0, poster=1, unwind=4))
+    click("cross")
+    click("sail", 1)
+    click("here")
+    click("person", 0)
+    expect(game.modal).to_contain_text("停下来说话就交换署名卡")
+    click("hello")
+    touch = game.modal.locator('[data-gesture="nod"]')
+    expect(touch).to_contain_text("海蓝外套")
+    expect(touch).to_contain_text("点了点头")
+    expect(game.modal).not_to_contain_text("阿澜")
+    expect(game.modal.locator('[data-a="person"]')).to_have_count(0)
+    check(touch.locator(".bow-head").count() == 2, "Both hair and face have to move together")
+    check(touch.locator(".bow-head").first.evaluate("el=>getComputedStyle(el).animationName") == "none",
+          "Nods respect reduced motion")
+    click("close")
+    click("here")
+    expect(game.modal.locator(".near-self")).to_contain_text("见过的身影")
+    click("person", 0)
+    expect(game.modal).to_contain_text("点过头，还没交谈")
+    expect(game.modal.locator('[data-a="letter"]')).to_have_count(0)
+    click("close")
+    click("contacts")
+    expect(game.modal).to_contain_text("目前还没有通信地址")
+    click("close")
+    click("diary")
+    expect(game.modal).to_contain_text("海蓝外套")
+    expect(game.modal).not_to_contain_text("阿澜")
+    return_later(game, 26)
+    click("here")
+    expect(game.modal.locator(".near-self").first).to_contain_text("见过的身影")
+    click("person", 0)
+    click("hello")
+    expect(game.modal.locator('[data-gesture="smile"]')).to_contain_text("又碰见了阿澜")
+    expect(game.modal).to_contain_text("我们交换了署名卡")
+    click("person", 0)
+    expect(game.modal).to_contain_text("第 1 天 · 08:20 第一次见面")
+    log = game.records()[0]["log"]
+    check([a["action"]["type"] for a in log] == ["travel", "greet", "greet"] and log[-1]["min"] == 1560,
+          "Only the two greetings were performed")
+
+
+def two_coats(game):
+    p, click = game.page, game.click
+    blank_fixture(game, 202, name="木桥", startMinute=500, interests=["绘画"], custom=True)
+    click("gameMenu")
+    click("leave")
+    data = game.records()[0]
+    for branch in data["draft"]["branches"]:
+        branch["opportunity"] = "灯塔留有一盒底片"
+    game.set_raw(SLOT + data["id"], json.dumps(data, ensure_ascii=False))
+    p.reload()
+    click("resume")
+    click("places")
+    click("go", "海边")
+    click("collect")
+    click("bag")
+    game.modal.locator('[data-a="item"]').filter(has_text="白贝壳").click()
+    click("make")
+    return_later(game, 394 / 60)
+    click("here")
+    strangers = game.modal.locator(".near-self")
+    expect(strangers).to_have_count(2)
+    expect(strangers).to_contain_text(["海蓝外套", "莓红外套"])
+    for i in range(2):
+        expect(strangers.nth(i)).to_contain_text("沿海滩捡拾漂流物")
+        check(strangers.nth(i).evaluate("el=>el.scrollWidth<=el.clientWidth+1"), "Coat name beyond edge")
+    for name in ["阿澜", "小屿"]:
+        expect(game.modal).not_to_contain_text(name)
+    click("person", 1)
+    expect(game.modal).not_to_contain_text("小屿")
+    click("hello")
+    expect(game.modal).to_contain_text("头一回见到小屿")
+    expect(game.modal).not_to_contain_text("阿澜")
+    click("close")
+    click("here")
+    expect(strangers).to_contain_text(["陌生的自己", "小屿"])
+    strangers.nth(1).focus()
+    p.clock.set_fixed_time(EPOCH + 452 * 60)
+    expect(strangers).to_have_count(1, timeout=6500)
+    expect(strangers.first).to_contain_text("小屿")
+    expect(strangers.first).to_be_focused()
+    p.clock.set_fixed_time(EPOCH + 460 * 60)
+    expect(strangers).to_have_count(0, timeout=6500)
+    expect(game.modal.locator('[data-a="close"]').first).to_be_focused()
+    return_later(game, 7 * 24)
+    click("contacts")
+    expect(game.modal).to_contain_text("小屿")
+    expect(game.modal).not_to_contain_text("阿澜")
+    click("person", 1)
+    expect(game.modal).to_contain_text("第 4 天 · 07:28")
+    expect(game.modal).to_contain_text("第 5 天 · 12:31")
+    # Walking off the pier in 3D records one step before reaching the
+    # beach. On the paper map, travel is one move. Neither adds a later action.
+    moves = [(a["min"], a["action"]) for a in game.records()[0]["log"]]
+    if moves and moves[0][1]["type"] == "stepAway":
+        check(moves.pop(0)[0] == 0, "Walked off the pier at a later time")
+    check(moves == [(0, dict(type="travel", place="海边")), (0, dict(type="collect")),
+                    (0, dict(type="make", item=2)), (394, dict(type="greet", target=1))],
+          f"Unexpected movement, correspondence or agreement {moves}")
+
+
 def pier_letters(game, mode):
     p, click = game.page, game.click
     blank_fixture(game, 1 if mode == "cross" else 2, startMinute=600, interests=[],
@@ -3057,6 +3163,12 @@ def run():
             browser = pw.chromium.launch(executable_path=executable, args=args)
             try:
                 if not webgl:
+                    with isolated(browser, 320, 568) as game:
+                        passing_faces(game)
+                        print("✓ one anonymous nod, a real introduction the following morning")
+                    with isolated(browser, 320, 568) as game:
+                        two_coats(game)
+                        print("✓ two coats, one address, both people leave, one week without accepting")
                     for mode in ("cross", "reply"):
                         with isolated(browser, 320, 568) as game:
                             pier_letters(game, mode)

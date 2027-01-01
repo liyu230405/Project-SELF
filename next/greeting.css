@@ -1,0 +1,78 @@
+.near-self {
+  gap: 12px;
+  padding-block: 8px;
+}
+.near-self .near-face,
+.greeting-face {
+  flex: none;
+  border: 1px solid #c1cebb;
+}
+.near-face {
+  width: 47px;
+  border-radius: 50% 50% 10px 10px;
+}
+.near-face .avatar,
+.greeting-face .avatar {
+  width: 108%;
+  flex-shrink: 0;
+}
+.coat-name {
+  display: inline-block;
+  color: #465f5a;
+  font-size: 0.79rem;
+  margin-inline-start: 0.3em;
+  white-space: nowrap;
+}
+.spoken-greeting {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-block: 8px;
+}
+.greeting-face {
+  width: clamp(68px, 19vw, 98px);
+  border-radius: 64px 64px 18px 18px;
+  box-shadow:
+    0 0 0 3px #fffdf5,
+    0 0 0 4px #bbcaba;
+  margin-inline-start: 4px;
+}
+.spoken-greeting p {
+  margin: 0;
+  line-height: 1.8;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.greeting-face .bow-head {
+  transform-origin: 80px 119px;
+  transform: translateY(2px) rotate(2deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .greeting-face .bow-head {
+    animation: a-brief-nod 0.85s ease-in-out;
+  }
+}
+@keyframes a-brief-nod {
+  0% {
+    transform: translateY(-1px);
+  }
+  40%,
+  52% {
+    transform: translateY(8px) rotate(5deg) scaleY(0.96);
+  }
+}
+@media (max-width: 379px) {
+  .near-self {
+    gap: 9px;
+    padding-inline: 2px;
+  }
+  .near-face {
+    width: 40px;
+  }
+  .spoken-greeting {
+    gap: 14px;
+  }
+  .spoken-greeting p {
+    line-height: 1.63;
+  }
+}

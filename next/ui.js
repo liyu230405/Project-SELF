@@ -112,21 +112,23 @@ export function avatar(l, expression = '') {
     'M35 93Q16 57 39 48Q44 17 87 29Q111 19 125 47Q144 71 117 91L111 59Q91 86 84 67Q62 78 54 60L43 95Z',
   ]
   return `<svg class="avatar" role="img" aria-label="手绘人物头像" viewBox="0 0 160 165">
-  <g fill="${h}">${style === 4 ? '<circle cx="89" cy="24" r="23"/>' : ''}
+  <g fill="${h}"${expression === 'nod' ? ' class="bow-head"' : ''}>${style === 4 ? '<circle cx="89" cy="24" r="23"/>' : ''}
   ${style === 2 ? '<path d="M36 66Q38 100 24 117Q80 131 135 114L123 76Z"/>' : ''}
   ${style === 3 ? '<path d="M35 60Q41 110 20 145L140 144Q119 98 123 71Z"/>' : ''}</g>
   <path d="M18 165Q20 134 60 124L100 124Q141 134 143 165Z" fill="${c}"/>
   <path d="M60 121L67 124H92L99 120L112 128L82 165L48 128Z" fill="#fff9e9"/>
   <path d="M68 103H92V127Q80 142 68 127Z" fill="${s}"/>
   <path d="M68 116H92V123Q78 131 68 122Z" fill="#442b2a" opacity=".17"/>
+  ${expression === 'nod' ? '<g class="bow-head">' : ''}
   <g fill="${s}"><circle cx="41" cy="86" r="10"/><circle cx="119" cy="86" r="10"/>
   <path d="M41 73Q41 34 80 34T119 75V89Q114 119 80 120Q42 119 41 86Z"/></g>
   <path fill="${h}" d="${fronts[style]}"/>
   <g stroke="#342623" stroke-linecap="round" fill="none">
     <path d="M53 77q6-4 13-1M94 76q6-3 12 1" stroke="${h}" stroke-width="2.8"/>
-    <path d="${expression === 'smile' ? 'M56 86q4-5 8 0m32 0q4-5 8 0' : 'M61 84v3M99 84v3'}" stroke-width="4.6"/>
-    <path d="M74 102q6 5 12 0" stroke-width="2.2"/><path d="M80 89l-1 5h3" opacity=".38" stroke-width="1.7"/>
+    <path d="${expression === 'smile' ? 'M56 86q4-5 8 0m32 0q4-5 8 0' : expression === 'nod' ? 'M56 85q5 4 10 0m28 0q5 4 10 0' : 'M61 84v3M99 84v3'}" stroke-width="4.6"/>
+    <path d="${expression === 'quiet' ? 'M75 102h10' : 'M74 102q6 5 12 0'}" stroke-width="2.2"/><path d="M80 89l-1 5h3" opacity=".38" stroke-width="1.7"/>
   </g><g fill="#dc704c" opacity=".36"><ellipse cx="55" cy="95" rx="7" ry="3.3"/><ellipse cx="105" cy="95" rx="7" ry="3.3"/></g>
+  ${expression === 'nod' ? '</g>' : ''}
   <path d="M47 124L61 118L77 165L47 149L53 140L43 137ZM113 124L99 118L83 165L113 149L107 140L117 137Z" fill="${c}"/>
   <path d="M47 124L61 118L77 165L47 149L53 140L43 137ZM113 124L99 118L83 165L113 149L107 140L117 137Z" fill="#fff" opacity=".16"/>
   <path d="M104 165l8-35" stroke="#603c27" opacity=".55" stroke-width="11"/>

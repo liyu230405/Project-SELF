@@ -7,6 +7,7 @@ import {
 } from './life.js'
 import { INTENTS, contactPause, mailAtHand, mailPause, readLetter } from './letters.js'
 import { firstHello, laterMeeting } from './first-hello.js'
+import { greetingWish, passingNod } from './greeting.js'
 import { prepareLetter, applyLetter, changeContact, willingToReceive, wantsToWrite } from './correspondence.js'
 import { considerGift } from './gifts.js'
 import { offerWork, workFor } from './shared-gifts.js'
@@ -17,7 +18,7 @@ import { tendSill } from './sill-life.js'
 import { visitShelf, clearDesk } from './shelf.js'
 import { publicPiece, visibleLine } from './shelf-item.js'
 import { FAIR_ACTIONS, fairAction, visitFair } from './fair.js'
-import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, CROSSING, hasRule, currentEdition, since, useEdition } from './editions.js'
+import { SILL, FAIR, BREAK, DISTANCE, MEETING, NOTES, TALK, BREAD, OFFERS, CHEST, BENCH, CROSSING, NOD, hasRule, currentEdition, since, useEdition } from './editions.js'
 import { nextTurn, sortChest } from './chest.js'
 import { BREAD_ACTIONS, breadAction } from './bread.js'
 import { heardHello, sayIt } from './conversation.js'
@@ -111,7 +112,11 @@ function introduction(w, p, viaCard) {
   if (!viaCard && p.withMeUntil > w.min) return reject('已经打过招呼了。打开约纸，看看这一面想做什么。')
   const familiar = known(w, p)
   if (viaCard && familiar) return reject('已经抄下这里的地址了。')
-  if (!viaCard && w.min - (p.relationships[-1]?.lastHello ?? -DAY) < 5) return reject('刚刚才打过招呼，留一点时间给彼此吧。')
+  const passed = w.me.passing?.[p.id]
+  const last = Math.max(p.relationships[-1]?.lastHello ?? -DAY, passed?.at ?? -DAY)
+  if (!viaCard && w.min - last < 5) return reject('刚刚才打过招呼，留一点时间给彼此吧。')
+  const wish = viaCard ? null : greetingWish(w, p)
+  if (wish === 'nod') return passingNod(w, p)
   if (!familiar) {
     w.me.known.push(p.id)
     w.me.relationships[p.id] = { since: w.min, firstMet: null }
@@ -124,9 +129,10 @@ function introduction(w, p, viaCard) {
   const b = bond(w, p, -1)
   const firstMeeting = w.me.relationships[p.id].firstMet == null
   w.me.relationships[p.id].firstMet ??= w.min
-  const reserved = p.energy < 28 || p.traits.autonomy - p.traits.social > 38 || w.min < b.aloneUntil
+  const reserved = wish === 'alone'
   const reply = !reserved && !mailPause(w, p.id) && b.lastReply
-  const opening = (firstMeeting ? '头一回见到' : '又碰见了') + p.name + '。'
+  const opening = (firstMeeting && !passed ? '头一回见到' : '又碰见了') + p.name + '。' +
+    (firstMeeting && since(w, NOD) ? '我们交换了署名卡。' : '')
   const shared = reply?.memory
   const live = since(w, CROSSING)
   const date = live && firstMeeting && !reserved && !reply ? laterMeeting(w, p) : null

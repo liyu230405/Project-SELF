@@ -5,6 +5,7 @@ import { startRecord, baseWorld, intervene, pack, parseRecord, restore } from '.
 import { sceneAt, visibleEvents, DAY } from '../next/events.js'
 import { act, advance } from '../next/world.js'
 import { considerGift } from '../next/gifts.js'
+import { bond } from '../next/social.js'
 
 const epoch = Date.UTC(2026, 11, 30, 8)
 function route(seed, options = {}) {
@@ -119,10 +120,11 @@ test('每小时试送同款鲸尾书签。九间工坊、八位自己的一天�
           assert.ok(act(control, { type: 'greet', target: 0 }).ok)
         }
         const item = w.me.bag.find((x) => x.theme === '木工')
-        const b = p.relationships[-1]
-        const trust = b.trust
+        // A nod doesn't introduce us. Evaluate initial trust on a copy,
+        // without establishing the missing relationship in the actual run.
+        const trust = p.relationships[-1]?.trust ?? bond(w, structuredClone(p), -1).trust
         const answer = run('give', { target: 0, item: item.id })
-        assert.equal(trust, b.trust)
+        assert.equal(trust, p.relationships[-1].trust)
         if (answer.outcome === 'accepted') {
           assert.equal(item.owner, 0)
           accepted++

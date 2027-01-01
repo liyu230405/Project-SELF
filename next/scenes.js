@@ -17,16 +17,12 @@ import { filmFrame } from './film-marks.js'
 import { sillView } from './sill.js'
 import { sillArt } from './sill-art.js'
 import { fairArt } from './fair-art.js'
+import { selfLook } from './coats.js'
+
+export { selfLook }
 
 export const placeIcon = ['home', 'anchor', 'bag', 'sun', 'heart', 'pin', 'book', 'sound', 'compass', 'wave']
 export const siteIcon = (name) => placeIcon[PLACES.indexOf(name)] || 'pin'
-const banner = ['#de7444', '#416f84', '#b55159', '#658448', '#9c754d', '#856294', '#b6882b', '#485477']
-export function selfLook(w, id) {
-  const look = w.checkpoint.look
-  // Clothing differs by port, not by temperament.
-  if (id === -1) return look
-  return { ...look, coat: banner[(id + 1) % banner.length] }
-}
 export function localPeople(w) {
   return w.people.filter((p) => p.location === w.me.island && p.place !== '住处')
 }
